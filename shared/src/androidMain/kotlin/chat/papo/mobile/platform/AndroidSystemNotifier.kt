@@ -40,9 +40,13 @@ const val PUSH_CHANNEL_ID = "papo.push"
 
 /**
  * As notificações do Android. Cada conta tem um grupo de canais ("servidor · @usuário") com três canais: menções e
- * respostas e mensagens diretas (importância alta, com selo no ícone) e mensagens (padrão, sem selo). Uma conversa com
- * menção sai num dos dois primeiros, com `setNumber(menções)`, e é isso que o selo soma; sem menção, no terceiro. Cada
- * conversa tem uma notificação (`MessagingStyle`) e as de uma conta se agrupam sob um resumo.
+ * respostas e mensagens diretas (importância alta) e mensagens (padrão), os três com selo no ícone. Uma conversa com
+ * menção sai num dos dois primeiros, com `setNumber(menções)`; sem menção, no terceiro, sem número.
+ *
+ * O selo do ícone vem das notificações que estão na barra: o Android não tem outro jeito de pôr um selo no ícone, e a
+ * pessoa escolhe para o aparelho inteiro se ele é um ponto ou um número. Com o número (o padrão da Samsung), as menções
+ * entram pelo `setNumber`; uma conversa sem menção também conta, porque o lançador conta ao menos um por notificação.
+ * Cada conversa tem uma notificação (`MessagingStyle`) e as de uma conta se agrupam sob um resumo, que não entra no selo.
  *
  * Tudo se chama pela conta e pela conversa: a etiqueta de cada notificação é `papo.<conta>/c:<conversa>`, então nada de
  * uma conta cancela ou troca o de outra (regra 4), nem de duas contas do mesmo servidor. O som e a vibração ficam nas
@@ -231,11 +235,14 @@ class AndroidSystemNotifier(
         if (labels[accountId] == label) return
         val group = groupId(accountId)
         manager.createNotificationChannelGroup(NotificationChannelGroupCompat.Builder(group).setName(label).build())
+        // O canal de mensagens das versões até a 0.10.3 era sem selo, e o selo de um canal criado não muda: ele dá lugar
+        // a um canal novo. Apagar um canal que não existe não faz nada.
+        manager.deleteNotificationChannel(channelId(accountId, LEGACY_MESSAGES))
         manager.createNotificationChannelsCompat(
             listOf(
                 channel(accountId, MENTIONS, getString(Res.string.notif_system_channel_mentions), NotificationManager.IMPORTANCE_HIGH, badge = true),
                 channel(accountId, DMS, getString(Res.string.notif_system_channel_dms), NotificationManager.IMPORTANCE_HIGH, badge = true),
-                channel(accountId, MESSAGES, getString(Res.string.notif_system_channel_messages), NotificationManager.IMPORTANCE_DEFAULT, badge = false),
+                channel(accountId, MESSAGES, getString(Res.string.notif_system_channel_messages), NotificationManager.IMPORTANCE_DEFAULT, badge = true),
             ),
         )
         labels[accountId] = label
@@ -251,7 +258,11 @@ class AndroidSystemNotifier(
     private companion object {
         const val MENTIONS = "mentions"
         const val DMS = "dms"
-        const val MESSAGES = "messages"
+        /** O canal de mensagens, com selo no ícone (desde a 0.10.4). */
+        const val MESSAGES = "messages.badge"
+
+        /** O canal de mensagens sem selo das versões até a 0.10.3, apagado ao criar o novo. */
+        const val LEGACY_MESSAGES = "messages"
 
         /** Uma notificação por etiqueta: a etiqueta já distingue a conversa, então o número é fixo. */
         const val NOTIFICATION_ID = 1
