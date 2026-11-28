@@ -120,7 +120,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   accents (in a direct conversation, only its two people). While you type, a
   mention, and `@everyone` when you may use it, shows in the mention color in
   the message field, and messages that mention you or reply to you are
-  highlighted.
+  highlighted. The suggestions show each person's status on the avatar
+  (available, away, busy or offline in grey).
 - Tap a reply to go to the original message, swipe a message to reply to it and
   double tap it to react with 👍. Copy a message or select part of its text.
 - The conversation is a panel over the channel list, as in Discord. Swipe it to
@@ -192,7 +193,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   banner); the app then crops and shrinks it on the phone, drops the location it carries, and
   shows the result of each change. You can also remove your banner, and choose
   Available, Away or Busy from the profile editor or from your own profile, each
-  with a disc in the color of the status.
+  with a disc in the color of the status. The status message and the
+  description take Unicode and server emojis, with the `:` suggestions and the
+  emoji picker, and server emojis show as images wherever they appear.
 - The top of the channel list shows your avatar, your name and the color of your
   status; tap it to edit your profile.
 - Block people from their profile, and list or unblock them in the account
@@ -266,7 +269,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   and grouped by account, following those settings. Tapping one opens the
   message, after the unlock when the app lock is on. Each account has its own
   Android notification channels (mentions and replies, direct messages,
-  messages), where you can change the sound and vibration. Each message shows
+  messages), where you can change the sound and vibration. All three put a
+  badge on the app icon; whether it is a dot or a number is the phone's setting,
+  and with numbers a conversation adds its mentions, or one when it has none (a
+  message without a mention only notifies with the level set to all).
+  Each message shows
   its author's picture, or the webhook's, when the app gets it within about two
   seconds; otherwise the notification shows the initial and does not wait. A
   picture on another site is never fetched.
@@ -287,6 +294,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   or mentions) arrive only while the app is open. With the app closed or in the
   background only the server's push arrives, and only if the server has it
   turned on.
+- The app icon badge exists only while there are notifications in the shade:
+  Android has no other way to badge the icon. The server's push carries no
+  mention count, so in the background each push adds one, and reading on
+  another device does not clear it.
 - Mute, the server-wide level and hiding `@everyone` or mentions stay on this
   phone: the server does not store them, so they do not follow you to the web or
   to another phone. Direct conversations have no level on the server, only mute.

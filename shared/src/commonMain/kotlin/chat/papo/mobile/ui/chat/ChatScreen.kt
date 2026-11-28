@@ -114,7 +114,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -133,9 +132,7 @@ import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.chat.Markdown
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.Presence
-import chat.papo.mobile.chat.ServerEmoji
 import chat.papo.mobile.chat.ServerEmojis
-import chat.papo.mobile.chat.UnicodeEmoji
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
 import chat.papo.mobile.chat.User
@@ -144,6 +141,8 @@ import chat.papo.mobile.chat.authorsByRecency
 import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.completeMention
 import chat.papo.mobile.chat.continuesGroup
+import chat.papo.mobile.chat.emojiInsertText
+import chat.papo.mobile.chat.emojiSuggestions
 import chat.papo.mobile.chat.filterPinned
 import chat.papo.mobile.chat.findEveryone
 import chat.papo.mobile.chat.findMentions
@@ -1350,25 +1349,16 @@ private fun Composer(
         }
     }
     // Cada mudança do campo chega aqui depois de feita: `:atalho:` completo vira o emoji ao digitar o segundo dois-pontos
-    // (nome de emoji do servidor fica como texto), e o rascunho é guardado. Uma mudança em andamento no teclado
-    // (composição) espera: o atalho só vale para uma tecla `:` digitada, nunca no meio de uma sugestão.
-    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
-    val latestOnDraftEdited by rememberUpdatedState(onDraftEdited)
-    LaunchedEffect(draftState, emojiCatalog, serverEmojis.idByName) {
-        var previous = draftState.text.toString()
-        snapshotFlow { Triple(draftState.text.toString(), draftState.selection, draftState.composition) }.collect { (text, selection, composition) ->
-            val edit = EmojiCompletion.closeTypedShortcode(
-                previous, text, selection.start, selection.end, composition != null, emojiCatalog, serverEmojis.idByName.keys,
-            )
-            if (edit != null) latestOnDraftChange(TextFieldValue(edit.text, TextRange(edit.cursor))) else latestOnDraftEdited()
-            previous = draftState.text.toString()
-        }
-    }
+    // (nome de emoji do servidor fica como texto), e o rascunho é guardado.
+    EmojiShortcodeEffect(
+        state = draftState,
+        catalog = emojiCatalog,
+        idByName = serverEmojis.idByName,
+        onClosed = { edit -> onDraftChange(TextFieldValue(edit.text, TextRange(edit.cursor))) },
+        onEdited = onDraftEdited,
+    )
     fun insertEmoji(ref: EmojiRef) {
-        val text = when (ref) {
-            is EmojiRef.Unicode -> ref.char
-            is EmojiRef.Custom -> serverEmojis.byId[ref.id]?.let { ":${it.name}:" }
-        } ?: return
+        val text = emojiInsertText(ref, serverEmojis) ?: return
         onDraftChange(insertAtCursor(draft, text))
     }
     val suggestions = remember(mention, users, presence, recentAuthors, mentionParticipants) {
@@ -1392,6 +1382,7 @@ private fun Composer(
                 MentionSuggestions(
                     session,
                     suggestions,
+                    presence = presence,
                     showEveryone = everyoneSuggested,
                     queryText = mention.text,
                     maxHeight = maxSuggestionsHeight,
@@ -1408,29 +1399,9 @@ private fun Composer(
             }
 
             if (emojiSuggestions.isNotEmpty() && emojiQuery != null) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    emojiSuggestions.forEach { suggestion ->
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
-                                    session.recentEmojis.used(suggestion.ref)
-                                    val edit = EmojiCompletion.replace(draft.text, draft.selection.start, emojiQuery, suggestion.insert)
-                                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.cursor)))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            suggestion.unicode?.let { Text(it.char, fontSize = 22.sp) }
-                            suggestion.server?.let { EmojiImage(session, it.id, Modifier.size(24.dp), animate = false) }
-                            Spacer(Modifier.width(6.dp))
-                            Text(suggestion.label, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                EmojiSuggestionRow(session, emojiSuggestions) { suggestion ->
+                    val edit = EmojiCompletion.replace(draft.text, draft.selection.start, emojiQuery, suggestion.insert)
+                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.cursor)))
                 }
             }
 
@@ -1554,6 +1525,7 @@ private fun Composer(
 private fun MentionSuggestions(
     session: AccountSession,
     users: List<User>,
+    presence: Map<String, Presence>,
     showEveryone: Boolean,
     queryText: String,
     maxHeight: Dp,
@@ -1577,7 +1549,17 @@ private fun MentionSuggestions(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                UserAvatar(session, user, size = 28.dp)
+                // O status de quem vai ser marcado, como na lista de membros; offline aparece cinza.
+                Box {
+                    UserAvatar(session, user, size = 28.dp)
+                    PresenceDot(
+                        presence[user.id],
+                        Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp),
+                        size = 11.dp,
+                        showOffline = true,
+                        ring = MaterialTheme.colorScheme.surfaceContainerLow,
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     user.displayName,
@@ -1663,26 +1645,6 @@ private val MIN_KEYBOARD = 120.dp
 
 /** Altura da gaveta enquanto a busca dela usa o teclado: busca e duas fileiras de resultado. */
 private val SEARCH_PANEL = 190.dp
-
-/** Uma sugestão do `:atalho`: o que mostrar e o que vai para o texto. */
-private class EmojiSuggestion(
-    val label: String,
-    val insert: String,
-    val ref: EmojiRef,
-    val unicode: UnicodeEmoji? = null,
-    val server: ServerEmoji? = null,
-)
-
-/** Até 6 sugestões para `:texto`: primeiro os emojis do servidor que começam assim, depois os Unicode. */
-private fun emojiSuggestions(text: String, catalog: UnicodeEmojiCatalog?, server: ServerEmojis): List<EmojiSuggestion> {
-    val fromServer = server.list.filter { it.name.startsWith(text, ignoreCase = true) }.take(3).map {
-        EmojiSuggestion(":${it.name}:", ":${it.name}:", EmojiRef.Custom(it.id), server = it)
-    }
-    val fromUnicode = catalog?.suggest(text, 6 - fromServer.size).orEmpty().map {
-        EmojiSuggestion(":${it.shortcodes.firstOrNull() ?: it.name}:", it.char, EmojiRef.Unicode(it.char), unicode = it)
-    }
-    return fromServer + fromUnicode
-}
 
 /** Põe [text] no cursor (ou no lugar da seleção) e deixa o cursor depois dele. */
 private fun insertAtCursor(value: TextFieldValue, text: String): TextFieldValue {

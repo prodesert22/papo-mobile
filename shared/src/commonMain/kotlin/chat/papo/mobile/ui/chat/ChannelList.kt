@@ -57,18 +57,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelNotificationSettings
 import chat.papo.mobile.chat.ChannelType
-import chat.papo.mobile.chat.DmNotificationSettings
 import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.DmNotificationSettings
 import chat.papo.mobile.chat.Presence
-import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.RowPlace
 import chat.papo.mobile.chat.RowStyle
+import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.VoiceRoster
 import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.conversationAccess
@@ -111,8 +112,8 @@ import chat.papo.mobile.ui.components.toUiError
 import chat.papo.mobile.ui.notifications.ChannelNotificationSheet
 import chat.papo.mobile.ui.notifications.DmNotificationSheet
 import chat.papo.mobile.ui.theme.LocalPapoColors
-import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -658,16 +659,27 @@ private fun DmRow(
     }
 }
 
+/**
+ * O ponto de presença no canto do avatar: disponível na cor de online do tema, ausente na de destaque, ocupado na de erro.
+ * Offline não tem ponto, a não ser com [showOffline], que o desenha cinza. [size] inclui o anel da cor de [ring], que o
+ * separa do avatar.
+ */
 @Composable
-fun PresenceDot(presence: Presence?, modifier: Modifier = Modifier) {
+fun PresenceDot(
+    presence: Presence?,
+    modifier: Modifier = Modifier,
+    size: Dp = 13.dp,
+    showOffline: Boolean = false,
+    ring: Color = MaterialTheme.colorScheme.background,
+) {
     val color = when (presence?.status) {
         "online" -> LocalPapoColors.current.online
         "away" -> LocalPapoColors.current.accent
         "busy" -> MaterialTheme.colorScheme.error
-        else -> return
+        else -> if (showOffline) MaterialTheme.colorScheme.outline else return
     }
     Box(
-        modifier.size(13.dp).background(MaterialTheme.colorScheme.background, CircleShape).padding(2.dp).background(color, CircleShape),
+        modifier.size(size).background(ring, CircleShape).padding(2.dp).background(color, CircleShape),
     )
 }
 

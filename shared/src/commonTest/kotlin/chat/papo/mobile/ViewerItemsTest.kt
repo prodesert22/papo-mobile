@@ -110,12 +110,22 @@ class ViewerItemsTest {
     fun soOQueOCartaoMostraComoImagemOuComoVideoEntra() {
         val message = message(
             file("doc", "application/pdf"),
-            image("semMiniatura", thumbnail = null),
+            image("vetor", mime = "image/svg+xml", thumbnail = null),
             file("som", "audio/ogg"),
             image("a"),
             video("b"),
         )
         assertEquals(listOf("attachment:a", "attachment:b"), keysOf(message, viewerKey("a")))
+    }
+
+    /** O servidor não gerou a miniatura (fila cheia, foto grande demais para o tempo dele): a imagem abre do mesmo jeito. */
+    @Test
+    fun imagemSemMiniaturaQueOAparelhoMostraEntra() {
+        val message = message(image("webp", mime = "image/webp", thumbnail = null), image("a"))
+        val shown = viewerItems(server, message, viewerKey("webp"))
+        assertEquals(listOf("attachment:webp", "attachment:a"), shown.items.map { it.key })
+        assertEquals(0, shown.start)
+        assertIs<ViewerItem.Image>(shown.items.first())
     }
 
     @Test

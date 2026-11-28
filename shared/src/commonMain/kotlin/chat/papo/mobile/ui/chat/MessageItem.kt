@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -163,17 +164,7 @@ fun messageText(
 ): MessageText {
     val used = LinkedHashSet<String>()
 
-    fun AnnotatedString.Builder.appendEmojis(text: String) {
-        for (piece in EmojiText.split(text, emojiIds)) {
-            when (piece) {
-                is EmojiPiece.Plain -> append(piece.text)
-                is EmojiPiece.Custom -> {
-                    used += piece.id
-                    appendInlineContent(emojiContentId(piece.id), ":${piece.name}:")
-                }
-            }
-        }
-    }
+    fun AnnotatedString.Builder.appendEmojis(text: String) = appendEmojiText(text, emojiIds, used)
 
     fun AnnotatedString.Builder.appendSpans(spans: List<TextSpan>) {
         // Sem o destaque o `@everyone` volta a ser texto comum, fundido ao vizinho: o que sobra com `everyone` é menção.
@@ -264,6 +255,48 @@ private fun splitLines(spans: List<TextSpan>): List<List<TextSpan>> {
 }
 
 private fun emojiContentId(emojiId: String) = "emoji:$emojiId"
+
+/**
+ * Acrescenta [text] com cada `:nome:` de [idByName] como emoji em linha (o texto alternativo continua `:nome:`, o que a
+ * cópia e o leitor de tela levam) e soma o id de cada um em [used], os que o `Text` precisa de [emojiContent].
+ */
+private fun AnnotatedString.Builder.appendEmojiText(text: String, idByName: Map<String, String>, used: MutableSet<String>) {
+    for (piece in EmojiText.split(text, idByName)) {
+        when (piece) {
+            is EmojiPiece.Plain -> append(piece.text)
+            is EmojiPiece.Custom -> {
+                used += piece.id
+                appendInlineContent(emojiContentId(piece.id), ":${piece.name}:")
+            }
+        }
+    }
+}
+
+/**
+ * Um texto simples (frase de status, descrição de perfil) com os `:nome:` dos emojis do servidor como imagem, no tamanho
+ * do texto. Nada além disso: sem Markdown, menção nem link, e o que não é emoji do servidor aparece como foi escrito
+ * (os emojis Unicode já são texto). [emojiIds] liga nome a id; vazio, ou sem `:` no texto, é um `Text` comum.
+ */
+@Composable
+fun EmojiPlainText(
+    session: AccountSession,
+    text: String,
+    emojiIds: Map<String, String>,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    // Só um texto com `:` depende da lista de emojis do servidor, que chega aos poucos na primeira leitura.
+    val relevantIds = if (':' in text) emojiIds else emptyMap()
+    val built = remember(text, relevantIds) {
+        val used = LinkedHashSet<String>()
+        buildAnnotatedString { appendEmojiText(text, relevantIds, used) } to used
+    }
+    val inlineContent = if (built.second.isEmpty()) emptyMap() else emojiContent(session, built.second, EMOJI_TEXT_PX)
+    Text(built.first, modifier, color = color, style = style, maxLines = maxLines, overflow = overflow, inlineContent = inlineContent)
+}
 
 /** O `inlineContent` do `Text` para os emojis de [MessageText.emojiIds]; [maxPx] limita o lado da imagem decodificada. */
 @Composable

@@ -167,6 +167,55 @@ fun DraftTextField(
     highlightStyle: SpanStyle,
     modifier: Modifier = Modifier,
 ) {
+    EmojiEditor(
+        session = session,
+        state = state,
+        emojis = emojis,
+        enabled = enabled,
+        keyboardOptions = keyboardOptions,
+        colors = colors,
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = MAX_LINES),
+        highlights = highlights,
+        highlightStyle = highlightStyle,
+        modifier = modifier,
+    ) { innerTextField, interactionSource ->
+        TextFieldDefaults.DecorationBox(
+            value = state.text.toString(),
+            innerTextField = innerTextField,
+            enabled = enabled,
+            singleLine = false,
+            visualTransformation = emojis,
+            interactionSource = interactionSource,
+            placeholder = placeholder,
+            shape = shape,
+            colors = colors,
+        )
+    }
+}
+
+/** Sem destaque no texto. */
+private val NoHighlights: (String) -> List<IntRange> = { emptyList() }
+
+/**
+ * A parte do campo que não depende do visual: o [TextFieldState] com os [emojis] como imagem (ver [DraftTextField]), nas
+ * linhas de [lineLimits]. [decoration] desenha o que há em volta (contorno, rótulo, ícones): recebe o campo de texto, que
+ * já leva as imagens, e a [MutableInteractionSource] dele, e precisa passar `emojis` como `visualTransformation` da caixa
+ * de decoração do Material. Uma linha só rola na horizontal, e as imagens descontam essa rolagem.
+ */
+@Composable
+fun EmojiEditor(
+    session: AccountSession,
+    state: TextFieldState,
+    emojis: DraftEmojis,
+    enabled: Boolean,
+    keyboardOptions: KeyboardOptions,
+    colors: TextFieldColors,
+    lineLimits: TextFieldLineLimits,
+    modifier: Modifier = Modifier,
+    highlights: (String) -> List<IntRange> = NoHighlights,
+    highlightStyle: SpanStyle = SpanStyle(),
+    decoration: @Composable (innerTextField: @Composable () -> Unit, interactionSource: MutableInteractionSource) -> Unit,
+) {
     // Os emojis primeiro e o destaque depois, no texto já trocado: as posições do rascunho passam para as do texto mostrado.
     val output = remember(emojis, highlights, highlightStyle) {
         OutputTransformation {
@@ -190,22 +239,16 @@ fun DraftTextField(
     val textLayout = remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     val scroll = rememberScrollState()
     val found = emojis.find(state.text.toString())
+    val horizontal = lineLimits == TextFieldLineLimits.SingleLine
     val decorator = TextFieldDecorator { innerTextField ->
-        TextFieldDefaults.DecorationBox(
-            value = state.text.toString(),
-            innerTextField = {
+        decoration(
+            {
                 Box(Modifier.fillMaxWidth().clipToBounds()) {
                     innerTextField()
-                    EmojiImages(session, found, textLayout, scroll)
+                    EmojiImages(session, found, textLayout, scroll, horizontal)
                 }
             },
-            enabled = enabled,
-            singleLine = false,
-            visualTransformation = emojis,
-            interactionSource = interactionSource,
-            placeholder = placeholder,
-            shape = shape,
-            colors = colors,
+            interactionSource,
         )
     }
 
@@ -217,7 +260,7 @@ fun DraftTextField(
             inputTransformation = emojis.input,
             textStyle = textStyle,
             keyboardOptions = keyboardOptions,
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = MAX_LINES),
+            lineLimits = lineLimits,
             onTextLayout = { getResult -> if (textLayout.value !== getResult) textLayout.value = getResult },
             interactionSource = interactionSource,
             cursorBrush = SolidColor(colors.cursorColor),
@@ -230,7 +273,13 @@ fun DraftTextField(
 
 /** Uma imagem por emoji de [found], sobre o espaço dele no texto de [textLayout]. */
 @Composable
-private fun EmojiImages(session: AccountSession, found: List<EmojiMatch>, textLayout: State<(() -> TextLayoutResult?)?>, scroll: ScrollState) {
+private fun EmojiImages(
+    session: AccountSession,
+    found: List<EmojiMatch>,
+    textLayout: State<(() -> TextLayoutResult?)?>,
+    scroll: ScrollState,
+    horizontal: Boolean,
+) {
     // A mesma imagem pode aparecer mais de uma vez: a chave tem o id e a ordem dele, para inserir outro emoji antes
     // não trocar a imagem de quem já estava (e decodificá-la de novo).
     val seen = HashMap<String, Int>()
@@ -238,17 +287,22 @@ private fun EmojiImages(session: AccountSession, found: List<EmojiMatch>, textLa
         val occurrence = seen.getOrElse(emoji.id) { 0 }
         seen[emoji.id] = occurrence + 1
         key(emoji.id, occurrence) {
-            EmojiImage(session, emoji.id, Modifier.inSlot(textLayout, scroll, EmojiDraft.slotOf(found, index)))
+            EmojiImage(session, emoji.id, Modifier.inSlot(textLayout, scroll, horizontal, EmojiDraft.slotOf(found, index)))
         }
     }
 }
 
 /**
  * Põe a imagem sobre o caractere [shown] do texto mostrado, quadrada e no meio da linha, descontando o quanto o campo
- * rolou ([scroll]). Sem posição (o texto ainda não foi medido, ou o que foi medido é de antes), a imagem não aparece. A
+ * rolou ([scroll], na horizontal numa linha só e na vertical nas outras). Sem posição (o texto ainda não foi medido, ou o que foi medido é de antes), a imagem não aparece. A
  * posição é lida na medição e a rolagem na colocação, então a imagem acompanha o texto no mesmo quadro, sem recompor.
  */
-private fun Modifier.inSlot(textLayout: State<(() -> TextLayoutResult?)?>, scroll: ScrollState, shown: Int): Modifier = layout { measurable, _ ->
+private fun Modifier.inSlot(
+    textLayout: State<(() -> TextLayoutResult?)?>,
+    scroll: ScrollState,
+    horizontal: Boolean,
+    shown: Int,
+): Modifier = layout { measurable, _ ->
     val slot = slotAt(textLayout.value?.invoke(), shown)
     if (slot == null) {
         layout(0, 0) {}
@@ -256,9 +310,10 @@ private fun Modifier.inSlot(textLayout: State<(() -> TextLayoutResult?)?>, scrol
         val side = minOf(slot.width, slot.height).roundToInt().coerceAtLeast(0)
         val placeable = measurable.measure(Constraints.fixed(side, side))
         layout(0, 0) {
+            val scrolled = scroll.value
             placeable.place(
-                (slot.left + (slot.width - side) / 2).roundToInt(),
-                (slot.top + (slot.height - side) / 2).roundToInt() - scroll.value,
+                (slot.left + (slot.width - side) / 2).roundToInt() - if (horizontal) scrolled else 0,
+                (slot.top + (slot.height - side) / 2).roundToInt() - if (horizontal) 0 else scrolled,
             )
         }
     }

@@ -2,12 +2,15 @@ package chat.papo.mobile
 
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
+import chat.papo.mobile.media.ImagePreview
 import chat.papo.mobile.media.LIST_GIF_MAX_BYTES
+import chat.papo.mobile.media.LIST_ORIGINAL_MAX_BYTES
 import chat.papo.mobile.media.MESSAGE_MEDIA_PREFIX
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
 import chat.papo.mobile.media.embedAuthorKey
 import chat.papo.mobile.media.embedImageKey
+import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.listUsesOriginalGif
 import chat.papo.mobile.media.messageMediaKeys
 import chat.papo.mobile.media.posterKey
@@ -82,5 +85,46 @@ class MessageMediaTest {
         assertFalse(listUsesOriginalGif(gif(LIST_GIF_MAX_BYTES + 1), thumbnailMayAnimate = false))
         assertFalse(listUsesOriginalGif(gif(0), thumbnailMayAnimate = false))
         assertTrue(listUsesOriginalGif(gif(1), thumbnailMayAnimate = false))
+    }
+
+    private fun picture(mime: String, size: Long = 280_000, thumbnail: String? = null) =
+        AttachmentDto("p1", mimeType = mime, fileName = "foto", sizeBytes = size, thumbnailId = thumbnail)
+
+    @Test
+    fun comMiniaturaAConversaUsaAMiniatura() {
+        assertEquals(ImagePreview.Thumbnail, imagePreview(picture("image/webp", thumbnail = "t1")))
+        // Mesmo num formato que o aparelho não decodifica: quem desenha é a miniatura do servidor.
+        assertEquals(ImagePreview.Thumbnail, imagePreview(picture("image/svg+xml", thumbnail = "t1")))
+    }
+
+    /** O caso relatado: uma foto WebP que chegou sem miniatura aparecia só para baixar. */
+    @Test
+    fun semMiniaturaOOriginalPequenoApareceReduzido() {
+        assertEquals(ImagePreview.Original, imagePreview(picture("image/webp")))
+        assertEquals(ImagePreview.Original, imagePreview(picture("image/jpeg")))
+        assertEquals(ImagePreview.Original, imagePreview(picture("IMAGE/PNG; charset=binary")))
+        assertEquals(ImagePreview.Original, imagePreview(picture("image/heic")))
+        assertEquals(ImagePreview.Original, imagePreview(picture("image/gif", size = 1)))
+        assertEquals(ImagePreview.Original, imagePreview(picture("image/avif", size = LIST_ORIGINAL_MAX_BYTES)))
+    }
+
+    @Test
+    fun semMiniaturaOOriginalGrandeOuDeTamanhoDesconhecidoEsperaOToque() {
+        assertEquals(ImagePreview.OnTap, imagePreview(picture("image/jpeg", size = LIST_ORIGINAL_MAX_BYTES + 1)))
+        assertEquals(ImagePreview.OnTap, imagePreview(picture("image/jpeg", size = 0)))
+    }
+
+    @Test
+    fun semMiniaturaOQueOAparelhoNaoMostraViraArquivo() {
+        assertEquals(ImagePreview.None, imagePreview(picture("image/svg+xml")))
+        assertEquals(ImagePreview.None, imagePreview(picture("image/tiff")))
+        assertEquals(ImagePreview.None, imagePreview(picture("image/x-icon")))
+    }
+
+    @Test
+    fun oQueNaoEImagemNaoTemPrevia() {
+        assertEquals(ImagePreview.None, imagePreview(picture("application/pdf", thumbnail = "t1")))
+        assertEquals(ImagePreview.None, imagePreview(picture("video/mp4", thumbnail = "t1")))
+        assertEquals(ImagePreview.None, imagePreview(picture("")))
     }
 }

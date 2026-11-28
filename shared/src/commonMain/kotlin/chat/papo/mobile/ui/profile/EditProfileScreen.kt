@@ -1,17 +1,26 @@
 package chat.papo.mobile.ui.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,8 +30,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,39 +41,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
-import chat.papo.mobile.ui.components.PapoDropdownMenu
-import chat.papo.mobile.resources.profile_edit_discard_all
-import chat.papo.mobile.resources.profile_edit_unsaved
-import androidx.compose.material3.Surface
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
-import chat.papo.mobile.chat.UserProfile
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
@@ -70,6 +70,8 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.User
+import chat.papo.mobile.chat.UserProfile
+import chat.papo.mobile.core.MutationResult
 import chat.papo.mobile.media.ProfileField
 import chat.papo.mobile.media.ProfileImageKind
 import chat.papo.mobile.media.ReducedImage
@@ -83,6 +85,7 @@ import chat.papo.mobile.resources.profile_edit_banner_removal
 import chat.papo.mobile.resources.profile_edit_counter
 import chat.papo.mobile.resources.profile_edit_description
 import chat.papo.mobile.resources.profile_edit_discard
+import chat.papo.mobile.resources.profile_edit_discard_all
 import chat.papo.mobile.resources.profile_edit_nickname
 import chat.papo.mobile.resources.profile_edit_outcome_saved
 import chat.papo.mobile.resources.profile_edit_outcome_sending
@@ -99,8 +102,9 @@ import chat.papo.mobile.resources.profile_edit_step_text
 import chat.papo.mobile.resources.profile_edit_title
 import chat.papo.mobile.resources.profile_edit_typing
 import chat.papo.mobile.resources.profile_edit_typing_help
-import chat.papo.mobile.core.MutationResult
+import chat.papo.mobile.resources.profile_edit_unsaved
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.PapoDropdownMenu
 import chat.papo.mobile.ui.components.PlatformImage
 import chat.papo.mobile.ui.components.UserAvatar
 import chat.papo.mobile.ui.components.colorFor
@@ -122,6 +126,8 @@ private val PencilSize = 36.dp
 fun EditProfileScreen(session: AccountSession, viewModel: EditProfileViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val users by session.chat.users.collectAsStateWithLifecycle()
+    // Os emojis do servidor chegam aos poucos (uma vez por sessão): a lista fica pronta para o campo e para as sugestões.
+    LaunchedEffect(session) { session.emojis.start() }
     val pickAvatar = LocalPlatformUi.current.rememberImagePicker { viewModel.pick(ProfileImageKind.Avatar, it) }
     val pickBanner = LocalPlatformUi.current.rememberImagePicker { viewModel.pick(ProfileImageKind.Banner, it) }
 
@@ -176,7 +182,7 @@ fun EditProfileScreen(session: AccountSession, viewModel: EditProfileViewModel, 
                         val statusModel = viewModel<OwnStatusViewModel>(key = "own-status/${session.accountId}/${session.hashCode()}") { OwnStatusViewModel(session) }
                         OwnStatusPicker(statusModel)
                         Spacer(Modifier.height(20.dp))
-                        TextFields(state, viewModel)
+                        TextFields(session, state, viewModel)
                     }
                 }
             }
@@ -186,8 +192,11 @@ fun EditProfileScreen(session: AccountSession, viewModel: EditProfileViewModel, 
         state.cropping?.let { pending ->
             ImageCropper(pending, onConfirm = viewModel::confirmCrop, onCancel = viewModel::cancelCrop)
         }
+        // Com o teclado aberto a barra ficaria sobre o campo em edição (e sobre as sugestões de emoji dele); o "Salvar" do
+        // topo continua à vista, e a barra volta quando o teclado fecha.
+        val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         UnsavedBar(
-            visible = state.hasUnsavedChanges && !state.saving,
+            visible = state.hasUnsavedChanges && !state.saving && !keyboardOpen,
             canSave = state.canSave,
             onDiscard = viewModel::discardAll,
             onSave = viewModel::save,
@@ -330,24 +339,24 @@ private fun ImageNotes(help: String, refusal: String?) {
 }
 
 @Composable
-private fun TextFields(state: EditProfileState, viewModel: EditProfileViewModel) {
+private fun TextFields(session: AccountSession, state: EditProfileState, viewModel: EditProfileViewModel) {
     Field(ProfileField.Nickname, stringResource(Res.string.profile_edit_nickname), state, viewModel)
     Spacer(Modifier.height(12.dp))
-    Field(ProfileField.StatusMessage, stringResource(Res.string.profile_edit_status_message), state, viewModel)
+    // A frase de status e a descrição aceitam emoji (Unicode e do servidor); os outros campos são texto puro.
+    EmojiProfileField(session, ProfileField.StatusMessage, stringResource(Res.string.profile_edit_status_message), state, viewModel, singleLine = true)
     Spacer(Modifier.height(12.dp))
-    Field(ProfileField.Description, stringResource(Res.string.profile_edit_description), state, viewModel, singleLine = false)
+    EmojiProfileField(session, ProfileField.Description, stringResource(Res.string.profile_edit_description), state, viewModel, singleLine = false)
     Spacer(Modifier.height(12.dp))
     Field(ProfileField.Typing, stringResource(Res.string.profile_edit_typing), state, viewModel, help = stringResource(Res.string.profile_edit_typing_help))
 }
 
-/** Um campo com o contador em code points, que fica vermelho quando passa do limite do servidor. */
+/** Um campo de uma linha com o contador em code points, que fica vermelho quando passa do limite do servidor. */
 @Composable
 private fun Field(
     field: ProfileField,
     label: String,
     state: EditProfileState,
     viewModel: EditProfileViewModel,
-    singleLine: Boolean = true,
     help: String? = null,
 ) {
     val text = state.draft[field]
@@ -358,9 +367,7 @@ private fun Field(
         label = { Text(label) },
         enabled = !state.saving,
         isError = over,
-        singleLine = singleLine,
-        minLines = if (singleLine) 1 else 3,
-        maxLines = if (singleLine) 1 else 8,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         supportingText = {
             Row(Modifier.fillMaxWidth()) {
