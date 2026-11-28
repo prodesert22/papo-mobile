@@ -127,6 +127,9 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     private var videoTransceiver: RtpTransceiver? = null
     private var videoOwner: VideoOwner? = null
 
+    /** Quantas vezes a estimativa de banda foi semeada de novo ([reseedBandwidth]). */
+    private var reseeds = 0
+
     private var serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     private var remoteDescriptionSet = false
     private val queuedCandidates = ArrayList<IceCandidate>()
@@ -425,6 +428,18 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
             VideoOwner.Screen -> RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
         }
         transceiver.sender.parameters = parameters
+        reseedBandwidth(connection)
+    }
+
+    /**
+     * Recomeça a estimativa de banda de envio no valor inicial quando um vídeo passa a sair. Enquanto a chamada só leva
+     * áudio, o libwebrtc encolhe a estimativa até perto do que o áudio usa (~600 kbps num teste entre emuladores) e não
+     * sonda de novo quando o vídeo chega: a tela começava abaixo de 1 Mbps, com segundos de fila de envio. O libwebrtc só
+     * reinicia a estimativa (e sonda a partir dela) quando o valor inicial muda, por isso ele alterna em 1 bps a cada vez.
+     */
+    private fun reseedBandwidth(connection: PeerConnection) {
+        reseeds++
+        connection.setBitrate(MIN_BITRATE_BPS, START_BITRATE_BPS + reseeds % 2, null)
     }
 
     /** Para de enviar vídeo se quem sai pela m-line é [owner]; se a outra fonte já tomou o lugar, não mexe. */
