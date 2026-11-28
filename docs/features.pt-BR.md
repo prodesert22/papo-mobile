@@ -218,7 +218,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   som do aparelho continua saindo.
 - Os canais de voz têm chat próprio, que abre pela lista de canais ou durante a
   chamada. Na lista, o canal da sua chamada fica verde, com um ícone de
-  telefone, até você sair dela.
+  telefone, até você sair dela, e embaixo de cada canal de voz ficam as pessoas
+  que estão nele: até cinco, com foto e nome, e depois quantas mais.
 - A chamada continua quando você sai do app. Uma janela flutuante mostra a tela
   que alguém transmite, a câmera de quem está falando ou a foto da pessoa, com
   botões para silenciar e desligar; ela abre quando você sai pela tela da

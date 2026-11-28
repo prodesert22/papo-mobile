@@ -68,6 +68,7 @@ import chat.papo.mobile.chat.Presence
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.RowPlace
 import chat.papo.mobile.chat.RowStyle
+import chat.papo.mobile.chat.VoiceRoster
 import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.conversationAccess
 import chat.papo.mobile.chat.effective
@@ -78,6 +79,7 @@ import chat.papo.mobile.chat.rowPlace
 import chat.papo.mobile.chat.rowStyle
 import chat.papo.mobile.chat.searchByName
 import chat.papo.mobile.chat.showsUnreadDot
+import chat.papo.mobile.chat.voiceRoster
 import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.action_cancel
@@ -86,7 +88,7 @@ import chat.papo.mobile.resources.action_retry
 import chat.papo.mobile.resources.channels_direct
 import chat.papo.mobile.resources.channels_direct_empty
 import chat.papo.mobile.resources.channels_in_call_state
-import chat.papo.mobile.resources.channels_in_voice
+import chat.papo.mobile.resources.channels_in_voice_more
 import chat.papo.mobile.resources.channels_new_dm
 import chat.papo.mobile.resources.channels_new_dm_button
 import chat.papo.mobile.resources.channels_none
@@ -200,8 +202,10 @@ fun ChannelListPane(
                         val muted = !showsUnreadDot(effective(serverSettings, channelSettings[channel.id] ?: ChannelNotificationSettings(), Clock.System.now()))
                         val style = rowStyle(channel.unread, mentions.perChannel[channel.id] ?: 0, mentions.capped, muted)
                         ChannelRow(
+                            session,
                             channel,
-                            voice[channel.id].orEmpty().size,
+                            voiceRoster(voice[channel.id].orEmpty(), users),
+                            users,
                             style,
                             rowPlace(channel.id, openId, callChannelId),
                             onOpenChat = if (chatButton) ({ onOpen(channel.id) }) else null,
@@ -467,8 +471,58 @@ private fun ListRow(
 
 @Composable
 private fun ChannelRow(
+    session: AccountSession,
     channel: Channel,
-    inVoice: Int,
+    roster: VoiceRoster,
+    users: Map<String, User>,
+    style: RowStyle,
+    place: RowPlace,
+    onOpenChat: (() -> Unit)?,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
+    Column {
+        ChannelLine(channel, style, place, onOpenChat, onLongClick, onClick)
+        if (channel.type == ChannelType.Voice && roster.shown.isNotEmpty()) VoiceParticipants(session, roster, users, style.dimmed)
+    }
+}
+
+/**
+ * Quem está no canal de voz, embaixo dele e alinhado ao nome: foto e nome de até [chat.papo.mobile.chat.VOICE_ROSTER_LIMIT]
+ * pessoas e, se houver mais, um "+ N na chamada" pequeno e discreto.
+ */
+@Composable
+private fun VoiceParticipants(session: AccountSession, roster: VoiceRoster, users: Map<String, User>, dimmed: Boolean) {
+    // O recuo da linha, o ícone do canal e o espaço depois dele: o nome da pessoa começa onde começa o do canal.
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 16.dp, bottom = 6.dp).alpha(if (dimmed) DIMMED_ALPHA else 1f)) {
+        roster.shown.forEach { id ->
+            val user = users[id]
+            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                UserAvatar(session, user, size = 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    user?.displayName ?: "?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (roster.more > 0) {
+            Text(
+                stringResource(Res.string.channels_in_voice_more, roster.more),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChannelLine(
+    channel: Channel,
     style: RowStyle,
     place: RowPlace,
     onOpenChat: (() -> Unit)?,
@@ -500,23 +554,15 @@ private fun ChannelRow(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    channel.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = rowWeight(style, place),
-                    color = emphasis,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (channel.type == ChannelType.Voice && inVoice > 0) {
-                    Text(
-                        stringResource(Res.string.channels_in_voice, inVoice),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = LocalPapoColors.current.online,
-                    )
-                }
-            }
+            Text(
+                channel.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = rowWeight(style, place),
+                color = emphasis,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
         Spacer(Modifier.width(8.dp))
         style.badge?.let { MentionBadge(it) }

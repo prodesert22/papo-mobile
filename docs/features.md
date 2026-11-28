@@ -218,7 +218,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   silences only your voice, and the phone's sound keeps going.
 - Voice channels have their own chat, which you can open from the channel list
   or during the call. In the list, the channel of your call stays green with a
-  phone icon until you leave it.
+  phone icon until you leave it, and under each voice channel are the people in
+  it: up to five, with picture and name, then how many more.
 - A call continues when you leave the app. A floating window shows someone's
   shared screen, the camera of whoever is talking or their picture, with
   buttons to mute and hang up; it opens when you leave from the call screen,
