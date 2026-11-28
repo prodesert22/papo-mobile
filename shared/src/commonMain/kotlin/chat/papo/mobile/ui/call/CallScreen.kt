@@ -168,13 +168,15 @@ fun CallScreen(session: AppSession, onBack: () -> Unit, onOpenChat: (accountId: 
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            // Na horizontal a altura é pouca: os quadros ocupam a tela toda e os controles só aparecem puxando para cima.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Na horizontal a altura é pouca: os quadros ocupam a tela toda e os controles só aparecem com um toque ou
+            // puxando para cima. Ela recebe a tela inteira e desconta as áreas do sistema por dentro, para o toque nas
+            // faixas escuras da borda (recorte da câmera, barra de gestos) também valer.
             if (maxWidth > maxHeight && state.phase != CallPhase.Ended) {
                 LandscapeCall(session, accountSession, current, state, onBack) { onOpenChat(state.accountId, state.channelId) }
                 return@BoxWithConstraints
             }
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Header(accountSession, state, onBack) { onOpenChat(state.accountId, state.channelId) }
                 if (state.phase == CallPhase.Ended) {
                     Ended(state) {
@@ -193,8 +195,9 @@ fun CallScreen(session: AppSession, onBack: () -> Unit, onOpenChat: (accountId: 
 }
 
 /**
- * A chamada na horizontal: a grade ocupa a tela inteira e o cabeçalho e os controles ficam escondidos. Puxar para cima os
- * mostra; puxar para baixo os esconde, e eles somem sozinhos depois de [CONTROLS_TIMEOUT_MS] sem toque, menos com o
+ * A chamada na horizontal: a grade ocupa a tela inteira e o cabeçalho e os controles ficam escondidos. Um toque na área
+ * escura em volta dos quadros os mostra e outro os esconde (o toque num quadro continua sendo do quadro); puxar para cima
+ * também mostra e puxar para baixo esconde. Eles somem sozinhos depois de [CONTROLS_TIMEOUT_MS] sem toque, menos com o
  * apertar-para-falar ligado (o botão de falar precisa ficar à mão e não pode sumir enquanto alguém o segura).
  */
 @Composable
@@ -227,55 +230,66 @@ private fun LandscapeCall(
                         if (total > SWIPE_THRESHOLD) shown = false
                     },
                 ) { _, dy -> total += dy }
-            },
+            }
+            // Só chega aqui o toque que ninguém tratou: o da área escura em volta dos quadros (os quadros, os botões e o
+            // fundo das barras ficam com os seus). Um arraste não conta como toque.
+            .pointerInput(Unit) { detectTapGestures { shown = !shown } },
     ) {
-        Participants(accountSession, controller, state, Modifier.fillMaxSize(), onFocusChange = session.calls::setFocus, landscape = true)
-        AnimatedVisibility(
-            visible = shown,
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            Box(Modifier.fillMaxWidth().background(scrim)) { Header(accountSession, state, onBack, onOpenChat) }
-        }
-        AnimatedVisibility(
-            visible = shown,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(scrim)
-                    // Cada toque nos controles adia o sumiço.
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                                touches++
+        // As áreas do sistema saem por dentro: o toque e o arraste valem na tela inteira, bordas incluídas.
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Participants(accountSession, controller, state, Modifier.fillMaxSize(), onFocusChange = session.calls::setFocus, landscape = true)
+            AnimatedVisibility(
+                visible = shown,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                // O toque no fundo da barra fica com ela: errar um botão não recolhe tudo.
+                Box(Modifier.fillMaxWidth().background(scrim).pointerInput(Unit) { detectTapGestures { } }) {
+                    Header(accountSession, state, onBack, onOpenChat)
+                }
+            }
+            AnimatedVisibility(
+                visible = shown,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(scrim)
+                        // Cada toque nos controles adia o sumiço.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    touches++
+                                }
                             }
                         }
-                    },
-            ) {
-                if (state.screenOn) DeviceAudio(controller, state)
-                PushToTalk(controller, state)
-                Controls(controller, state)
+                        // O toque no fundo da barra fica com ela: errar um botão não recolhe tudo.
+                        .pointerInput(Unit) { detectTapGestures { } },
+                ) {
+                    if (state.screenOn) DeviceAudio(controller, state)
+                    PushToTalk(controller, state)
+                    Controls(controller, state)
+                }
             }
-        }
-        if (!shown) {
-            // Alça no pé da tela: mostra que dá para puxar e, para quem usa leitor de tela, abre os controles com um toque.
-            val label = stringResource(Res.string.call_show_controls)
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
-                    .size(width = 48.dp, height = 24.dp)
-                    .clickable(onClickLabel = label, role = Role.Button) { shown = true }
-                    .semantics { onClick(label = label) { shown = true; true } },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
+            if (!shown) {
+                // Alça no pé da tela: mostra que dá para puxar e, para quem usa leitor de tela, abre os controles com um toque.
+                val label = stringResource(Res.string.call_show_controls)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp)
+                        .size(width = 48.dp, height = 24.dp)
+                        .clickable(onClickLabel = label, role = Role.Button) { shown = true }
+                        .semantics { onClick(label = label) { shown = true; true } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
+                }
             }
         }
     }

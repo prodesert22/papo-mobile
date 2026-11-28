@@ -5,6 +5,8 @@
   it off for the rest of the call. Muting yourself then silences only your
   voice: the others keep hearing the phone's sound and see your microphone as
   on, because the server only passes on the audio of whoever is not muted.
+- In landscape, a tap on the dark area around the tiles shows the call's
+  header and buttons, and another tap hides them; swiping still works.
 
 ## Fixes
 
