@@ -1,6 +1,8 @@
 package chat.papo.mobile.data.api
 
 import chat.papo.mobile.account.ServerUrl
+import chat.papo.mobile.core.DiagnosticLog
+import chat.papo.mobile.core.log
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
@@ -23,6 +25,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 val PapoJson = Json {
     ignoreUnknownKeys = true
@@ -78,8 +84,18 @@ class PapoClient(
     val server: ServerUrl,
     val cookies: AuthCookieStore,
     private val onSessionExpired: suspend () -> Unit = {},
+    /** Diagnóstico da renovação da sessão; só o código HTTP e se o cookie mudou, nunca o valor dele (regra 5). */
+    private val log: DiagnosticLog? = null,
+    /** Depois de uma renovação que falhou sem encerrar a sessão (429, 5xx), quanto esperar antes de pedir outra. */
+    private val refreshCooldown: Duration = 5.seconds,
+    /** O ritmo dos pedidos a este servidor, o mesmo para todas as contas dele; null deixa cada pedido sair na hora. */
+    private val pacer: ServerRequestPacer? = null,
+    private val clock: TimeSource = TimeSource.Monotonic,
 ) {
     private val refreshMutex = Mutex()
+
+    /** Quando a última renovação falhou sem encerrar a sessão (429, 5xx); só com [refreshMutex]. */
+    private var refreshFailedAt: TimeMark? = null
 
     val http: HttpClient = HttpClient(engine) {
         expectSuccess = false
@@ -93,6 +109,11 @@ class PapoClient(
 
     init {
         http.plugin(HttpSend).intercept { request ->
+            // Todo pedido espera a vez, inclusive o handshake do WebSocket, a renovação e a repetição depois dela.
+            pacer?.acquire()
+            // Uma renovação em curso vai trocar o cookie: quem ainda não saiu espera por ela, em vez de sair com o
+            // cookie velho, levar um 401 certo e repetir. A própria renovação não espera (já tem a trava).
+            if (refreshMutex.isLocked && !request.attributes.contains(NoAuthRetry)) refreshMutex.withLock { }
             val sent = cookies.get()
             request.applyCookie(sent)
             var call = execute(request)
@@ -103,6 +124,7 @@ class PapoClient(
             if (retry && refresh(sent)) {
                 runCatching { call.response.bodyAsText() }
                 request.applyCookie(cookies.get())
+                pacer?.acquire()
                 call = execute(request)
                 capture(call.response)
             }
@@ -131,20 +153,38 @@ class PapoClient(
     private suspend fun refresh(staleCookie: String): Boolean = refreshMutex.withLock {
         val current = cookies.get() ?: return@withLock false
         if (current != staleCookie) return@withLock true // outra requisição já renovou
+        // A renovação acabou de falhar por um motivo passageiro: os outros pedidos que levaram 401 junto não a repetem
+        // um a um, o que só gastaria o limite de `/auth` (regra 15). Quem pediu fica com o 401 e tenta mais tarde.
+        if (refreshFailedAt?.let { it.elapsedNow() < refreshCooldown } == true) return@withLock false
 
-        val response = http.post {
-            url(server.endpoint("/auth/refresh"))
-            attributes.put(NoAuthRetry, Unit)
+        val response = try {
+            http.post {
+                url(server.endpoint("/auth/refresh"))
+                attributes.put(NoAuthRetry, Unit)
+            }
+        } catch (e: Exception) {
+            log.log { "refresh: failed (${e::class.simpleName})" }
+            throw e
         }
         runCatching { response.bodyAsText() }
         when {
-            response.status.isSuccess() -> cookies.get().let { it != null && it != staleCookie }
+            response.status.isSuccess() -> {
+                refreshFailedAt = null
+                cookies.get().let { it != null && it != staleCookie }
+                    .also { renewed -> log.log { "refresh: http ${response.status.value}, cookie renewed=$renewed" } }
+            }
             response.status == HttpStatusCode.Unauthorized -> {
+                log.log { "refresh: http 401, session ended" }
                 cookies.set(null)
                 onSessionExpired()
                 false
             }
-            else -> false
+            else -> {
+                // 429 ou erro do servidor: não diz nada sobre a sessão, que continua como estava.
+                refreshFailedAt = clock.markNow()
+                log.log { "refresh: http ${response.status.value}, session kept" }
+                false
+            }
         }
     }
 

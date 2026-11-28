@@ -84,7 +84,7 @@ class PapoClientTest {
         }
         val cookies = MemoryCookieStore("old")
         var expired = false
-        val api = AuthApi(PapoClient(engine, server, cookies) { expired = true })
+        val api = AuthApi(PapoClient(engine, server, cookies, onSessionExpired = { expired = true }))
 
         assertEquals("u1", api.whoami().id)
         assertEquals("new", cookies.get())
@@ -118,7 +118,7 @@ class PapoClientTest {
         val engine = MockEngine { json(problem, HttpStatusCode.Unauthorized) }
         val cookies = MemoryCookieStore("old")
         var expired = 0
-        val api = AuthApi(PapoClient(engine, server, cookies) { expired++ })
+        val api = AuthApi(PapoClient(engine, server, cookies, onSessionExpired = { expired++ }))
 
         val error = assertFailsWith<ApiException> { api.whoami() }
         assertEquals(401, error.status)

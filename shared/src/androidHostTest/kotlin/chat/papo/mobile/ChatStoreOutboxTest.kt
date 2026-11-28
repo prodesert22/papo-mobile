@@ -417,7 +417,7 @@ class ChatStoreOutboxTest {
             myUserId = "u1",
             db = db,
             api = ChatApi(client),
-            ws = WsClient(client, backgroundScope, sessionStillValid = { true }),
+            ws = WsClient(client, backgroundScope),
             scope = backgroundScope,
             io = StandardTestDispatcher(testScheduler),
         )

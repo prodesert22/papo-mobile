@@ -76,6 +76,11 @@ class ChatStorePermissionsTest {
 
     @Volatile private var mutationStatus = HttpStatusCode.NoContent
 
+    /** Quantas das próximas leituras de `GET /channels` respondem [channelsStatus] antes de voltarem a dar certo. */
+    private val channelsFailures = AtomicInteger()
+
+    @Volatile private var channelsStatus = HttpStatusCode.InternalServerError
+
     @Volatile private var channelsHook: CompletableDeferred<Unit>? = null
 
     @Volatile private var serverGate: CompletableDeferred<Unit>? = null
@@ -99,8 +104,9 @@ class ChatStorePermissionsTest {
             path == "/roles" -> if (rolesStatus.isSuccess()) json(rolesBody) else problem(rolesStatus)
             path == "/channels" -> {
                 channelsHook?.complete(Unit)
-                json(channelsBody)
+                if (channelsFailures.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) problem(channelsStatus) else json(channelsBody)
             }
+            path == "/auth/refresh" -> problem(HttpStatusCode.Unauthorized)
             path == "/dms" -> json("""{"dms":[]}""")
             path == "/users" -> usersHandler?.invoke(this, request) ?: json(usersBody)
             path == "/messages" -> if (sendStatus.isSuccess()) json(SENT, sendStatus) else problem(sendStatus)
@@ -620,20 +626,92 @@ class ChatStorePermissionsTest {
     // Reconexão
 
     @Test
-    fun aoReconectarOCanalNegadoNaoELidoENemPedeUmErroCerto() = runTest {
+    fun aoConectarALojaSoSincronizaEAsMensagensDaConversaSaoDaTela() = runTest {
         channelsBody = channels(category("cat"), channel("c1"), channel("c2", entries = entries(MOD_ID, read = true)))
         val account = account(engine)
 
-        account.chat.setViewing("c2")
-        account.chat.onConnected()
-        assertTrue(requests.none { it == "GET /channels/c2/messages" })
-
         account.chat.setViewing("c1")
         account.chat.onConnected()
-        assertEquals(1, count("GET /channels/c1/messages"))
+        account.chat.setViewing("c2")
+        account.chat.onConnected()
+
+        assertEquals(2, count("GET /channels")) // cada conexão relê as listas
+        assertEquals(2, count("GET /roles"))
+        assertTrue(account.chat.synced.value)
+        assertEquals(emptyList(), requests.filter { it.endsWith("/messages") })
+    }
+
+    @Test
+    fun aoConectarUmaSincronizacaoQueFalhaPorMotivoPassageiroERefeitaDepoisDaEspera() = runTest {
+        channelsFailures.set(1)
+        val account = account(engine)
+
+        account.chat.onConnected()
+
+        assertEquals(2, count("GET /channels"))
+        assertNull(account.chat.syncError.value)
+        assertTrue(account.chat.synced.value)
+        assertEquals(RETRY_WAITS[0].inWholeMilliseconds, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aoConectarARepeticaoDaSincronizacaoUsaAsDuasEsperasEDepoisDesiste() = runTest {
+        channelsStatus = HttpStatusCode.TooManyRequests
+        channelsFailures.set(Int.MAX_VALUE)
+        val account = account(engine)
+
+        account.chat.onConnected()
+
+        assertEquals(3, count("GET /channels")) // a primeira e uma por espera
+        assertEquals(RETRY_WAITS.sumOf { it.inWholeMilliseconds }, testScheduler.currentTime)
+        assertEquals(429, (account.chat.syncError.value as ApiException).status)
+        assertFalse(account.chat.synced.value)
+    }
+
+    @Test
+    fun aoConectarUmaSincronizacaoQueSoDaCertoNaUltimaTentativaTerminaSemErro() = runTest {
+        channelsFailures.set(RETRY_WAITS.size)
+        val account = account(engine)
+
+        account.chat.onConnected()
+
+        assertEquals(1 + RETRY_WAITS.size, count("GET /channels"))
+        assertNull(account.chat.syncError.value)
+        assertTrue(account.chat.synced.value)
+    }
+
+    @Test
+    fun aoConectarUmaSincronizacaoRecusadaComForbiddenNaoERepetida() = runTest {
+        channelsStatus = HttpStatusCode.Forbidden
+        channelsFailures.set(Int.MAX_VALUE)
+        val account = account(engine)
+
+        account.chat.onConnected()
+
+        assertEquals(1, count("GET /channels"))
+        assertEquals(0L, testScheduler.currentTime)
+        assertTrue((account.chat.syncError.value as ApiException).isForbidden)
+    }
+
+    @Test
+    fun aoConectarUmaSincronizacaoRecusadaComUnauthorizedNaoERepetida() = runTest {
+        channelsStatus = HttpStatusCode.Unauthorized
+        channelsFailures.set(Int.MAX_VALUE)
+        val account = account(engine)
+
+        account.chat.onConnected()
+
+        // O 401 passa uma vez pela renovação da sessão, que o servidor falso também recusa: a sessão acabou e nada se repete.
+        assertEquals(1, count("POST /auth/refresh"))
+        assertEquals(1, count("GET /channels"))
+        assertEquals(0L, testScheduler.currentTime)
+        assertTrue((account.chat.syncError.value as ApiException).isUnauthorized)
     }
 
     private companion object {
+        /** As esperas entre as tentativas de sincronizar ao conectar: 5 s e 20 s (a lista é privada da loja). */
+        val RETRY_WAITS = listOf(5.seconds, 20.seconds)
+
         const val MOD_ID = "mod"
         const val MOD = """[{"id":"mod","name":"Mod"}]"""
         const val ROLES = """{"roles":[{"id":"mod","name":"Mod","permissions":{"pin_message":true,"everyone_message":true}}]}"""

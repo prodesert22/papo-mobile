@@ -5,7 +5,6 @@ import chat.papo.mobile.core.classifyMutation
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.ChatApi
 import chat.papo.mobile.data.ws.WsEvent
-import chat.papo.mobile.data.ws.WsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -61,7 +60,8 @@ class NotificationInbox(
     private val userId: String,
     private val api: ChatApi,
     private val events: Flow<WsEvent>,
-    private val connection: StateFlow<WsState>,
+    /** Quantas vezes o tempo real conectou; cada conexão nova pede uma releitura (ver `WsClient.connections`). */
+    private val connections: StateFlow<Int>,
     private val readMarks: Flow<ReadMark>,
     private val positionsOf: suspend (Collection<String>) -> Map<String, MessagePosition>,
     private val scope: CoroutineScope,
@@ -87,7 +87,7 @@ class NotificationInbox(
         if (started) return
         started = true
         scope.launch {
-            connection.collect { if (it == WsState.Connected) refresh() }
+            connections.collect { if (it > 0) refresh() }
         }
         scope.launch { events.collect(::onEvent) }
         scope.launch { readNewerOnRequest() }

@@ -77,6 +77,7 @@ fun createAndroidGraph(
             libraryDefinitions = { readRawText(app, libraryDefinitionsRes) },
             voiceRecorder = AndroidVoiceRecorder(app, requests, activities),
             voiceClipPlayers = androidVoiceClipPlayerFactory(app),
+            realtimeLog = LogcatDiagnosticLog(REALTIME_LOG_TAG),
         ),
     )
     // O que ficou para outros aplicativos lerem (Compartilhar) não sobrevive ao bloqueio nem ao apagamento dos dados locais.
@@ -85,6 +86,9 @@ fun createAndroidGraph(
     if (pushTokens.available) graph.scope.launch { notifier.ensurePushChannel() }
     return graph
 }
+
+/** A tag do diagnóstico do tempo real no logcat: `adb shell setprop log.tag.PapoWs DEBUG` o liga. */
+private const val REALTIME_LOG_TAG = "PapoWs"
 
 /** O texto do recurso `raw` [id]; null se o recurso não existe ou não pôde ser lido. */
 private fun readRawText(app: Context, @RawRes id: Int): String? = try {

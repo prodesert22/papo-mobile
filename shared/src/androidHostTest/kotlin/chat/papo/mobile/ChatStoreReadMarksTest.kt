@@ -38,7 +38,7 @@ class ChatStoreReadMarksTest {
             myUserId = "u1",
             db = db,
             api = ChatApi(client),
-            ws = WsClient(client, scope.backgroundScope, sessionStillValid = { true }),
+            ws = WsClient(client, scope.backgroundScope),
             scope = scope.backgroundScope,
             io = dispatcher,
         )

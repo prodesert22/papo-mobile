@@ -100,7 +100,7 @@ class ChatStoreTest {
             myUserId = "u1",
             db = AccountDb(TestResources.driver()),
             api = ChatApi(client),
-            ws = WsClient(client, scope.backgroundScope, sessionStillValid = { true }),
+            ws = WsClient(client, scope.backgroundScope),
             scope = scope.backgroundScope,
             io = dispatcher,
         )

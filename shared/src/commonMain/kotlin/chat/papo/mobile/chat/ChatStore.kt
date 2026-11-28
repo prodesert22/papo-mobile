@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
@@ -165,6 +166,12 @@ class ChatStore(
 
     val connection: StateFlow<WsState> get() = ws.state
 
+    /**
+     * Quantas vezes o tempo real conectou nesta sessão (ver [WsClient.connections]). Cada conexão nova pode ter perdido
+     * eventos: as listas são relidas aqui ([onConnected]) e cada conversa com tela viva busca o próprio fim do histórico.
+     */
+    val connections: StateFlow<Int> get() = ws.connections
+
     /** Apressa a volta do tempo real quando o usuário pede para reconectar (ver [WsClient.reconnectNow]). */
     fun reconnectNow() = ws.reconnectNow()
 
@@ -181,8 +188,10 @@ class ChatStore(
         // O que as versões antigas e um processo morto deixaram para trás; antes do tempo real, para não podar o que ele grava.
         scope.launch { applyRetention { retention.startup() } }
         scope.launch { ws.events.collect { runCatching { handle(it) } } }
+        // Pelo número da conexão, e não pelo estado: uma queda e volta enquanto a sincronização anterior ainda roda não
+        // pode passar despercebida. A conexão nova cancela essa sincronização e começa a dela.
         scope.launch {
-            ws.state.collect { state -> if (state == WsState.Connected) onConnected() }
+            ws.connections.collectLatest { count -> if (count > 0) onConnected() }
         }
         scope.launch {
             while (true) {
@@ -193,13 +202,23 @@ class ChatStore(
         ws.start()
     }
 
-    /** Cada reconexão pode ter perdido eventos: recarrega as listas, as permissões e o canal aberto. */
+    /**
+     * Cada reconexão pode ter perdido eventos: recarrega as listas e as permissões. As mensagens de cada conversa aberta
+     * quem busca é a tela dela, ao ver [connections] mudar, sem esperar por esta sincronização.
+     *
+     * Uma sincronização que falha por um motivo passageiro (rede, 429, erro do servidor) é refeita sozinha depois de
+     * [SYNC_RETRY_WAITS]: é só leitura, e sem isso a lista ficaria velha até a próxima reconexão ou até um toque.
+     */
     internal suspend fun onConnected() {
         notifyActivity(force = true)
         runSync()
-        // Quem lê um trecho antigo fica onde está; o fim do histórico vem quando voltar para ele. Canal que
-        // a leitura nega nem é pedido: seria um 403 certo.
-        _viewing.value?.let { if (!isDetached(it) && !readDenied(it)) runCatching { refreshLatest(it) } }
+        for (wait in SYNC_RETRY_WAITS) {
+            val error = _syncError.value ?: return
+            // A sessão acabou ou a conta não pode: repetir não muda a resposta.
+            if (error is ApiException && (error.isUnauthorized || error.isForbidden)) return
+            delay(wait)
+            runSync()
+        }
     }
 
     /** Canal que está na tela agora; mensagens dele não contam como não lidas. */
@@ -1185,6 +1204,9 @@ class ChatStore(
         const val DETACHED = MessageRetention.DETACHED_KEY
         const val BLOCKED = "blocked"
         const val MAX_USER_PAGES = 50
+
+        /** As esperas antes de refazer a sincronização que falhou logo depois de conectar. */
+        internal val SYNC_RETRY_WAITS = listOf(5.seconds, 20.seconds)
         // Mudar permissões de canal manda um channel_update por cargo; uma releitura basta para a rajada.
         val CHANNELS_REFRESH_DEBOUNCE = 1.seconds
         // O servidor nunca avisa que alguém parou de digitar: o indicador expira aqui.

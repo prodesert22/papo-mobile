@@ -72,6 +72,21 @@ NACK e PLI, a perda e o tempo de ida e volta, e uma linha da conexão em uso
 usuário nem credenciais. `adb shell setprop log.tag.PapoStats INFO` desliga na
 próxima chamada.
 
+## Diagnóstico do tempo real
+
+`adb shell setprop log.tag.PapoWs DEBUG` faz o app escrever no logcat o que a
+conexão em tempo real de cada conta faz: quando é ligada e desligada (o app
+indo para o segundo plano e voltando), cada tentativa de conectar com o tempo
+que levou, por que falhou (a classe do erro e, quando o servidor recusa o
+handshake, o código HTTP), quanto o app espera até a tentativa seguinte, por
+que uma conexão aberta fechou, e o código HTTP de cada renovação da sessão
+(`POST /auth/refresh`). Cada linha começa com os primeiros caracteres do id
+local da conta, sorteado no aparelho e que o servidor nunca vê. Leia com
+`adb logcat -s PapoWs`. As linhas nunca levam cookies, endereços de servidor,
+ids de usuário nem conteúdo de mensagem. A propriedade é lida a cada linha,
+então dá para ligar com o app aberto; `adb shell setprop log.tag.PapoWs INFO`
+desliga.
+
 ## Builds de release
 
 O build de release é minificado e precisa de uma chave de assinatura; veja

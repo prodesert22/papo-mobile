@@ -38,11 +38,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Mensagem que a conversa deve mostrar ao abrir, como um resultado de busca, com o instante dela dado pelo servidor.
@@ -143,10 +146,41 @@ class ChatViewModel(
                 }
             }
         }
-        // A conexão voltou depois de uma busca que falhou: as mensagens vêm sem esperar o toque.
+        // Cada conexão nova do tempo real pode ter perdido mensagens desta conversa, e a anterior pode nem ter existido
+        // (o app voltou do segundo plano): a conversa busca o fim do histórico sem esperar um toque.
         viewModelScope.launch {
-            chat.connection.collect { if (it == WsState.Connected && _state.value.loadProblem != null) reload() }
+            chat.connections.collectLatest { count -> if (count > 0) catchUp(count) }
         }
+    }
+
+    /** A conexão do tempo real em que começou a busca mais nova das mensagens recentes; -1 antes da primeira. */
+    private var loadConnection = -1
+
+    /** Quantas buscas das mensagens recentes estão em curso. */
+    private var loadsInFlight = 0
+
+    /**
+     * Busca o que a conversa perdeu até a conexão número [connection]. Não repete a busca que já começou nela (abrir uma
+     * conversa com o tempo real de pé pede as mensagens uma vez só), a não ser que tenha falhado. Quem lê um trecho
+     * antigo fica onde está: o fim do histórico vem quando voltar para ele.
+     */
+    private suspend fun catchUp(connection: Int) {
+        // Na primeira conexão da sessão as permissões ainda estão chegando: sem esperar por elas, a conversa que a
+        // leitura nega seria pedida para receber um 403 certo.
+        if (!chat.channelsSynced.value) withTimeoutOrNull(FIRST_SYNC_WAIT) { chat.channelsSynced.first { it } }
+        // A primeira busca ainda nem começou: ela começa com esta conexão já de pé e cobre o que chegou nela.
+        if (!_state.value.loadedOnce && loadsInFlight == 0) return
+        if (loadConnection >= connection && _state.value.loadProblem == null) return
+        refreshQuietly()
+    }
+
+    /**
+     * Busca as mensagens recentes sem mexer na rolagem nem mostrar que está buscando. A falha aparece no aviso de sempre,
+     * a não ser com [reportFailure] falso: é a busca adiantada de quem ainda vai tentar de novo quando o tempo real voltar.
+     */
+    private suspend fun refreshQuietly(reportFailure: Boolean = true) {
+        if (readDenied || channelId in chat.detached.value) return
+        if (loadLatest(reportFailure)) _state.update { it.copy(reachedStart = !chat.hasOlder(channelId)) }
     }
 
     /** Mensagens com uma reação em voo; só a thread principal mexe nele. */
@@ -263,8 +297,16 @@ class ChatViewModel(
         }
     }
 
-    /** A tela desta conversa voltou a ser a visível. */
-    fun onVisible() = chat.setViewing(channelId)
+    /**
+     * A tela desta conversa voltou a ser a visível. Se o tempo real não está de pé (o app acabou de voltar do segundo
+     * plano, ou o servidor não deixa conectar), as mensagens novas vêm por REST agora, sem esperar por ele.
+     */
+    fun onVisible() {
+        chat.setViewing(channelId)
+        if (!_state.value.loadedOnce || loadsInFlight > 0 || chat.connection.value == WsState.Connected) return
+        // Se falhar não avisa: o tempo real ainda está voltando, e a conexão dele repete esta busca e avisa se for o caso.
+        viewModelScope.launch { refreshQuietly(reportFailure = false) }
+    }
 
     /** Esta conversa deixou de ser a visível (estacionada, ou fora da tela); a que a substituiu, se já foi marcada, fica. */
     fun onHidden() = chat.clearViewing(channelId)
@@ -385,17 +427,24 @@ class ChatViewModel(
     }
 
     /** Busca a página mais recente; a falha fica em [ChatUiState.loadProblem], e não no aviso dos outros erros. */
-    private suspend fun loadLatest(): Boolean = try {
-        chat.refreshLatest(channelId)
-        _state.update { it.copy(loadProblem = null) }
-        true
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // O servidor recusou: o que o app sabia das permissões pode estar velho (ver [attempt]).
-        if (e is ApiException && e.isForbidden) chat.requestRefresh()
-        _state.update { it.copy(loadProblem = e.toUiError()) }
-        false
+    private suspend fun loadLatest(reportFailure: Boolean = true): Boolean {
+        // A busca cobre o que o tempo real entregou até a conexão de agora; o que vier numa conexão nova pede outra.
+        loadConnection = maxOf(loadConnection, chat.connections.value)
+        loadsInFlight++
+        return try {
+            chat.refreshLatest(channelId)
+            _state.update { it.copy(loadProblem = null) }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // O servidor recusou: o que o app sabia das permissões pode estar velho (ver [attempt]).
+            if (e is ApiException && e.isForbidden) chat.requestRefresh()
+            if (reportFailure) _state.update { it.copy(loadProblem = e.toUiError()) }
+            false
+        } finally {
+            loadsInFlight--
+        }
     }
 
     // Permissões
@@ -603,6 +652,9 @@ class ChatViewModel(
     }
 
     private companion object {
+        /** Quanto a busca depois da primeira conexão da sessão espera a lista de canais (e as permissões) chegar. */
+        val FIRST_SYNC_WAIT = 10.seconds
+
         const val PAGE = 60L
     }
 }
