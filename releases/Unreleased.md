@@ -12,6 +12,12 @@
   their picture and name, then a small "+ N na chamada" for the rest, instead
   of only the count.
 
+## Messages
+
+- Hold a channel in the list and choose "Marcar como lido" to mark it as read
+  without opening it: its new-message dot, its mention count and its
+  notifications go away.
+
 ## Fixes
 
 - The server name at the top of the channel list no longer breaks into two

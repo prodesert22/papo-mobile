@@ -87,6 +87,44 @@ class ChatStoreReadMarksTest {
     }
 
     @Test
+    fun marcarOCanalComoLidoUsaAUltimaMensagemEOInstanteDaLista() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        // A lista conhece a última mensagem e o instante dela; o aparelho não guardou mensagem nenhuma do canal.
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, "m100", "2026-01-01T00:01:40Z", null, null, "m90", null)
+
+        f.store.markChannelRead("c1")
+        runCurrent()
+
+        assertEquals(1, f.reads().size)
+        assertEquals(listOf(ReadMark("c1", "m100", "2026-01-01T00:01:40Z")), f.marks)
+        assertEquals("m100", f.db.chatQueries.selectChannel("c1").executeAsOne().last_read_message)
+    }
+
+    @Test
+    fun marcarComoLidoPrefereOInstanteDaMensagemGuardada() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        f.store.refreshLatest("c1")
+
+        f.store.markRead("c1", "m100", knownCreatedAt = "2000-01-01T00:00:00Z")
+        runCurrent()
+
+        assertEquals(listOf(ReadMark("c1", "m100", f.server.ts(100))), f.marks)
+    }
+
+    @Test
+    fun canalSemMensagemNaoTemOQueMarcar() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, null, null, null, null, null, null)
+
+        f.store.markChannelRead("c1")
+        f.store.markChannelRead("desconhecido")
+        runCurrent()
+
+        assertEquals(0, f.reads().size)
+        assertEquals(emptyList(), f.marks)
+    }
+
+    @Test
     fun pedidoRecusadoSobeSemAvisar() = runTest {
         val engine = MockEngine {
             respond(

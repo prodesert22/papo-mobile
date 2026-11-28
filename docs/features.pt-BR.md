@@ -80,6 +80,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   com a sua contagem de menções; sem conversas diretas, um botão no meio
   começa uma. Segure uma conversa direta para fechá-la: ela sai da lista e
   guarda o histórico, e uma mensagem nova ou começá-la de novo a traz de volta.
+  Segure um canal com algo novo e escolha "Marcar como lido" para marcá-lo
+  como lido sem abri-lo: o ponto, a contagem de menções e as notificações dele
+  somem.
 - A lista de canais marca onde você está: a conversa aberta no painel, canal ou
   conversa direta, fica com fundo cinza, e o canal de voz da sua chamada fica
   com o verde da faixa de chamada e um ícone de telefone.

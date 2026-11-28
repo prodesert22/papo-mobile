@@ -79,6 +79,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   its mention count; without direct conversations, a button in the middle
   starts one. Hold a direct conversation to close it: it leaves the list and
   keeps its history, and a new message or starting it again brings it back.
+  Hold a channel with something new and choose "Marcar como lido" to mark it
+  as read without opening it: its dot, its mention count and its
+  notifications go away.
 - The channel list marks where you are: the conversation open in the panel,
   channel or direct conversation, has a gray background, and the voice channel
   of your call has the green of the call bar and a phone icon.

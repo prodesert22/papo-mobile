@@ -668,6 +668,7 @@
     <string name="settings_privacy">Segurança e privacidade</string>
     <string name="settings_account_local">Esta conta no aparelho</string>
     <string name="settings_server_info">Informações do servidor</string>
+    <string name="channel_mark_read">Marcar como lido</string>
     <string name="channel_settings">Configurações do canal</string>
     <string name="about_title">Sobre o Papo Mobile</string>
     <string name="licenses_title">Licenças de terceiros</string>

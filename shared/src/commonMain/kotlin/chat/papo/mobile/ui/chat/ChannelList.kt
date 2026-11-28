@@ -147,7 +147,7 @@ fun ChannelListPane(
     val scope = rememberCoroutineScope()
     val blocked by session.blocks.blocked.collectAsStateWithLifecycle()
     var pickingUser by remember { mutableStateOf(false) }
-    var dmError by remember { mutableStateOf<UiError?>(null) }
+    var actionError by remember { mutableStateOf<UiError?>(null) }
     val groups = remember(channels) { groupChannels(channels) }
     // As configurações e o número de menções: mudar uma delas (ou um silêncio acabar) refaz as linhas.
     val prefs = session.notificationPrefs
@@ -255,7 +255,7 @@ fun ChannelListPane(
                         chat.openDm(user.id)
                     } catch (e: Throwable) {
                         // Um bloqueio de quem foi escolhido, ou qualquer outra recusa, aparece em vez de sumir.
-                        dmError = e.toUiError() // relança o cancelamento
+                        actionError = e.toUiError() // relança o cancelamento
                         return@launch
                     }
                     onOpen(channelId)
@@ -264,12 +264,29 @@ fun ChannelListPane(
         )
     }
     sheetChannel?.let { channel ->
+        // O estado de agora do canal (a folha guarda o do toque): só se oferece marcar como lido o que tem algo a ler.
+        val current = channels.firstOrNull { it.id == channel.id } ?: channel
+        val hasNews = current.unread || (mentions.perChannel[channel.id] ?: 0) > 0
         ChannelNotificationSheet(
             prefs,
             channel,
             onDismiss = { sheetChannel = null },
             // Só a quem tem a permissão de certeza: o que é de administração não se oferece para o servidor recusar.
             onOpenSettings = if (canManageChannels(permissions, session.userId)) ({ onOpenChannelSettings(channel.id) }) else null,
+            onMarkRead = if (hasNews) {
+                {
+                    scope.launch {
+                        try {
+                            chat.markChannelRead(channel.id)
+                        } catch (e: Throwable) {
+                            // Sem rede ou sem permissão: o aviso aparece e nada é repetido sozinho; o canal segue como estava.
+                            actionError = e.toUiError() // relança o cancelamento
+                        }
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
     sheetDm?.let { dm ->
@@ -284,7 +301,7 @@ fun ChannelListPane(
                         chat.closeDm(dm.id)
                     } catch (e: Throwable) {
                         // A falha aparece e nada é repetido sozinho (um 429 também não); a linha fica, porque o servidor não a fechou.
-                        dmError = e.toUiError() // relança o cancelamento
+                        actionError = e.toUiError() // relança o cancelamento
                         return@launch
                     }
                     onDmClosed(dm.id)
@@ -292,11 +309,11 @@ fun ChannelListPane(
             },
         )
     }
-    dmError?.let { error ->
+    actionError?.let { error ->
         AlertDialog(
-            onDismissRequest = { dmError = null },
+            onDismissRequest = { actionError = null },
             text = { Text(error.text()) },
-            confirmButton = { TextButton(onClick = { dmError = null }) { Text(stringResource(Res.string.action_close)) } },
+            confirmButton = { TextButton(onClick = { actionError = null }) { Text(stringResource(Res.string.action_close)) } },
         )
     }
 }

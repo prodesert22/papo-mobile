@@ -715,13 +715,18 @@ class ChatStore(
         }
     }
 
-    suspend fun markRead(channelId: String, messageId: String) {
+    /**
+     * Registra a leitura de [channelId] até [messageId]. O instante da mensagem vai na marca de leitura ([readMarks]),
+     * para a caixa de notificações e as notificações do sistema saberem até onde ler: o da mensagem guardada, ou
+     * [knownCreatedAt] quando o aparelho não a tem.
+     */
+    suspend fun markRead(channelId: String, messageId: String, knownCreatedAt: String? = null) {
         var createdAt: String? = null
         val alreadyRead = withContext(io) {
             val channel = q.selectChannel(channelId).executeAsOneOrNull()
             val dm = q.selectDm(channelId).executeAsOneOrNull()
             val read = (channel?.last_read_message ?: dm?.last_read_message) == messageId && (dm?.unread_count ?: 0L) == 0L
-            createdAt = q.selectMessage(messageId).executeAsOneOrNull()?.created_at
+            createdAt = q.selectMessage(messageId).executeAsOneOrNull()?.created_at ?: knownCreatedAt
             q.transaction {
                 q.setChannelRead(messageId, channelId)
                 q.setDmRead(messageId, channelId)
@@ -731,6 +736,17 @@ class ChatStore(
         if (alreadyRead) return
         api.markRead(channelId, messageId)
         _readMarks.tryEmit(ReadMark(channelId, messageId, createdAt))
+    }
+
+    /**
+     * Marca o canal [channelId] como lido até a última mensagem dele sem abrir a conversa (o toque longo na lista). O
+     * instante da última mensagem, que a lista de canais já tem, vai na marca de leitura: as menções e as notificações do
+     * canal saem mesmo que nenhuma mensagem dele esteja guardada no aparelho. Canal sem mensagem não tem o que marcar.
+     */
+    suspend fun markChannelRead(channelId: String) {
+        val last = withContext(io) { q.selectChannel(channelId).executeAsOneOrNull() } ?: return
+        val messageId = last.last_message_id ?: return
+        markRead(channelId, messageId, last.last_message_at)
     }
 
     /** O aparelho já conhece [id] como canal ou conversa direta desta conta. Lê o banco (sem rede nem a lista em memória). */
