@@ -93,9 +93,9 @@ class PapoClient(
     private val refreshCooldown: Duration = 5.seconds,
     /** O ritmo dos pedidos a este servidor, o mesmo para todas as contas dele; null deixa cada pedido sair na hora. */
     private val pacer: ServerRequestPacer? = null,
-    private val clock: TimeSource = TimeSource.Monotonic,
     /** O relógio do aparelho, em segundos desde 1970; só para saber se o token já pede renovação. */
     private val deviceNow: () -> Long = { Clock.System.now().epochSeconds },
+    private val clock: TimeSource = TimeSource.Monotonic,
 ) {
     private val refreshMutex = Mutex()
 

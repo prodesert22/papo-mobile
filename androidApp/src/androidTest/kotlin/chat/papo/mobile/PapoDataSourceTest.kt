@@ -271,7 +271,7 @@ class PapoDataSourceTest {
         var expired = 0
         val engine = MockEngine { request -> seen += request; problem(HttpStatusCode.Unauthorized) }
         val cookies = MemoryCookieStore("jwt-velho")
-        val source = source(PapoClient(engine, server, cookies) { expired++ }.also(clients::add))
+        val source = source(PapoClient(engine, server, cookies, onSessionExpired = { expired++ }).also(clients::add))
 
         val error = assertFailsWith<InvalidResponseCodeException> { source.open(spec()) }
 
