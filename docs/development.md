@@ -59,6 +59,17 @@ of a folder in the `audio` channel, `FAKE_UPLOAD_KBPS` throttles uploads, and
 YouTube answers as unavailable). The `embeds` and `galeria` channels hold link previews, GIFs,
 moderation states and messages with several images and videos.
 
+## Call diagnostics
+
+`adb shell setprop log.tag.PapoStats DEBUG` before joining a call makes the app
+write, every two seconds, one logcat line per audio and video stream with the
+resolution, frame rate, bitrate, what limits the quality, the encoder or
+decoder, freezes, NACK and PLI counts, loss and round-trip time, and one line
+for the connection in use (candidate types and protocol, estimated bandwidth).
+Read it with `adb logcat -s PapoStats`. The lines never carry addresses, ports,
+user ids or credentials. `adb shell setprop log.tag.PapoStats INFO` turns it off
+for the next call.
+
 ## Release builds
 
 A release build is minified and needs a signing key; see

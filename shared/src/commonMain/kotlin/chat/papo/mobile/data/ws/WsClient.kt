@@ -63,6 +63,20 @@ class WsClient(
         _state.value = WsState.Disconnected
     }
 
+    /**
+     * O usuário pediu para reconectar: a tentativa em curso, ou a espera até a próxima, recomeça agora. Sem efeito com
+     * a conexão de pé, com a sessão vencida ([WsState.Unauthorized]) ou com o tempo real desligado (segundo plano), que
+     * só o [start] religa.
+     */
+    fun reconnectNow() {
+        val current = job ?: return
+        if (!current.isActive || _state.value == WsState.Connected) return
+        job = scope.launch {
+            current.cancelAndJoin()
+            run()
+        }
+    }
+
     /** Envia um comando; devolve false se não há conexão. */
     override suspend fun send(command: WsCommand): Boolean {
         val current = session ?: return false

@@ -16,6 +16,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -42,6 +43,9 @@ class ChatViewModelTest {
     private var failEdit = false
     private var failSend = false
     private var total = 3
+    /** Sem rede para o servidor: a busca das mensagens falha como falharia o OkHttp. */
+    @Volatile private var offline = false
+    @Volatile private var messageRequests = 0
 
     /** A mensagem `n` foi criada `n` segundos depois da meia-noite. */
     private fun seconds(iso: String): Double {
@@ -57,7 +61,12 @@ class ChatViewModelTest {
         fun message(n: Int, content: String = "msg $n", author: String = "u2") =
             """{"id":"m$n","channel_id":"c1","author_id":"$author","content":"$content","created_at":"2026-01-01T00:%02d:%02dZ"}""".format(n / 60, n % 60)
         when {
+            path == "/channels/c1/messages" && offline -> {
+                messageRequests++
+                throw IOException("sem rede")
+            }
             path == "/channels/c1/messages" -> {
+                messageRequests++
                 val limit = request.url.parameters["limit"]!!.toInt()
                 val asc = request.url.parameters["order"] == "asc"
                 val lastId = request.url.parameters["last_id"]
@@ -128,6 +137,50 @@ class ChatViewModelTest {
         assertEquals(listOf("m1"), vm.state.first { it.pinnedList != null }.pinnedList!!.map { it.id })
         vm.hidePinned()
         assertNull(vm.state.value.pinnedList)
+    }
+
+    @Test
+    fun semConexaoAoAbrirAFalhaFicaComAConversaENaoNoAvisoGeral() = runTest {
+        offline = true
+        val vm = viewModel()
+        vm.loaded()
+
+        // A tela mostra o motivo no lugar da conversa vazia, e não "Nenhuma mensagem por aqui ainda".
+        assertEquals(UiError.Network, vm.state.value.loadProblem)
+        assertNull(vm.state.value.error)
+        assertTrue(vm.messages.value.isEmpty())
+        assertFalse(vm.state.value.reloading)
+    }
+
+    @Test
+    fun tentarReconectarBuscaDeNovoEAFalhaSome() = runTest {
+        offline = true
+        val vm = viewModel()
+        vm.loaded()
+
+        offline = false
+        vm.retryLoad()
+        assertEquals(listOf("m3", "m2", "m1"), vm.messages.first { it.size == 3 }.map { it.id })
+        val settled = vm.state.first { !it.reloading && it.loadProblem == null }
+        assertTrue(settled.reachedStart)
+    }
+
+    @Test
+    fun tentarDeNovoAindaSemRedeMantemOMotivoEUmToqueDeCadaVez() = runTest {
+        offline = true
+        val vm = viewModel()
+        vm.loaded()
+        assertEquals(1, messageRequests)
+
+        // O segundo toque chega com a busca do primeiro em curso: não sai outra.
+        vm.retryLoad()
+        vm.retryLoad()
+        val settled = vm.state.first { !it.reloading }
+        assertEquals(2, messageRequests)
+        assertEquals(UiError.Network, settled.loadProblem)
+
+        vm.dismissLoadProblem()
+        assertNull(vm.state.value.loadProblem)
     }
 
     @Test

@@ -64,18 +64,32 @@ interface VoiceEngine {
 
     fun setMicrophoneEnabled(enabled: Boolean)
 
-    /** Liga a câmera e a prepara para publicar; falta renegociar. False se não foi possível abrir. */
+    /*
+     * Câmera e tela saem pela MESMA m-line de vídeo (uma de cada vez): ligar uma com a outra no ar só troca a fonte, sem
+     * mudar SSRC nem a linha do tempo RTP, e quem assiste continua decodificando. O SFU não reescreve os timestamps quando
+     * a origem de um slot muda, então uma m-line nova para cada fonte deixava o receptor descartando todos os quadros.
+     */
+
+    /** Liga a câmera e a põe na m-line de vídeo (no lugar da tela, se ela estiver no ar); falta renegociar. False se não abriu. */
     suspend fun startCamera(): Boolean
 
-    /** Para de enviar a câmera (a m-line fica inativa); falta renegociar. */
+    /** Desliga a câmera; a m-line de vídeo só fica inativa se era a câmera que saía por ela. Falta renegociar. */
     suspend fun stopCamera()
 
     fun switchCamera()
 
-    /** Pede a captura de tela ao sistema e a prepara para publicar; falta renegociar. */
+    /** Pede a captura de tela ao sistema e a põe na m-line de vídeo (no lugar da câmera, se estiver no ar); falta renegociar. */
     suspend fun startScreen(): Boolean
 
+    /** Desliga a captura de tela (e o som do aparelho); a m-line de vídeo só fica inativa se era a tela que saía por ela. Falta renegociar. */
     suspend fun stopScreen()
+
+    /**
+     * Liga ou desliga o som do aparelho (o que os outros apps tocam), que sai misturado ao microfone, na mesma faixa. Só
+     * com a tela no ar: usa a autorização dela. Ligado, [setMicrophoneEnabled] falso cala só a voz e o som do aparelho
+     * continua saindo. Devolve se o som do aparelho ficou como pedido; onde a plataforma não capta, ligar devolve falso.
+     */
+    suspend fun setDeviceAudio(enabled: Boolean): Boolean = !enabled
 
     /** Saídas de áudio disponíveis agora; vazia antes de [open] ou onde a plataforma não lista. */
     val outputs: StateFlow<List<AudioOutput>>

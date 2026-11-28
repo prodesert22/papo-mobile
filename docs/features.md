@@ -26,6 +26,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   account. The server bar shows your avatar on each account, and a
   disconnected icon on a server without a connection, also next to its name
   above the channel list.
+- Without a connection, a conversation opens with the messages stored on the
+  phone. One the phone has not downloaded yet says that there is no connection
+  to the server and offers "Tentar reconectar"; its messages come in by
+  themselves when the connection returns.
 
 ## Privacy on the device
 
@@ -79,6 +83,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   its mention count; without direct conversations, a button in the middle
   starts one. Hold a direct conversation to close it: it leaves the list and
   keeps its history, and a new message or starting it again brings it back.
+  Hold a channel with something new and choose "Marcar como lido" to mark it
+  as read without opening it: its dot, its mention count and its
+  notifications go away.
 - The channel list marks where you are: the conversation open in the panel,
   channel or direct conversation, has a gray background, and the voice channel
   of your call has the green of the call bar and a phone icon.
@@ -198,19 +205,29 @@ release notes in [releases/](../releases/) describe each version's changes.
   earpiece.
 - Share your camera or your screen, one at a time, and watch the ones other
   people share. The camera goes out the same way as a shared screen, so the web
-  and terminal clients show it too; turning one on turns the other off. The
-  sound of a screen shared from another client plays too, up to two at a time.
+  and terminal clients show it too; turning one on turns the other off, and
+  the others keep seeing you while you switch. A shared screen goes out at up
+  to 30 frames per second; when the connection or the phone cannot keep up it
+  loses sharpness, not frames. The sound of a screen shared from another
+  client plays too, up to two at a time.
 - In landscape the tiles fit the screen without scrolling, and the header and
-  buttons stay hidden: swipe up to show them and down to hide them.
+  buttons stay hidden: tap the dark area around the tiles to show them, and
+  with them shown a tap anywhere in the middle, tiles included, hides them; you
+  can also swipe up and down.
 - Set the volume of each person and of their shared screen, from 0 to 200 %, or
   mute someone just for you: touch a tile without video or hold any tile. The
   phone keeps it for each account and the server is not told.
 - Push to talk: turn it on in the call and hold the button to speak. The
   headset's play/pause button mutes and unmutes, even with the app in the
   background.
+- While you share your screen, the phone's sound (videos, music, games) goes
+  out too, together with your microphone; "Som do aparelho" in the call turns
+  it off, and the choice holds for the rest of the call. Muting yourself then
+  silences only your voice, and the phone's sound keeps going.
 - Voice channels have their own chat, which you can open from the channel list
   or during the call. In the list, the channel of your call stays green with a
-  phone icon until you leave it.
+  phone icon until you leave it, and under each voice channel are the people in
+  it: up to five, with picture and name, then how many more.
 - A call continues when you leave the app. A floating window shows someone's
   shared screen, the camera of whoever is talking or their picture, with
   buttons to mute and hang up; it opens when you leave from the call screen,
@@ -290,8 +307,13 @@ release notes in [releases/](../releases/) describe each version's changes.
 - A webhook's avatar is shown only when it is stored on the server. A message
   whose author picture is an address on another site shows initials instead, so
   that reading a conversation never contacts a third party.
-- In calls: the app does not send your own screen's sound, because the WebRTC
-  library it uses only sends the microphone. Bluetooth headsets can be chosen
+- In calls: the phone's sound goes out mixed into your microphone, not as
+  the sound of a shared screen, because the WebRTC library on Android sends a
+  single recording: the others hear it at the volume they set for you, and
+  while it goes out they see your microphone as on even when you muted
+  yourself, since the server only passes on the audio of whoever is not
+  muted. Apps that forbid recording their sound, and calls, are left out by
+  Android. Bluetooth headsets can be chosen
   on Android 12 or newer. With push to talk, the others can take up to about a
   second to hear you, since the server updates who is heard once a second.
   Calls exist only in voice channels: the server has none in direct messages.

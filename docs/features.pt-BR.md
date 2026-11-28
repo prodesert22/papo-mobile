@@ -27,6 +27,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conta. A barra de servidores mostra o seu avatar em cada conta e um ícone de
   desconectado no servidor sem conexão, que também aparece ao lado do nome dele
   acima da lista de canais.
+- Sem conexão, a conversa abre com as mensagens guardadas no aparelho. Uma que
+  o aparelho ainda não baixou avisa que não há conexão com o servidor e oferece
+  "Tentar reconectar"; as mensagens dela chegam sozinhas quando a conexão volta.
 
 ## Privacidade no aparelho
 
@@ -80,6 +83,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   com a sua contagem de menções; sem conversas diretas, um botão no meio
   começa uma. Segure uma conversa direta para fechá-la: ela sai da lista e
   guarda o histórico, e uma mensagem nova ou começá-la de novo a traz de volta.
+  Segure um canal com algo novo e escolha "Marcar como lido" para marcá-lo
+  como lido sem abri-lo: o ponto, a contagem de menções e as notificações dele
+  somem.
 - A lista de canais marca onde você está: a conversa aberta no painel, canal ou
   conversa direta, fica com fundo cinza, e o canal de voz da sua chamada fica
   com o verde da faixa de chamada e um ícone de telefone.
@@ -198,19 +204,29 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   aparelho.
 - Transmita sua câmera ou sua tela, uma de cada vez, e veja as que os outros
   transmitem. A câmera sai do mesmo jeito que uma tela transmitida, então os
-  clientes web e de terminal também a mostram; ligar uma desliga a outra. O som
-  de uma tela transmitida por outro cliente também toca, até duas ao mesmo tempo.
+  clientes web e de terminal também a mostram; ligar uma desliga a outra, e os
+  outros continuam vendo você durante a troca. A tela transmitida sai com até 30
+  quadros por segundo; quando a conexão ou o aparelho não dão conta, ela perde
+  nitidez, não quadros. O som de uma tela transmitida por outro cliente também
+  toca, até duas ao mesmo tempo.
 - Na horizontal os quadros cabem na tela sem rolagem, e o cabeçalho e os botões
-  ficam escondidos: puxe para cima para mostrá-los e para baixo para escondê-los.
+  ficam escondidos: toque na área escura em volta dos quadros para mostrá-los,
+  e com eles à vista um toque em qualquer lugar do meio, quadros inclusive, os
+  esconde; também dá para puxar para cima e para baixo.
 - Ajuste o volume de cada pessoa e da tela que ela transmite, de 0 a 200 %, ou
   silencie alguém só para você: toque num quadro sem vídeo ou segure qualquer
   quadro. O celular guarda isso por conta e o servidor não fica sabendo.
 - Apertar para falar: ligue na chamada e segure o botão para falar. O botão de
   tocar/pausar do fone liga e desliga o microfone, mesmo com o app em segundo
   plano.
+- Enquanto você transmite a tela, o som do aparelho (vídeos, música, jogos)
+  sai junto com o seu microfone; "Som do aparelho" na chamada desliga, e a
+  escolha vale até o fim da chamada. Silenciar, então, cala só a sua voz, e o
+  som do aparelho continua saindo.
 - Os canais de voz têm chat próprio, que abre pela lista de canais ou durante a
   chamada. Na lista, o canal da sua chamada fica verde, com um ícone de
-  telefone, até você sair dela.
+  telefone, até você sair dela, e embaixo de cada canal de voz ficam as pessoas
+  que estão nele: até cinco, com foto e nome, e depois quantas mais.
 - A chamada continua quando você sai do app. Uma janela flutuante mostra a tela
   que alguém transmite, a câmera de quem está falando ou a foto da pessoa, com
   botões para silenciar e desligar; ela abre quando você sai pela tela da
@@ -292,8 +308,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - O avatar de um webhook só aparece quando está guardado no servidor. A mensagem
   cuja imagem de autor é um endereço em outro site mostra as iniciais, para que
   ler uma conversa nunca contate um terceiro.
-- Nas chamadas: o app não envia o som da sua própria tela, porque a biblioteca
-  de WebRTC que ele usa só envia o microfone. O fone Bluetooth pode ser escolhido
+- Nas chamadas: o som do aparelho sai misturado ao seu microfone, não como o
+  som de uma tela transmitida, porque a biblioteca de WebRTC no Android envia
+  uma única gravação: os outros o ouvem no volume que deram para você, e,
+  enquanto ele sai, veem o seu microfone ligado mesmo com você silenciado,
+  porque o servidor só repassa o áudio de quem não está mutado. Apps que
+  proíbem gravar o próprio som, e as chamadas, ficam de fora por regra do
+  Android. O fone Bluetooth pode ser escolhido
   no Android 12 ou mais novo. Com o apertar para falar, os outros podem levar
   até cerca de um segundo para ouvir você, porque o servidor atualiza quem é
   ouvido uma vez por segundo. Só há chamadas em canais de voz: o servidor não

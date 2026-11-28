@@ -89,6 +89,11 @@ data class CallState(
     /** Apertar-para-falar ligado: o microfone só abre enquanto [talking]. Esconde "Silenciar" na notificação e na janela flutuante. */
     val pushToTalk: Boolean = false,
     val talking: Boolean = false,
+    /**
+     * O som do aparelho sai junto com a tela transmitida, misturado ao microfone. Enquanto sai, o servidor fica sabendo
+     * que o microfone está aberto (ele descarta o áudio de quem está mutado), mas [micMuted] continua calando a voz.
+     */
+    val deviceAudio: Boolean = false,
 )
 
 /**
@@ -162,6 +167,9 @@ class CallController(
 
     /** O estado do microfone antes de ligar o apertar-para-falar, para voltar a ele ao desligar. */
     private var mutedBeforePushToTalk = true
+
+    /** Se a próxima transmissão de tela leva o som do aparelho: começa sim, e segue a última escolha da pessoa na chamada. */
+    private var deviceAudioWanted = true
 
     fun start() {
         scope.launch { ws.events.collect(::onEvent) }
@@ -304,7 +312,16 @@ class CallController(
     /** O microfone local acompanha na hora; o `voice_mute` passa pelo [mute], que junta pedidos seguidos. */
     private fun applyMute(muted: Boolean) {
         engine.setMicrophoneEnabled(!muted)
-        mute.submit(muted)
+        syncServerMute()
+    }
+
+    /**
+     * O que o servidor sabe do microfone: mutado só se a voz está calada E o som do aparelho não sai. O servidor descarta o
+     * áudio de quem está mutado, e o som do aparelho vai na mesma faixa da voz; calar a voz, aí, é com o motor.
+     */
+    private fun syncServerMute() {
+        val state = _state.value
+        mute.submit(state.micMuted && !state.deviceAudio)
     }
 
     private val CallState.live: Boolean get() = phase == CallPhase.Connected || phase == CallPhase.Reconnecting
@@ -313,7 +330,8 @@ class CallController(
      * A câmera sai pelo mesmo caminho da transmissão de tela (`screen_share_start` e o papel de tela no servidor), não como
      * `voice_camera`: o cliente web e o TUI só mostram transmissões de tela, e assim todos veem a câmera. Como o servidor
      * aceita uma transmissão por pessoa, câmera e tela se revezam: ligar uma desliga a outra na mesma oferta, com a
-     * intenção de transmitir já anunciada (a m-line antiga fica inativa e a nova assume o papel de tela).
+     * intenção de transmitir já anunciada. As duas saem pela mesma m-line (veja [VoiceEngine.startCamera]): a troca só muda
+     * a fonte, e quem assiste segue no mesmo slot sem perder a imagem.
      */
     fun toggleCamera() = action {
         if (_state.value.cameraOn) {
@@ -321,7 +339,10 @@ class CallController(
         } else {
             if (!engine.ensurePermission(MediaPermission.Camera) || !engine.startCamera()) return@action
             val replacingScreen = _state.value.screenOn
-            if (replacingScreen) engine.stopScreen()
+            if (replacingScreen) {
+                engine.stopScreen()
+                deviceAudioEnded()
+            }
             try {
                 // O servidor decide o papel da nova m-line pela intenção recebida antes da oferta.
                 if (!replacingScreen) ws.send(WsCommand.ScreenShareStart(channelId))
@@ -351,6 +372,7 @@ class CallController(
                 if (!replacingCamera) ws.send(WsCommand.ScreenShareStart(channelId))
                 negotiate()
                 _state.update { it.copy(screenOn = true, cameraOn = false) }
+                if (deviceAudioWanted) applyDeviceAudio(true)
             } catch (e: Exception) {
                 ws.send(WsCommand.ScreenShareStop(channelId))
                 engine.stopScreen()
@@ -370,8 +392,34 @@ class CallController(
     private suspend fun dropScreen() {
         ws.send(WsCommand.ScreenShareStop(channelId))
         engine.stopScreen()
+        deviceAudioEnded()
         negotiate()
         _state.update { it.copy(screenOn = false) }
+    }
+
+    /**
+     * Liga ou desliga o som do aparelho na transmissão de tela; a escolha vale para as próximas transmissões desta chamada.
+     * Sem tela no ar não faz nada: a captura usa a autorização dela.
+     */
+    fun toggleDeviceAudio() = action {
+        if (!_state.value.screenOn) return@action
+        val wanted = !_state.value.deviceAudio
+        deviceAudioWanted = wanted
+        applyDeviceAudio(wanted)
+    }
+
+    /** Pede ao motor o som do aparelho e acerta o estado e o servidor com o que de fato ficou (ligar pode falhar). */
+    private suspend fun applyDeviceAudio(enabled: Boolean) {
+        val on = engine.setDeviceAudio(enabled) && enabled
+        _state.update { it.copy(deviceAudio = on) }
+        syncServerMute()
+    }
+
+    /** A tela parou, e com ela o som do aparelho no motor: o estado e o servidor acompanham. */
+    private fun deviceAudioEnded() {
+        if (!_state.value.deviceAudio) return
+        _state.update { it.copy(deviceAudio = false) }
+        syncServerMute()
     }
 
     /**

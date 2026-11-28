@@ -24,6 +24,23 @@ fun rowStyle(unread: Boolean, mentions: Int, capped: Boolean, muted: Boolean): R
     )
 }
 
+/** Quem aparece embaixo de um canal de voz na lista: [shown] em ordem, e quantas pessoas a mais estão na chamada. */
+data class VoiceRoster(val shown: List<String>, val more: Int)
+
+/** Quantas pessoas de um canal de voz a lista mostra; as outras viram "+ N na chamada". */
+const val VOICE_ROSTER_LIMIT = 5
+
+/**
+ * As pessoas de um canal de voz para a lista: até [limit], em ordem do nome (sem diferenciar maiúsculas), e o número das
+ * que não couberam. Quem o app ainda não conhece (o perfil não chegou) vai para o fim, na ordem do id.
+ */
+fun voiceRoster(memberIds: Collection<String>, users: Map<String, User>, limit: Int = VOICE_ROSTER_LIMIT): VoiceRoster {
+    val sorted = memberIds.sortedWith(
+        compareBy<String>({ users[it] == null }, { users[it]?.displayName?.lowercase().orEmpty() }, { it }),
+    )
+    return VoiceRoster(sorted.take(limit), (sorted.size - limit).coerceAtLeast(0))
+}
+
 /**
  * Onde quem usa a conta está numa linha da lista: [InCall] no canal de voz da chamada, [Open] na conversa que o painel
  * mostra (aberta, ou à espera fora da tela com a lista à vista), [None] em nenhum dos dois.

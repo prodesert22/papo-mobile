@@ -31,7 +31,10 @@ material-color-utilities = "5.0.1"
 # Seletor de cor (roda de matiz e saturação, controle de brilho). 1.3.0 depende só de runtime, foundation e ui 1.12.0 (sem material3).
 colorpicker = "1.3.0"
 sqlcipher = "4.20.0"
-webrtc = "1.3.10"
+# libwebrtc do webrtc-sdk (o mesmo build que o LiveKit e o flutter-webrtc usam). Trocou o stream-webrtc-android 1.3.10,
+# a última versão dele, porque só este liga o JavaAudioDeviceModule.AudioBufferCallback: o gancho que mistura o som do
+# aparelho ao microfone antes do envio (no stream o setAudioRecordDataCallback é guardado e nunca chamado).
+webrtc = "150.7871.08"
 androidx-activity = "1.13.0"
 androidx-core = "1.19.1"
 androidx-sqlite = "2.7.1"
@@ -93,7 +96,7 @@ sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", ver
 sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
 sqldelight-jvm-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
-webrtc-android = { module = "io.getstream:stream-webrtc-android", version.ref = "webrtc" }
+webrtc-android = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "androidx-sqlite" }
 
 # Imagens

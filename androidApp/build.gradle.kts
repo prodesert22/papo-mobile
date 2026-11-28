@@ -64,7 +64,11 @@ aboutLibraries {
     license {
         strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
         // A licença do SQLCipher não tem identificador SPDX: entra pelo nome que `aboutlibraries/licenses/sqlcipher.json` lhe dá.
-        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-3-Clause", "ASDKL", "SQLCipher Community Edition License")
+        // O POM do libwebrtc (io.github.webrtc-sdk:android) declara a BSD-3-Clause com outro nome e outra URL, que o plugin
+        // não liga ao identificador: entra pelo nome do POM, e o texto vem de `aboutlibraries/licenses/webrtc.json`.
+        allowedLicenses.addAll(
+            "Apache-2.0", "MIT", "BSD-3-Clause", "ASDKL", "SQLCipher Community Edition License", "The 3-Clause BSD License",
+        )
     }
 }
 

@@ -44,12 +44,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -60,6 +60,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,7 +122,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import chat.papo.mobile.ui.components.PapoDropdownMenu
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.ChannelType
 import chat.papo.mobile.chat.EVERYONE_MENTION
@@ -140,8 +140,8 @@ import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.authorCanEveryone
-import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.authorsByRecency
+import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.completeMention
 import chat.papo.mobile.chat.continuesGroup
 import chat.papo.mobile.chat.filterPinned
@@ -153,7 +153,6 @@ import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
 import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.chat.suggestMentions
-import chat.papo.mobile.ui.theme.LocalPapoColors
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.data.api.OutgoingFile
@@ -166,24 +165,22 @@ import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.action_back
 import chat.papo.mobile.resources.action_cancel
 import chat.papo.mobile.resources.action_close
+import chat.papo.mobile.resources.action_retry
 import chat.papo.mobile.resources.channel_settings
 import chat.papo.mobile.resources.channel_topic_open
-import chat.papo.mobile.resources.voice_open_settings
 import chat.papo.mobile.resources.channels_join_call
 import chat.papo.mobile.resources.chat_editing
 import chat.papo.mobile.resources.chat_emoji
-import chat.papo.mobile.resources.msg_react_more
-import chat.papo.mobile.resources.notif_more_options
-import chat.papo.mobile.resources.notif_open
 import chat.papo.mobile.resources.chat_empty
 import chat.papo.mobile.resources.chat_empty_read_only
 import chat.papo.mobile.resources.chat_focus_missing
 import chat.papo.mobile.resources.chat_go_to_latest
 import chat.papo.mobile.resources.chat_history_start
-import chat.papo.mobile.resources.chat_locating
 import chat.papo.mobile.resources.chat_keyboard
-import chat.papo.mobile.resources.chat_no_access
+import chat.papo.mobile.resources.chat_locating
 import chat.papo.mobile.resources.chat_new_messages
+import chat.papo.mobile.resources.chat_no_access
+import chat.papo.mobile.resources.chat_offline_empty
 import chat.papo.mobile.resources.chat_pinned
 import chat.papo.mobile.resources.chat_pinned_empty
 import chat.papo.mobile.resources.chat_pinned_filter
@@ -194,6 +191,7 @@ import chat.papo.mobile.resources.chat_read_only
 import chat.papo.mobile.resources.chat_reply_continue
 import chat.papo.mobile.resources.chat_reply_not_reached
 import chat.papo.mobile.resources.chat_replying_to
+import chat.papo.mobile.resources.chat_retry_connection
 import chat.papo.mobile.resources.chat_search
 import chat.papo.mobile.resources.chat_send
 import chat.papo.mobile.resources.chat_today
@@ -202,6 +200,7 @@ import chat.papo.mobile.resources.chat_typing_one
 import chat.papo.mobile.resources.chat_unknown_user
 import chat.papo.mobile.resources.chat_viewing_older
 import chat.papo.mobile.resources.chat_yesterday
+import chat.papo.mobile.resources.members_open
 import chat.papo.mobile.resources.mention_everyone_hint
 import chat.papo.mobile.resources.msg_copy
 import chat.papo.mobile.resources.msg_delete
@@ -209,23 +208,30 @@ import chat.papo.mobile.resources.msg_delete_body
 import chat.papo.mobile.resources.msg_delete_title
 import chat.papo.mobile.resources.msg_edit
 import chat.papo.mobile.resources.msg_pin
+import chat.papo.mobile.resources.msg_react_more
 import chat.papo.mobile.resources.msg_reply
 import chat.papo.mobile.resources.msg_select
 import chat.papo.mobile.resources.msg_unpin
 import chat.papo.mobile.resources.msg_view_reactions
-import chat.papo.mobile.resources.members_open
+import chat.papo.mobile.resources.notif_more_options
+import chat.papo.mobile.resources.notif_open
 import chat.papo.mobile.resources.presence_away
 import chat.papo.mobile.resources.presence_busy
 import chat.papo.mobile.resources.presence_offline
 import chat.papo.mobile.resources.presence_online
 import chat.papo.mobile.resources.profile_open
 import chat.papo.mobile.resources.switcher_title
+import chat.papo.mobile.resources.voice_open_settings
 import chat.papo.mobile.ui.channel.ChannelTopicSheet
 import chat.papo.mobile.ui.components.AppBadge
-import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.AudioBar
+import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.OfflineIcon
+import chat.papo.mobile.ui.components.PapoDropdownMenu
+import chat.papo.mobile.ui.components.UiError
 import chat.papo.mobile.ui.components.UserAvatar
+import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.components.text
 import chat.papo.mobile.ui.media.InlineVideos
 import chat.papo.mobile.ui.media.MediaViewer
@@ -239,9 +245,13 @@ import chat.papo.mobile.ui.media.findOpenYouTube
 import chat.papo.mobile.ui.notifications.ChannelNotificationSheet
 import chat.papo.mobile.ui.notifications.DmNotificationSheet
 import chat.papo.mobile.ui.settings.ConfirmDialog
-import kotlinx.coroutines.delay
+import chat.papo.mobile.ui.theme.LocalPapoColors
 import kotlin.math.max
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -250,9 +260,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -627,7 +634,8 @@ fun ChatScreen(
                 return@Column
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (messages.isEmpty() && pending.isEmpty() && state.loadedOnce) {
+                // Vazia de verdade: a busca deu certo e não trouxe nada.
+                if (messages.isEmpty() && pending.isEmpty() && state.loadedOnce && state.loadProblem == null) {
                     Text(
                         // "Diga oi" não serve a quem não pode enviar.
                         stringResource(if (access.send) Res.string.chat_empty else Res.string.chat_empty_read_only),
@@ -736,6 +744,16 @@ fun ChatScreen(
                         }
                     }
                 }
+                // Nada guardado no aparelho: buscando, ou sem como buscar. Vai por cima da lista para receber o toque.
+                if (messages.isEmpty() && pending.isEmpty()) {
+                    val offline = rememberOffline(session)
+                    val problem = state.loadProblem
+                    if (problem != null || (!state.loadedOnce && offline)) {
+                        UnloadedConversation(problem, state.reloading, onRetry = viewModel::retryLoad, modifier = Modifier.align(Alignment.Center))
+                    } else if (!state.loadedOnce) {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), strokeWidth = 3.dp)
+                    }
+                }
                 if (state.locating) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -772,6 +790,17 @@ fun ChatScreen(
                             ActionNoticeBar(problem.text(), stringResource(Res.string.voice_open_settings), onAction = voice::openSettings, onClose = voice::dismissProblem)
                         } else if (voice != null) {
                             NoticeBar(problem.text(), voice::dismissProblem)
+                        }
+                    }
+                    // Com mensagens à vista, a busca que falhou vira um aviso; sem nada à vista, quem avisa é o meio da tela.
+                    if (messages.isNotEmpty() || pending.isNotEmpty()) {
+                        state.loadProblem?.let { problem ->
+                            ActionNoticeBar(
+                                problem.text(),
+                                stringResource(if (problem == UiError.Network) Res.string.chat_retry_connection else Res.string.action_retry),
+                                onAction = viewModel::retryLoad,
+                                onClose = viewModel::dismissLoadProblem,
+                            )
                         }
                     }
                     state.error?.let { error -> NoticeBar(error.text(), viewModel::dismissError) }
@@ -1031,6 +1060,36 @@ private fun ActionNoticeBar(text: String, actionLabel: String, onAction: () -> U
         },
         actionOnNewLine = true,
     ) { Text(text) }
+}
+
+/**
+ * A conversa não tem nada guardado no aparelho e não há como buscá-la agora: diz por quê e oferece tentar de novo.
+ * [problem] nulo é a busca ainda em curso com o servidor fora de alcance.
+ */
+@Composable
+private fun UnloadedConversation(problem: UiError?, reloading: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    // Sem rede (ou ainda sem resposta) é o caso comum; um erro do servidor diz o que ele respondeu.
+    val other = problem?.takeIf { it != UiError.Network }
+    Column(
+        modifier.padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (other == null) OfflineIcon(size = 40.dp)
+        Text(
+            other?.text() ?: stringResource(Res.string.chat_offline_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        FilledTonalButton(onClick = onRetry, enabled = !reloading) {
+            if (reloading) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(if (other == null) Res.string.chat_retry_connection else Res.string.action_retry))
+        }
+    }
 }
 
 /** Ocupa o lugar do compositor num canal em que a pessoa lê, mas não pode enviar. */

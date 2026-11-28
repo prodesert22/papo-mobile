@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import chat.papo.mobile.chat.MuteDuration
 import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.channel_mark_read
 import chat.papo.mobile.resources.channel_settings
 import chat.papo.mobile.resources.dm_close
 import chat.papo.mobile.resources.notif_allow
@@ -79,7 +81,14 @@ private enum class Section { Mute, Level, SuppressEveryone, SuppressMentions, Sy
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelNotificationSheet(prefs: NotificationPrefs, channel: Channel, onDismiss: () -> Unit, onOpenSettings: (() -> Unit)? = null) {
+fun ChannelNotificationSheet(
+    prefs: NotificationPrefs,
+    channel: Channel,
+    onDismiss: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
+    /** Marca o canal como lido sem abrir a conversa; nulo quando não há o que marcar (nada novo nem menção). */
+    onMarkRead: (() -> Unit)? = null,
+) {
     val server by prefs.server.collectAsStateWithLifecycle()
     val channels by prefs.channels.collectAsStateWithLifecycle()
     val serverLevels by prefs.serverLevels.collectAsStateWithLifecycle()
@@ -103,6 +112,12 @@ fun ChannelNotificationSheet(prefs: NotificationPrefs, channel: Channel, onDismi
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             SheetTitle(stringResource(Res.string.notif_channel_title, channel.name))
+            if (onMarkRead != null) {
+                SheetAction(Icons.Filled.DoneAll, stringResource(Res.string.channel_mark_read)) {
+                    onDismiss()
+                    onMarkRead()
+                }
+            }
             if (onOpenSettings != null) {
                 SheetAction(Icons.Filled.Settings, stringResource(Res.string.channel_settings)) {
                     onDismiss()

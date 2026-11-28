@@ -23,6 +23,7 @@ import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.ws.WsEvent
+import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.VoiceRecording
 import chat.papo.mobile.media.toOutgoingFile
 import chat.papo.mobile.ui.components.UiError
@@ -59,7 +60,12 @@ data class ChatUiState(
     val savingEdit: Boolean = false,
     val loadingOlder: Boolean = false,
     val reachedStart: Boolean = false,
+    /** A primeira busca das mensagens recentes terminou, com ou sem sucesso ([loadProblem] diz qual). */
     val loadedOnce: Boolean = false,
+    /** Por que a busca das mensagens recentes falhou; some quando uma dá certo. Sem nada guardado, a tela fica sem conversa. */
+    val loadProblem: UiError? = null,
+    /** Buscando de novo as mensagens recentes depois de uma falha. */
+    val reloading: Boolean = false,
     val error: UiError? = null,
     val pinnedList: List<Message>? = null,
     /** Procurando no histórico a mensagem pedida ao abrir. */
@@ -128,7 +134,7 @@ class ChatViewModel(
         whileReadable {
             coroutineScope {
                 this@coroutineScope.launch { quietly { chat.loadPinned(channelId) } }
-                attempt { chat.refreshLatest(channelId) }
+                loadLatest()
                 _state.update { it.copy(loadedOnce = true, reachedStart = !chat.hasOlder(channelId)) }
                 // A mensagem pedida só se procura uma vez: se a leitura se perder no meio, a procura recomeça quando voltar.
                 if (!located) {
@@ -136,6 +142,10 @@ class ChatViewModel(
                     located = true
                 }
             }
+        }
+        // A conexão voltou depois de uma busca que falhou: as mensagens vêm sem esperar o toque.
+        viewModelScope.launch {
+            chat.connection.collect { if (it == WsState.Connected && _state.value.loadProblem != null) reload() }
         }
     }
 
@@ -349,6 +359,44 @@ class ChatViewModel(
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    /**
+     * "Tentar reconectar": busca de novo as mensagens recentes e apressa o tempo real, se ele estiver esperando para tentar.
+     * Um toque por vez; a busca em curso segue até falhar ou dar certo.
+     */
+    fun retryLoad() {
+        chat.reconnectNow()
+        reload()
+    }
+
+    /** Fecha o aviso da busca que falhou; as mensagens guardadas continuam na tela. */
+    fun dismissLoadProblem() = _state.update { it.copy(loadProblem = null) }
+
+    private fun reload() {
+        if (_state.value.reloading || access.value.readDenied) return
+        _state.update { it.copy(reloading = true) }
+        viewModelScope.launch {
+            try {
+                if (loadLatest()) _state.update { it.copy(reachedStart = !chat.hasOlder(channelId)) }
+            } finally {
+                _state.update { it.copy(reloading = false) }
+            }
+        }
+    }
+
+    /** Busca a página mais recente; a falha fica em [ChatUiState.loadProblem], e não no aviso dos outros erros. */
+    private suspend fun loadLatest(): Boolean = try {
+        chat.refreshLatest(channelId)
+        _state.update { it.copy(loadProblem = null) }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // O servidor recusou: o que o app sabia das permissões pode estar velho (ver [attempt]).
+        if (e is ApiException && e.isForbidden) chat.requestRefresh()
+        _state.update { it.copy(loadProblem = e.toUiError()) }
+        false
+    }
 
     // Permissões
 

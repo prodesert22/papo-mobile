@@ -1,13 +1,18 @@
 package chat.papo.mobile.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
@@ -21,9 +26,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,12 +49,15 @@ import chat.papo.mobile.resources.search_title
 import chat.papo.mobile.resources.switcher_title
 import chat.papo.mobile.ui.components.OfflineIcon
 import chat.papo.mobile.ui.components.StatusDisc
-import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.components.UserAvatar
+import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.theme.LocalPapoColors
 import org.jetbrains.compose.resources.stringResource
 
 private val HeaderButton = 40.dp
+
+/** O selo de desconectado ao lado do nome do servidor: o ícone e a borda redonda em volta dele. */
+private val OfflineBadge = 20.dp
 
 /**
  * O topo da lista de canais: o nome do servidor (ou o apelido da conta), com a troca rápida, a busca e o menu da conta, e
@@ -65,18 +78,33 @@ fun AccountHeader(
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Dois botões a menos de largura que antes e duas linhas de nome: um servidor de nome comprido não é mais cortado.
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                // A primeira linha do nome (onde termina, o topo e a base), para o ícone de desconectado ir logo depois dela.
+                var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Text(
                     account.title,
-                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout = it },
                 )
-                // Sem conexão com o servidor: o ícone fica logo depois do nome.
-                if (rememberOffline(accountSession) && !account.sessionExpired) {
-                    Spacer(Modifier.width(6.dp))
-                    OfflineIcon(size = 20.dp)
+                // Sem conexão com o servidor: o ícone vai por cima, logo depois da primeira linha e centrado na altura dela.
+                // Fora da linha, ele não tira largura do nome nem o faz quebrar. Ele nunca sai da área do nome: quando a
+                // linha vai até a borda, fica sobreposto às últimas letras (o fundo redondo o separa delas), longe dos botões.
+                val firstLine = layout
+                if (firstLine != null && rememberOffline(accountSession) && !account.sessionExpired) {
+                    val density = LocalDensity.current
+                    val end = with(density) { firstLine.getLineRight(0).toDp() }
+                    val middle = with(density) { ((firstLine.getLineTop(0) + firstLine.getLineBottom(0)) / 2).toDp() }
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = minOf(end + 4.dp, maxWidth - OfflineBadge), y = middle - OfflineBadge / 2)
+                            .background(MaterialTheme.colorScheme.background, CircleShape)
+                            .padding(2.dp),
+                    ) {
+                        OfflineIcon(size = OfflineBadge - 4.dp)
+                    }
                 }
             }
             IconButton(onClick = onSwitch, modifier = Modifier.size(HeaderButton)) {
