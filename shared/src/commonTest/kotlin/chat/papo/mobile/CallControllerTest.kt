@@ -124,6 +124,13 @@ class CallControllerTest {
             localScreen.value = null
         }
 
+        /** Se ligar o som do aparelho dá certo; falso imita uma plataforma que não capta. */
+        var deviceAudioSupported = false
+        override suspend fun setDeviceAudio(enabled: Boolean): Boolean {
+            log += "device-audio:$enabled"
+            return !enabled || deviceAudioSupported
+        }
+
         override val outputs = MutableStateFlow<List<AudioOutput>>(emptyList())
         override val currentOutput = MutableStateFlow<AudioOutput?>(null)
         val selected = mutableListOf<String>()
@@ -955,6 +962,124 @@ class CallControllerTest {
         assertTrue(f.call.state.value.micMuted)
         assertEquals(micsBefore, f.mics().size)
         assertTrue(f.mutes().isEmpty())
+    }
+
+    // Som do aparelho
+
+    /** Conectado, com a voz calada (o servidor já sabe) e a plataforma captando o som do aparelho. */
+    private suspend fun TestScope.mutedWithDeviceAudio(): Fixture {
+        val f = connected()
+        f.engine.deviceAudioSupported = true
+        f.call.toggleMute()
+        advanceTimeBy(300.milliseconds)
+        assertEquals(listOf(WsCommand.VoiceMute("v1", true)), f.mutes())
+        return f
+    }
+
+    @Test
+    fun aTelaLevaOSomDoAparelhoEOServidorSabeOMicrofoneAberto() = runTest {
+        val f = mutedWithDeviceAudio()
+
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        assertTrue(f.call.state.value.deviceAudio)
+        assertTrue("device-audio:true" in f.engine.log)
+        // A voz segue calada no motor, mas o servidor descarta o áudio de quem está mutado: ele passa a saber "aberto".
+        assertTrue(f.call.state.value.micMuted)
+        assertEquals("mic:false", f.mics().last())
+        assertEquals(WsCommand.VoiceMute("v1", false), f.mutes().last())
+    }
+
+    @Test
+    fun pararATelaParaOSomDoAparelhoEDevolveOMuteAoServidor() = runTest {
+        val f = mutedWithDeviceAudio()
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        assertFalse(f.call.state.value.screenOn)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertEquals(WsCommand.VoiceMute("v1", true), f.mutes().last())
+    }
+
+    @Test
+    fun cameraNoLugarDaTelaParaOSomDoAparelho() = runTest {
+        val f = mutedWithDeviceAudio()
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+
+        f.call.toggleCamera()
+        advanceTimeBy(1.seconds)
+        assertTrue(f.call.state.value.cameraOn)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertEquals(WsCommand.VoiceMute("v1", true), f.mutes().last())
+    }
+
+    @Test
+    fun desligarOSomDoAparelhoValeParaAsProximasTransmissoes() = runTest {
+        val f = mutedWithDeviceAudio()
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+
+        f.call.toggleDeviceAudio()
+        advanceTimeBy(1.seconds)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertEquals("device-audio:false", f.engine.log.last { it.startsWith("device-audio:") })
+        assertEquals(WsCommand.VoiceMute("v1", true), f.mutes().last())
+
+        // Parar e voltar a transmitir na mesma chamada não religa o som que a pessoa desligou.
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        assertTrue(f.call.state.value.screenOn)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertEquals(1, f.engine.log.count { it == "device-audio:true" })
+
+        f.call.toggleDeviceAudio()
+        advanceTimeBy(1.seconds)
+        assertTrue(f.call.state.value.deviceAudio)
+    }
+
+    @Test
+    fun semTelaOSomDoAparelhoNaoLiga() = runTest {
+        val f = mutedWithDeviceAudio()
+
+        f.call.toggleDeviceAudio()
+        advanceTimeBy(1.seconds)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertFalse(f.engine.log.any { it.startsWith("device-audio:") })
+        assertEquals(listOf(WsCommand.VoiceMute("v1", true)), f.mutes())
+    }
+
+    @Test
+    fun ondeAPlataformaNaoCaptaATelaSaiSemOSomEOMuteContinua() = runTest {
+        val f = connected()
+        f.call.toggleMute()
+        advanceTimeBy(300.milliseconds)
+
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        assertTrue(f.call.state.value.screenOn)
+        assertFalse(f.call.state.value.deviceAudio)
+        assertEquals(listOf(WsCommand.VoiceMute("v1", true)), f.mutes())
+    }
+
+    @Test
+    fun comOSomDoAparelhoAbrirECalarAVozNaoMudaOServidor() = runTest {
+        val f = connected()
+        f.engine.deviceAudioSupported = true
+        f.call.toggleScreen()
+        advanceTimeBy(1.seconds)
+        val mutesBefore = f.mutes().size
+
+        // Calar a voz é só com o motor: o som do aparelho continua precisando do microfone aberto no servidor.
+        f.call.toggleMute()
+        advanceTimeBy(300.milliseconds)
+        assertTrue(f.call.state.value.micMuted)
+        assertEquals("mic:false", f.mics().last())
+        assertEquals(mutesBefore, f.mutes().size)
     }
 
     @Test

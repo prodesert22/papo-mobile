@@ -89,6 +89,8 @@ import chat.papo.mobile.resources.call_bar_open
 import chat.papo.mobile.resources.call_camera_off
 import chat.papo.mobile.resources.call_camera_on
 import chat.papo.mobile.resources.call_connecting
+import chat.papo.mobile.resources.call_device_audio
+import chat.papo.mobile.resources.call_device_audio_muted
 import chat.papo.mobile.resources.call_end_connection_lost
 import chat.papo.mobile.resources.call_end_denied
 import chat.papo.mobile.resources.call_end_failed
@@ -181,6 +183,7 @@ fun CallScreen(session: AppSession, onBack: () -> Unit, onOpenChat: (accountId: 
                     }
                 } else {
                     Participants(accountSession, current, state, Modifier.weight(1f), onFocusChange = session.calls::setFocus)
+                    if (state.screenOn) DeviceAudio(current, state)
                     PushToTalk(current, state)
                     Controls(current, state)
                 }
@@ -255,6 +258,7 @@ private fun LandscapeCall(
                         }
                     },
             ) {
+                if (state.screenOn) DeviceAudio(controller, state)
                 PushToTalk(controller, state)
                 Controls(controller, state)
             }
@@ -521,6 +525,34 @@ private fun ParticipantTile(
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * A chave do som do aparelho durante a transmissão de tela. Com a voz calada e o som do aparelho saindo, avisa que só ele
+ * sai e que os outros veem o microfone ligado (o servidor só repassa o áudio de quem não está mutado).
+ */
+@Composable
+private fun DeviceAudio(controller: CallController, state: CallState) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // A linha inteira liga e desliga, não só a chave.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .toggleable(value = state.deviceAudio, enabled = !state.busy, role = Role.Switch, onValueChange = { controller.toggleDeviceAudio() }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(Res.string.call_device_audio), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Switch(checked = state.deviceAudio, onCheckedChange = null, enabled = !state.busy)
+        }
+        if (state.deviceAudio && state.micMuted) {
+            Text(
+                stringResource(Res.string.call_device_audio_muted),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
     }

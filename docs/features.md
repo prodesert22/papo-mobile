@@ -211,6 +211,10 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Push to talk: turn it on in the call and hold the button to speak. The
   headset's play/pause button mutes and unmutes, even with the app in the
   background.
+- While you share your screen, the phone's sound (videos, music, games) goes
+  out too, together with your microphone; "Som do aparelho" in the call turns
+  it off, and the choice holds for the rest of the call. Muting yourself then
+  silences only your voice, and the phone's sound keeps going.
 - Voice channels have their own chat, which you can open from the channel list
   or during the call. In the list, the channel of your call stays green with a
   phone icon until you leave it.
@@ -293,8 +297,13 @@ release notes in [releases/](../releases/) describe each version's changes.
 - A webhook's avatar is shown only when it is stored on the server. A message
   whose author picture is an address on another site shows initials instead, so
   that reading a conversation never contacts a third party.
-- In calls: the app does not send your own screen's sound, because the WebRTC
-  library it uses only sends the microphone. Bluetooth headsets can be chosen
+- In calls: the phone's sound goes out mixed into your microphone, not as
+  the sound of a shared screen, because the WebRTC library on Android sends a
+  single recording: the others hear it at the volume they set for you, and
+  while it goes out they see your microphone as on even when you muted
+  yourself, since the server only passes on the audio of whoever is not
+  muted. Apps that forbid recording their sound, and calls, are left out by
+  Android. Bluetooth headsets can be chosen
   on Android 12 or newer. With push to talk, the others can take up to about a
   second to hear you, since the server updates who is heard once a second.
   Calls exist only in voice channels: the server has none in direct messages.

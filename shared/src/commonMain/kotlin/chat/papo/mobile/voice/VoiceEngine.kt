@@ -81,8 +81,15 @@ interface VoiceEngine {
     /** Pede a captura de tela ao sistema e a põe na m-line de vídeo (no lugar da câmera, se estiver no ar); falta renegociar. */
     suspend fun startScreen(): Boolean
 
-    /** Desliga a captura de tela; a m-line de vídeo só fica inativa se era a tela que saía por ela. Falta renegociar. */
+    /** Desliga a captura de tela (e o som do aparelho); a m-line de vídeo só fica inativa se era a tela que saía por ela. Falta renegociar. */
     suspend fun stopScreen()
+
+    /**
+     * Liga ou desliga o som do aparelho (o que os outros apps tocam), que sai misturado ao microfone, na mesma faixa. Só
+     * com a tela no ar: usa a autorização dela. Ligado, [setMicrophoneEnabled] falso cala só a voz e o som do aparelho
+     * continua saindo. Devolve se o som do aparelho ficou como pedido; onde a plataforma não capta, ligar devolve falso.
+     */
+    suspend fun setDeviceAudio(enabled: Boolean): Boolean = !enabled
 
     /** Saídas de áudio disponíveis agora; vazia antes de [open] ou onde a plataforma não lista. */
     val outputs: StateFlow<List<AudioOutput>>

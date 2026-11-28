@@ -88,6 +88,9 @@ internal class CallStatsFormatter {
             append(" keyframes=").append(s.long("keyFramesEncoded"))
             append(" huge=").append(s.long("hugeFramesSent"))
             append(" pli=").append(s.long("pliCount")).append(" fir=").append(s.long("firCount"))
+        } else {
+            // O nível (0 a 1) do que a fonte local grava, depois da mistura com o som do aparelho.
+            all[s.string("mediaSourceId")]?.let { append(" level=").append(fmt3(it.double("audioLevel"))) }
         }
         append(" nack=").append(s.long("nackCount"))
         append(" retxKB=").append((s.double("retransmittedBytesSent") / 1024).toLong())
@@ -119,6 +122,7 @@ internal class CallStatsFormatter {
             append(" pli=").append(s.long("pliCount")).append(" fir=").append(s.long("firCount"))
             append(" dec=").append(s.string("decoderImplementation"))
         } else {
+            append(" level=").append(fmt3(s.double("audioLevel")))
             val samples = s.double("totalSamplesReceived")
             if (samples > 0) append(" concealed=").append(fmt(s.double("concealedSamples") * 100 / samples)).append('%')
         }
@@ -156,4 +160,6 @@ internal class CallStatsFormatter {
     private fun RTCStats.double(name: String): Double = (members[name] as? Number)?.toDouble() ?: 0.0
 
     private fun fmt(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
+
+    private fun fmt3(value: Double): String = String.format(Locale.ROOT, "%.3f", value)
 }

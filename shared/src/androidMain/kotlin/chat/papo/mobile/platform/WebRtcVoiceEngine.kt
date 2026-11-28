@@ -44,6 +44,7 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
+import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
@@ -109,6 +110,19 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     private var audioSource: AudioSource? = null
     private var micTrack: AudioTrack? = null
 
+    /**
+     * A faixa que sai pelo transmissor do microfone enquanto o som do aparelho é misturado: a mesma gravação, mas de uma
+     * fonte sem supressão de ruído nem controle automático de ganho, que tratariam música e jogo como ruído e fariam o
+     * volume oscilar. O cancelamento de eco continua (o alto-falante ainda toca a chamada).
+     */
+    private var mixSource: AudioSource? = null
+    private var mixTrack: AudioTrack? = null
+    private var micSender: RtpSender? = null
+
+    /** O que a pessoa quer do microfone ([setMicrophoneEnabled]); com o som do aparelho a faixa segue ligada mesmo sem a voz. */
+    private var voiceWanted = false
+    private val mixer = DeviceAudioMixer(context)
+
     private var cameraCapturer: CameraVideoCapturer? = null
     private var cameraHelper: SurfaceTextureHelper? = null
     private var cameraSource: VideoSource? = null
@@ -163,6 +177,9 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
             val adm = JavaAudioDeviceModule.builder(context)
                 .setUseHardwareAcousticEchoCanceler(true)
                 .setUseHardwareNoiseSuppressor(true)
+                // A gravação na mesma taxa da captura do som do aparelho, para a soma ser amostra a amostra.
+                .setInputSampleRate(DeviceAudioMixer.SAMPLE_RATE)
+                .setAudioBufferCallback(mixer)
                 .createAudioDeviceModule()
             audioDevice = adm
             val egl = WebRtcRuntime.egl.eglBaseContext
@@ -213,10 +230,20 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
             val track = created.createAudioTrack("papo-mic", source).apply { setEnabled(false) }
             audioSource = source
             micTrack = track
+            val mixConstraints = MediaConstraints().apply {
+                mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "false"))
+                mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "false"))
+                mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "false"))
+            }
+            val mix = created.createAudioSource(mixConstraints)
+            mixSource = mix
+            mixTrack = created.createAudioTrack("papo-mic-mix", mix).apply { setEnabled(false) }
             audio.first().apply {
                 direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
                 sender.setTrack(track, false)
                 sender.streams = listOf("papo-mic")
+                micSender = sender
             }
         }
     }
@@ -253,7 +280,40 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     }
 
     override fun setMicrophoneEnabled(enabled: Boolean) {
-        micTrack?.setEnabled(enabled)
+        synchronized(mixer) {
+            voiceWanted = enabled
+            applyAudioSend()
+        }
+    }
+
+    override suspend fun setDeviceAudio(enabled: Boolean): Boolean = withContext(Dispatchers.Default) {
+        synchronized(mixer) {
+            if (!enabled) {
+                mixer.stop()
+                applyAudioSend()
+                return@withContext true
+            }
+            // A captura usa a autorização da transmissão de tela: sem tela no ar, não há o que captar.
+            val projection = (screenCapturer as? ScreenCapturerAndroid)?.mediaProjection ?: return@withContext false
+            val started = mixer.start(projection)
+            applyAudioSend()
+            started
+        }
+    }
+
+    /**
+     * Põe no transmissor do microfone a faixa certa: a de mistura enquanto o som do aparelho é captado, a do microfone no
+     * resto. A faixa enviada fica ligada se a voz foi pedida ou se o som do aparelho sai; a voz, sem pedido, é zerada pelo
+     * [mixer] antes da soma. Chamado com o lock do [mixer].
+     */
+    private fun applyAudioSend() {
+        val mixing = mixer.active
+        mixer.voiceEnabled = voiceWanted
+        val sending = (if (mixing) mixTrack else micTrack) ?: return
+        val idle = if (mixing) micTrack else mixTrack
+        idle?.setEnabled(false)
+        sending.setEnabled(voiceWanted || mixing)
+        micSender?.let { if (it.track() !== sending) it.setTrack(sending, false) }
     }
 
     override suspend fun startCamera(): Boolean = withContext(Dispatchers.Default) {
@@ -391,7 +451,14 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
         synchronized(remoteAudio) { remoteAudio.clear() }
         runCatching { pc?.dispose() }
         pc = null
+        micSender = null
+        // Os transmissores não são donos das faixas de áudio (setTrack sem posse): elas saem depois da conexão.
+        runCatching { micTrack?.dispose() }
+        runCatching { mixTrack?.dispose() }
+        micTrack = null
+        mixTrack = null
         runCatching { audioSource?.dispose() }
+        runCatching { mixSource?.dispose() }
         runCatching { factory?.dispose() }
         runCatching { audioDevice?.release() }
         factory = null
@@ -473,6 +540,11 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
 
     private fun releaseScreen() {
         _localScreen.value = null
+        // O som do aparelho depende da projeção da tela: para antes dela.
+        synchronized(mixer) {
+            mixer.stop()
+            applyAudioSend()
+        }
         runCatching { screenCapturer?.stopCapture() }
         runCatching { screenCapturer?.dispose() }
         runCatching { screenTrack?.dispose() }

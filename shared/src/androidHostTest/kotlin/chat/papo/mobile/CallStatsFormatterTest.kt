@@ -63,6 +63,20 @@ class CallStatsFormatterTest {
     }
 
     @Test
+    fun oAudioTrazONivelDaFonteNoEnvioEDoFluxoNoRecebimento() {
+        val opus = stats(0, "codec", "C2", "mimeType" to "audio/opus")
+        val source = stats(0, "media-source", "S1", "kind" to "audio", "audioLevel" to 0.25)
+        val out = stats(1_000_000, "outbound-rtp", "OUT-A", "kind" to "audio", "mid" to "6", "codecId" to "C2", "mediaSourceId" to "S1")
+        val received = stats(
+            1_000_000, "inbound-rtp", "IN-A",
+            "kind" to "audio", "mid" to "7", "codecId" to "C2", "packetsReceived" to 50L, "audioLevel" to 0.125,
+        )
+        val lines = CallStatsFormatter().lines(report(opus, source, out, received))
+        assertTrue(lines.any { it.startsWith("out audio mid=6 opus") && " level=0.250 " in it }, lines.toString())
+        assertTrue(lines.any { it.startsWith("in audio mid=7 opus") && " level=0.125" in it }, lines.toString())
+    }
+
+    @Test
     fun fluxoRecebidoSemNenhumPacoteNaoGeraLinha() {
         val idle = stats(1_000_000, "inbound-rtp", "IN", "kind" to "video", "mid" to "3", "packetsReceived" to 0L)
         assertEquals(emptyList(), CallStatsFormatter().lines(report(idle)))

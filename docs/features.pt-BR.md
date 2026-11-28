@@ -211,6 +211,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Apertar para falar: ligue na chamada e segure o botão para falar. O botão de
   tocar/pausar do fone liga e desliga o microfone, mesmo com o app em segundo
   plano.
+- Enquanto você transmite a tela, o som do aparelho (vídeos, música, jogos)
+  sai junto com o seu microfone; "Som do aparelho" na chamada desliga, e a
+  escolha vale até o fim da chamada. Silenciar, então, cala só a sua voz, e o
+  som do aparelho continua saindo.
 - Os canais de voz têm chat próprio, que abre pela lista de canais ou durante a
   chamada. Na lista, o canal da sua chamada fica verde, com um ícone de
   telefone, até você sair dela.
@@ -295,8 +299,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - O avatar de um webhook só aparece quando está guardado no servidor. A mensagem
   cuja imagem de autor é um endereço em outro site mostra as iniciais, para que
   ler uma conversa nunca contate um terceiro.
-- Nas chamadas: o app não envia o som da sua própria tela, porque a biblioteca
-  de WebRTC que ele usa só envia o microfone. O fone Bluetooth pode ser escolhido
+- Nas chamadas: o som do aparelho sai misturado ao seu microfone, não como o
+  som de uma tela transmitida, porque a biblioteca de WebRTC no Android envia
+  uma única gravação: os outros o ouvem no volume que deram para você, e,
+  enquanto ele sai, veem o seu microfone ligado mesmo com você silenciado,
+  porque o servidor só repassa o áudio de quem não está mutado. Apps que
+  proíbem gravar o próprio som, e as chamadas, ficam de fora por regra do
+  Android. O fone Bluetooth pode ser escolhido
   no Android 12 ou mais novo. Com o apertar para falar, os outros podem levar
   até cerca de um segundo para ouvir você, porque o servidor atualiza quem é
   ouvido uma vez por segundo. Só há chamadas em canais de voz: o servidor não

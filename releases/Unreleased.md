@@ -1,3 +1,11 @@
+## Calls
+
+- While you share your screen, the phone's sound (videos, music, games) goes
+  out too, together with your microphone. "Som do aparelho" in the call turns
+  it off for the rest of the call. Muting yourself then silences only your
+  voice: the others keep hearing the phone's sound and see your microphone as
+  on, because the server only passes on the audio of whoever is not muted.
+
 ## Fixes
 
 - Sharing your screen is smooth: it goes out at up to 30 frames per second
