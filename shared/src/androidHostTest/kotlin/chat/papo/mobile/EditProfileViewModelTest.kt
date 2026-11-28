@@ -1,6 +1,8 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.EmojiEdit
+import chat.papo.mobile.chat.EmojiQuery
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.core.MutationResult
 import chat.papo.mobile.data.api.OutgoingFile
@@ -20,6 +22,7 @@ import chat.papo.mobile.ui.profile.EditProfileState
 import chat.papo.mobile.ui.profile.EditProfileViewModel
 import chat.papo.mobile.ui.profile.SaveStep
 import chat.papo.mobile.ui.profile.StepOutcome
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -888,5 +891,223 @@ class EditProfileViewModelTest {
         owner.clear()
 
         assertNull(vm.state.value.cropping)
+    }
+
+    // Emoji na frase de status e na descrição
+
+    private fun EditProfileViewModel.field(field: ProfileField) = textStates.getValue(field)
+
+    /** Escreve no campo como o teclado, com o cursor em [cursor], e avisa que o campo mudou. */
+    private fun EditProfileViewModel.type(field: ProfileField, text: String, cursor: Int = text.length) {
+        field(field).edit {
+            replace(0, length, text)
+            selection = TextRange(cursor)
+        }
+        fieldEdited(field)
+    }
+
+    @Test
+    fun osCamposDeEmojiComecamComOTextoLidoDoServidorEOsOutrosNaoTemCampo() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+
+        assertEquals("Em reunião", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals("Desenho telas.", vm.field(ProfileField.Description).text.toString())
+        assertEquals(setOf(ProfileField.StatusMessage, ProfileField.Description), vm.textStates.keys)
+    }
+
+    @Test
+    fun digitarNoCampoMudaORascunhoEOQueVaiNoSalvar() = runTest {
+        val server = Server()
+        val vm = viewModel(server)
+        vm.ready()
+
+        vm.type(ProfileField.StatusMessage, "Em reunião :party:")
+
+        assertEquals("Em reunião :party:", vm.state.value.draft.statusMessage)
+        assertTrue(vm.state.value.canSave)
+        vm.save()
+        vm.finished()
+        // O texto guardado é o `:nome:`, o mesmo que a web e a TUI entendem.
+        assertEquals("""{"nickname":"Ana Lima","status":"Em reunião :party:","description":"Desenho telas."}""", server.puts("/users/u1").single())
+    }
+
+    @Test
+    fun soOCursorAndarNaoMexeNoRascunhoNemApagaOResultadoDoSalvar() = runTest {
+        val server = Server()
+        val vm = viewModel(server)
+        vm.ready()
+        vm.edit(ProfileField.Nickname, "Ana L.")
+        vm.save()
+        val done = vm.finished()
+        assertEquals(StepOutcome.Saved, done.outcomes[SaveStep.Text])
+
+        vm.field(ProfileField.StatusMessage).edit { selection = TextRange(2) }
+        vm.fieldEdited(ProfileField.StatusMessage)
+
+        assertEquals(done.draft, vm.state.value.draft)
+        assertEquals(StepOutcome.Saved, vm.state.value.outcomes[SaveStep.Text])
+    }
+
+    @Test
+    fun umEmojiEscolhidoEntraNoCursorEODeixaDepoisDele() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        vm.type(ProfileField.StatusMessage, "oi  fim", cursor = 3)
+
+        vm.insertAtCursor(ProfileField.StatusMessage, ":party:")
+
+        assertEquals("oi :party: fim", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals(TextRange(10), vm.field(ProfileField.StatusMessage).selection)
+        assertEquals("oi :party: fim", vm.state.value.draft.statusMessage)
+    }
+
+    @Test
+    fun umEmojiUnicodeEscolhidoTomaOLugarDaSelecao() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        vm.type(ProfileField.Description, "abcdef", cursor = 4)
+        vm.field(ProfileField.Description).edit { selection = TextRange(1, 4) }
+
+        vm.insertAtCursor(ProfileField.Description, "😂")
+
+        assertEquals("a😂ef", vm.field(ProfileField.Description).text.toString())
+        assertEquals(TextRange(3), vm.field(ProfileField.Description).selection)
+        assertEquals("a😂ef", vm.state.value.draft.description)
+    }
+
+    @Test
+    fun aSugestaoEscolhidaTrocaOPrefixoDigitadoPeloEmoji() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        vm.type(ProfileField.StatusMessage, "oi :jo")
+
+        vm.completeEmoji(ProfileField.StatusMessage, EmojiQuery(3, "jo"), "😂")
+        assertEquals("oi 😂", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals(TextRange(5), vm.field(ProfileField.StatusMessage).selection)
+        assertEquals("oi 😂", vm.state.value.draft.statusMessage)
+
+        // O texto depois do cursor continua onde estava.
+        vm.type(ProfileField.StatusMessage, "oi :jo e mais", cursor = 6)
+        vm.completeEmoji(ProfileField.StatusMessage, EmojiQuery(3, "jo"), ":joy_x:")
+        assertEquals("oi :joy_x: e mais", vm.state.value.draft.statusMessage)
+        assertEquals(TextRange(10), vm.field(ProfileField.StatusMessage).selection)
+    }
+
+    @Test
+    fun oAtalhoFechadoPelaTelaViraOTextoENaoPassaDoCursor() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+
+        vm.applyEdit(ProfileField.Description, EmojiEdit("oi 😂", cursor = 99))
+
+        assertEquals("oi 😂", vm.state.value.draft.description)
+        assertEquals(TextRange(5), vm.field(ProfileField.Description).selection)
+    }
+
+    @Test
+    fun umaEdicaoComOMesmoTextoSoMoveOCursor() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        vm.type(ProfileField.StatusMessage, "abc")
+
+        vm.applyEdit(ProfileField.StatusMessage, EmojiEdit("abc", cursor = 1))
+
+        assertEquals("abc", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals(TextRange(1), vm.field(ProfileField.StatusMessage).selection)
+        assertEquals("abc", vm.state.value.draft.statusMessage)
+    }
+
+    @Test
+    fun nenhumEmojiEntraNosCamposSemCampoDeEmoji() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        val before = vm.state.value.draft
+
+        vm.insertAtCursor(ProfileField.Nickname, "😂")
+        vm.completeEmoji(ProfileField.Typing, EmojiQuery(0, "jo"), "😂")
+        vm.applyEdit(ProfileField.Nickname, EmojiEdit("x", 1))
+        vm.fieldEdited(ProfileField.Typing)
+
+        assertEquals(before, vm.state.value.draft)
+    }
+
+    @Test
+    fun enquantoSalvaOEmojiNaoEntra() = runTest {
+        val server = Server().also { it.gates["/users/u1"] = CompletableDeferred() }
+        val vm = viewModel(server)
+        vm.ready()
+        vm.edit(ProfileField.Nickname, "Novo")
+        vm.save()
+        TestResources.waitUntil { server.puts("/users/u1").isNotEmpty() }
+        runCurrent()
+        assertTrue(vm.state.value.saving)
+
+        vm.insertAtCursor(ProfileField.StatusMessage, "😂")
+        vm.applyEdit(ProfileField.Description, EmojiEdit("outra", 5))
+
+        assertEquals("Em reunião", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals("Desenho telas.", vm.field(ProfileField.Description).text.toString())
+        assertEquals("Em reunião", vm.state.value.draft.statusMessage)
+        server.gates.getValue("/users/u1").complete(Unit)
+        vm.finished()
+    }
+
+    @Test
+    fun editarPeloRascunhoTambemMudaOCampo() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+
+        vm.edit(ProfileField.StatusMessage, "de fora")
+
+        assertEquals("de fora", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals(TextRange(7), vm.field(ProfileField.StatusMessage).selection)
+    }
+
+    @Test
+    fun descartarERelerVoltamOsCamposAoTextoDoServidor() = runTest {
+        val server = Server()
+        val vm = viewModel(server)
+        vm.ready()
+        vm.type(ProfileField.StatusMessage, "mudou :party:")
+        vm.type(ProfileField.Description, "outra")
+
+        vm.discardAll()
+
+        assertEquals("Em reunião", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals("Desenho telas.", vm.field(ProfileField.Description).text.toString())
+
+        vm.type(ProfileField.StatusMessage, "mudou de novo")
+        server.statusMessage = "Almoçando"
+        vm.reload()
+        vm.ready()
+        assertEquals("Almoçando", vm.field(ProfileField.StatusMessage).text.toString())
+    }
+
+    @Test
+    fun depoisDeSalvarOCampoFicaComOTextoSemOsEspacosDasPontas() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        vm.type(ProfileField.StatusMessage, "  :party:  ")
+
+        vm.save()
+        vm.finished()
+
+        assertEquals(":party:", vm.field(ProfileField.StatusMessage).text.toString())
+        assertEquals(":party:", vm.state.value.draft.statusMessage)
+    }
+
+    @Test
+    fun oLimiteContaOTextoGuardadoComOsDoisPontosDoEmoji() = runTest {
+        val vm = viewModel(Server())
+        vm.ready()
+        // 57 letras e `:party:` (7) são 64: cabe; mais uma letra passa do limite de 64 code points.
+        vm.type(ProfileField.StatusMessage, "a".repeat(57) + ":party:")
+        assertTrue(ProfileField.StatusMessage !in vm.state.value.overLimit)
+
+        vm.type(ProfileField.StatusMessage, "a".repeat(58) + ":party:")
+
+        assertEquals(listOf(ProfileField.StatusMessage), vm.state.value.overLimit)
+        assertFalse(vm.state.value.canSave)
     }
 }
