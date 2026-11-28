@@ -14,6 +14,10 @@
 
 ## Fixes
 
+- The server name at the top of the channel list no longer breaks into two
+  lines to make room for the disconnected icon: the icon now floats right
+  after the name, centered on its line, or over its end when the name fills
+  the line.
 - Sharing your screen is smooth: it goes out at up to 30 frames per second
   instead of 15, and when the connection or the phone cannot keep up it now
   lowers the sharpness instead of dropping frames, which made the picture
