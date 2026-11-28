@@ -40,6 +40,7 @@ internal class FakeTokens(
     @Volatile var token: String? = "tok-1",
     override val available: Boolean = true,
     override val deviceName: String = "Pixel 9",
+    override val appId: String? = "papo-test",
 ) : PushTokens {
     val published = MutableSharedFlow<String>(replay = 1)
     override val changes: Flow<String> = published
@@ -102,7 +103,10 @@ class PushRegistrationTest {
             return PushRegistration(PushApi(client), tokens, meta, scope, dispatcher) { hasSession }
         }
 
-        fun remembered(): String? = meta.get("push.token").executeAsOneOrNull()
+        /** O que a conta lembra ter registrado: o app e o token, numa linha da `meta`. */
+        fun remembered(): String? = meta.get("push.device").executeAsOneOrNull()
+
+        fun remembered(appId: String, token: String) = "$appId\n$token"
 
         /**
          * Uma chamada que não deve vir não tem postcondição a esperar: dá um tempo curto, em tempo real, para ela aparecer
@@ -126,10 +130,16 @@ class PushRegistrationTest {
         assertEquals("PUT", call.method)
         assertEquals("Auth=jwt", call.cookie)
         assertEquals(
-            mapOf("token" to "tok-1", "platform" to "android", "device_name" to "Pixel 9", "provider" to "fcm"),
+            mapOf(
+                "token" to "tok-1",
+                "platform" to "android",
+                "device_name" to "Pixel 9",
+                "provider" to "fcm",
+                "app_id" to "papo-test",
+            ),
             call.body.mapValues { it.value.jsonPrimitive.content },
         )
-        assertEquals("tok-1", f.remembered())
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
     }
 
     @Test
@@ -179,7 +189,7 @@ class PushRegistrationTest {
         runCurrent()
 
         assertEquals(listOf("tok-1", "tok-2", "tok-3"), f.server.puts)
-        assertEquals("tok-3", f.remembered())
+        assertEquals(f.remembered("papo-test", "tok-3"), f.remembered())
     }
 
     @Test
@@ -250,7 +260,7 @@ class PushRegistrationTest {
         runCurrent()
 
         assertEquals(listOf("tok-1", "tok-2", "tok-2"), f.server.puts)
-        assertEquals("tok-2", f.remembered())
+        assertEquals(f.remembered("papo-test", "tok-2"), f.remembered())
     }
 
     @Test
@@ -435,18 +445,154 @@ class PushRegistrationTest {
         runCurrent()
 
         assertEquals(listOf("tok-1", "tok-1"), f.server.puts)
-        assertEquals("tok-1", f.remembered())
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
     }
 
     @Test
     fun registrarDeNovoEmSessaoQueNaoComecouSoEsquece() = runTest {
         val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
         f.meta.put("push.token", "tok-1")
 
         f.registration().registerAgain()
         runCurrent()
 
         assertNull(f.remembered())
+        assertNull(f.meta.get("push.token").executeAsOneOrNull())
         f.assertNoMoreThan(0)
+    }
+
+    // O app (ID do projeto Firebase)
+
+    @Test
+    fun todaChamadaLevaOIdDoAppInclusiveASaida() = runTest {
+        val f = Fixture(this, FakeTokens(appId = "outro-projeto"))
+        val registration = f.registration()
+        registration.start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+
+        registration.unregister()
+
+        assertEquals(listOf("PUT", "DELETE"), f.server.calls.map { it.method })
+        assertEquals(
+            listOf("outro-projeto", "outro-projeto"),
+            f.server.calls.map { it.body.getValue("app_id").jsonPrimitive.content },
+        )
+    }
+
+    @Test
+    fun comOMesmoAppEOMesmoTokenJaRegistradosNaoChamaOServidor() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+
+        f.registration().start()
+        runCurrent()
+        f.tokens.rotate("tok-2") // prova que o token de agora já passou
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+
+        assertEquals(listOf("tok-2"), f.server.puts)
+    }
+
+    @Test
+    fun comOMesmoTokenRegistradoParaOutroAppRegistraDeNovo() = runTest {
+        val f = Fixture(this, FakeTokens(appId = "projeto-novo"))
+        f.meta.put("push.device", f.remembered("projeto-antigo", "tok-1"))
+
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+
+        assertEquals(listOf("tok-1"), f.server.puts)
+        assertEquals(f.remembered("projeto-novo", "tok-1"), f.remembered())
+    }
+
+    @Test
+    fun soComAChaveAntigaRegistraDeNovoUmaVezEApagaAChave() = runTest {
+        // O servidor descartou os registros feitos antes do `app_id`: o token lembrado só pela chave velha não vale.
+        val f = Fixture(this)
+        f.meta.put("push.token", "tok-1")
+
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+
+        assertEquals(listOf("tok-1"), f.server.puts)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+        assertNull(f.meta.get("push.token").executeAsOneOrNull())
+    }
+
+    @Test
+    fun chaveAntigaEFalhaDoServidorMantemAChaveAntigaSemRepetir() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.token", "tok-1")
+        f.server.putStatus = 400
+
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+
+        assertNull(f.remembered())
+        assertEquals("tok-1", f.meta.get("push.token").executeAsOneOrNull())
+        f.assertNoMoreThan(1)
+    }
+
+    @Test
+    fun comOAppSemIdNadaEChamadoNemRegistrado() = runTest {
+        val f = Fixture(this, FakeTokens(appId = null))
+        val registration = f.registration()
+
+        registration.start()
+        runCurrent()
+        f.tokens.published.emit("tok-2")
+        runCurrent()
+        registration.unregister()
+        registration.registerAgain()
+        runCurrent()
+
+        f.assertNoMoreThan(0)
+        assertNull(f.remembered())
+    }
+
+    @Test
+    fun comOIdDoAppEmBrancoNadaEChamado() = runTest {
+        val f = Fixture(this, FakeTokens(appId = "  "))
+
+        f.registration().start()
+        runCurrent()
+
+        f.assertNoMoreThan(0)
+        assertNull(f.remembered())
+    }
+
+    @Test
+    fun aoSairTiraTambemOTokenDaChaveAntigaEApagaAsDuasChaves() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.token", "tok-velho")
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        f.tokens.token = "tok-2"
+
+        f.registration().unregister()
+
+        assertEquals(listOf("tok-1", "tok-velho", "tok-2"), f.server.deletes)
+        assertNull(f.remembered())
+        assertNull(f.meta.get("push.token").executeAsOneOrNull())
+    }
+
+    @Test
+    fun umRegistroLembradoSemSeparadorEIgnorado() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", "sem-separador")
+
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+
+        assertEquals(listOf("tok-1"), f.server.puts)
     }
 }

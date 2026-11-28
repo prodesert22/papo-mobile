@@ -129,6 +129,9 @@ internal class FakeBackend(private val serverPassword: String? = null) {
                 val user = cookie?.substringAfterLast('-')
                 if (cookie?.startsWith("jwt-$host-") != true) {
                     denied("Token ausente")
+                } else if (request.method.value == "PUT" && field("app_id").isNullOrBlank()) {
+                    // O servidor novo recusa o registro sem o app (`invalid-param`).
+                    json("""{"type":"invalid-param","title":"app_id","status":400}""", HttpStatusCode.BadRequest)
                 } else {
                     pushLog += "${request.method.value} $user ${field("token")}"
                     respond("", HttpStatusCode.NoContent)

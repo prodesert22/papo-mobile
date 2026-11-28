@@ -136,7 +136,9 @@ marcando as linhas do canal, `GET /dms/{id}` e `POST /channels/{id}/user/{eu}/se
 Registro de push (sempre ligado; regras lidas no código do servidor real, não observadas em execução): `PUT` e `DELETE
 /users/me/push-device`. O fake guarda o registro e não manda push nenhum (o FCM não passa por ele). `token` é único no servidor
 inteiro e o `PUT` passa o dono para quem registrou por último, como o `ON CONFLICT (token)` do servidor: duas contas do mesmo
-servidor no mesmo aparelho brigam pelo token. Os detalhes estão na região "Push" do código.
+servidor no mesmo aparelho brigam pelo token. O `PUT` exige `app_id` (o ID do projeto Firebase do app) e só aceita os de
+FAKE_PUSH_APPS (lista separada por vírgulas; vazia, como o servidor com o push desligado, recusa todos; sem a variável aceita
+qualquer um). Os detalhes estão na região "Push" do código.
 """
 import base64
 import hashlib
@@ -1294,8 +1296,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def problem(self, status, title, detail):
-        self.send(status, {"type": "https://papo.com/errors/x", "title": title, "status": status, "detail": detail, "instance": self.path})
+    def problem(self, status, title, detail, kind="x"):
+        self.send(status, {"type": f"https://papo.com/errors/{kind}", "title": title, "status": status, "detail": detail, "instance": self.path})
 
     def forbidden(self, detail):
         self.problem(403, "Acesso negado", detail)
@@ -2255,13 +2257,21 @@ def seed_notifications():
 # `services/push_device.go` e `storage/push_devices.go` do servidor real; não observados em execução. O usuário é sempre o da
 # sessão. `token`: texto, sem espaços nas pontas, de 1 a 1024 bytes (400 fora disso). `platform` do `PUT`: `android` ou `ios`
 # (400). `device_name`: no máximo 32 bytes depois de tirar os espaços das pontas (400; o servidor conta bytes, não caracteres).
-# `provider`: vazio vale `fcm`; o servidor não confere outro valor. O token é a chave: um `PUT` com um token que já existe troca
-# o dono, a plataforma, o provedor e o nome, e reabilita o aparelho. `DELETE`: 204 se o token é do usuário, 404 se não é (nunca
-# existiu ou já é de outro), 400 sem token. Corpo que não é um objeto JSON: 400. O fake só guarda; não manda push.
+# `provider`: vazio vale `fcm`. O token é a chave: um `PUT` com um token que já existe troca o dono, a plataforma, o provedor, o
+# app e o nome, e reabilita o aparelho. `DELETE`: 204 se o token é do usuário, 404 se não é (nunca existiu ou já é de outro), 400
+# sem token. Corpo que não é um objeto JSON: 400. O fake só guarda; não manda push.
+# `app_id` (o app que gerou o token: no FCM, o ID do projeto Firebase): obrigatório no `PUT`, no formato
+# `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (400 `invalid-param`); o `DELETE` não o usa. O servidor só aceita o par provider +
+# `app_id` de um app com credencial no `papo-push` (400 `push-app-unsupported`, com os apps aceitos no `detail`; também com o
+# push desligado). O fake aceita os `app_id` de FAKE_PUSH_APPS, todos com o provider `fcm`; sem a variável, qualquer `app_id`
+# do provider `fcm` (não se sabe de antemão o projeto do app em teste).
 
-PUSH_DEVICES = {}       # token -> {user_id, platform, provider, device_name}
+PUSH_DEVICES = {}       # token -> {user_id, platform, provider, device_name, app_id}
 PUSH_TOKEN_MAX = 1024
 PUSH_NAME_MAX = 32
+PUSH_APP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_PUSH_APPS = os.environ.get("FAKE_PUSH_APPS")
+PUSH_APPS = None if _PUSH_APPS is None else {a.strip() for a in _PUSH_APPS.split(",") if a.strip()}  # None: qualquer um
 PUSH_PLATFORMS = ("android", "ios")
 
 
@@ -2290,13 +2300,23 @@ def serve_push_devices(handler, method, path, me, data):
     platform = data.get("platform")
     name = data.get("device_name")
     name = name.strip() if isinstance(name, str) else ""
+    provider = data.get("provider") or "fcm"
+    app_id = data.get("app_id")
+    app_id = app_id.strip() if isinstance(app_id, str) else ""
     if platform not in PUSH_PLATFORMS:
         handler.problem(400, "Parâmetro inválido", "campo 'platform' deve ser android ou ios")
     elif len(name.encode()) > PUSH_NAME_MAX:
         handler.problem(400, "Parâmetro inválido", "campo 'device_name' excede o tamanho máximo")
+    elif not PUSH_APP_RE.fullmatch(app_id):
+        handler.problem(400, "Parâmetro inválido",
+                        "campo 'app_id' é obrigatório (no FCM, o ID do projeto Firebase do app)", "invalid-param")
+    elif provider != "fcm" or (PUSH_APPS is not None and app_id not in PUSH_APPS):
+        accepted = ", ".join(f"fcm/{a}" for a in sorted(PUSH_APPS)) if PUSH_APPS is not None else "fcm/*"
+        detail = f"este servidor só envia push aos apps: {accepted}" if accepted else "este servidor não envia push a nenhum app"
+        handler.problem(400, "App de push não suportado", detail, "push-app-unsupported")
     else:
         with LOCK:
-            PUSH_DEVICES[token] = {"user_id": me, "platform": platform, "provider": data.get("provider") or "fcm", "device_name": name}
+            PUSH_DEVICES[token] = {"user_id": me, "platform": platform, "provider": provider, "device_name": name, "app_id": app_id}
         handler.send(204)
     return True
 

@@ -278,9 +278,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   seconds; otherwise the notification shows the initial and does not wait. A
   picture on another site is never fetched.
 - Push notifications with the app closed or in the background, when the server
-  has push turned on. Android shows them by itself, so mute, the notification
-  level and hiding `@everyone` or mentions do not apply to them, and the text
-  follows the server's preview setting. Tapping one opens the app, after the
+  has push turned on and has the push credential of the Firebase project the app
+  was built with: the app tells the server which project it belongs to when it
+  registers, and a server without that credential refuses the registration.
+  Android shows them by itself, so mute, the notification level and hiding
+  `@everyone` or mentions do not apply to them, and the text follows the
+  server's preview setting. Tapping one opens the app, after the
   unlock when the app lock is on, and then the conversation. They have no author
   picture: that would need the server to send it. The push does not
   say which server or account it is for, so the app opens the active account if
