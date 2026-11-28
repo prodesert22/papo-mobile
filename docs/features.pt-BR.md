@@ -118,7 +118,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   acentos (numa conversa direta, só as duas pessoas dela). Enquanto você
   digita, a menção, e o `@everyone` quando você pode usá-lo, aparece na cor das
   menções no campo de mensagem, e as mensagens que mencionam você ou respondem
-  a você ficam destacadas.
+  a você ficam destacadas. As sugestões mostram o status de cada pessoa no
+  avatar (disponível, ausente, ocupado ou offline em cinza).
 - Toque numa resposta para ir à mensagem original, deslize uma mensagem para
   respondê-la e toque duas vezes para reagir com 👍. Copie uma mensagem ou
   selecione parte do texto.
@@ -190,7 +191,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   app a corta e reduz no celular, tira a localização que ela carrega e mostra o resultado de cada
   mudança. Também dá para remover o banner e escolher Disponível, Ausente ou
   Ocupado pelo editor de perfil ou pelo seu próprio perfil, cada um com um disco
-  na cor do status.
+  na cor do status. O recado e a descrição aceitam emojis Unicode e do servidor,
+  com as sugestões do `:` e o seletor de emojis, e os do servidor aparecem como
+  imagem onde o texto aparece.
 - O topo da lista de canais mostra seu avatar, seu nome e a cor do seu status;
   toque nele para editar o perfil.
 - Bloqueio de pessoas pelo perfil, com lista e desbloqueio nas configurações da
@@ -265,7 +268,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conta, seguindo essas configurações. Tocar numa delas abre a mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
-  mensagens), onde dá para mudar o som e a vibração. Cada mensagem mostra a foto
+  mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
+  do app; se ele é um ponto ou um número é configuração do aparelho, e com número
+  cada conversa soma as menções dela, ou um quando não tem menção (mensagem sem
+  menção só notifica com o nível em todas). Cada mensagem
+  mostra a foto
   do autor, ou a do webhook, quando o app a obtém em cerca de dois segundos; senão
   a notificação mostra a inicial e não espera. Uma foto de outro site nunca é
   buscada.
@@ -286,6 +293,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   suprimir `@everyone` ou menções) só chegam com o app aberto. Com o app
   fechado ou em segundo plano chega só o push do servidor, e só se o servidor o
   tiver ligado.
+- O selo no ícone do app só existe enquanto há notificações na barra: o Android
+  não tem outro jeito de pôr selo no ícone. O push do servidor não traz a
+  contagem de menções, então em segundo plano cada push soma um, e ler em outro
+  aparelho não o tira.
 - Silenciar, o nível geral do servidor e suprimir `@everyone` ou as menções
   ficam neste celular: o servidor não os guarda, então eles não seguem você no
   web nem em outro celular. Conversas diretas não têm nível no servidor, só
