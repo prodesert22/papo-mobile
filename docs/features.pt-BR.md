@@ -30,6 +30,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Sem conexão, a conversa abre com as mensagens guardadas no aparelho. Uma que
   o aparelho ainda não baixou avisa que não há conexão com o servidor e oferece
   "Tentar reconectar"; as mensagens dela chegam sozinhas quando a conexão volta.
+- O tempo real reconecta sozinho, esperando de 2 a 30 segundos entre as
+  tentativas, e o botão do aviso acima da lista de canais tenta na hora. A conversa aberta busca o que perdeu quando o app volta para a tela e
+  depois de cada reconexão.
+- O app controla o ritmo dos próprios pedidos a cada servidor (uma rajada de
+  25, depois 10 por segundo), para ficar abaixo do limite de pedidos do
+  servidor, e renova a sessão algumas horas antes de ela vencer.
 
 ## Privacidade no aparelho
 

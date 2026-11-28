@@ -11,7 +11,6 @@ import chat.papo.mobile.data.api.MemoryCookieStore
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.data.ws.WsEvent
-import chat.papo.mobile.data.ws.WsState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -39,7 +38,8 @@ import kotlinx.coroutines.CancellationException
 class NotificationInboxTest {
     private class Fixture(scope: TestScope, val server: NotificationServer, userId: String = "u1") {
         val events = MutableSharedFlow<WsEvent>(extraBufferCapacity = 64)
-        val connection = MutableStateFlow(WsState.Disconnected)
+        /** Quantas vezes o tempo real conectou, como o `WsClient.connections`. */
+        val connection = MutableStateFlow(0)
         val marks = MutableSharedFlow<ReadMark>(extraBufferCapacity = 64)
         val positions = HashMap<String, MessagePosition>()
         var positionLookups = 0
@@ -48,7 +48,7 @@ class NotificationInboxTest {
             userId = userId,
             api = ChatApi(PapoClient(server.engine, ServerUrl("https://papo.test"), MemoryCookieStore("jwt"))),
             events = events,
-            connection = connection,
+            connections = connection,
             readMarks = marks,
             positionsOf = { ids ->
                 positionLookups++
@@ -69,7 +69,7 @@ class NotificationInboxTest {
     private suspend fun TestScope.connected(f: Fixture) {
         f.inbox.start()
         runCurrent()
-        f.connection.value = WsState.Connected
+        f.connection.value += 1
         f.state { it.loaded && !it.loading }
     }
 
@@ -100,9 +100,7 @@ class NotificationInboxTest {
         connected(f)
 
         server.add("b", 2)
-        f.connection.value = WsState.Disconnected
-        runCurrent()
-        f.connection.value = WsState.Connected
+        f.connection.value += 1
         f.state { it.items.size == 2 && !it.loading }
 
         assertEquals(listOf("b", "a"), f.ids())
@@ -130,7 +128,7 @@ class NotificationInboxTest {
         f.inbox.start()
         runCurrent()
 
-        f.connection.value = WsState.Connected
+        f.connection.value += 1
         f.inbox.readsFinished.first { it >= 1 }
 
         assertEquals(1L, f.inbox.readsStarted.value)
@@ -144,7 +142,7 @@ class NotificationInboxTest {
         f.inbox.start()
         f.inbox.start()
         runCurrent()
-        f.connection.value = WsState.Connected
+        f.connection.value += 1
         f.state { it.loaded && !it.loading }
 
         assertEquals(1, server.listRequests.size)
@@ -298,7 +296,7 @@ class NotificationInboxTest {
         val f = fixture(server)
         f.inbox.start()
         runCurrent()
-        f.connection.value = WsState.Connected
+        f.connection.value += 1
         f.state { it.error != null && !it.loading }
 
         assertFalse(f.inbox.state.value.loaded)

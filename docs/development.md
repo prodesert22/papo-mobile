@@ -70,6 +70,21 @@ Read it with `adb logcat -s PapoStats`. The lines never carry addresses, ports,
 user ids or credentials. `adb shell setprop log.tag.PapoStats INFO` turns it off
 for the next call.
 
+## Real-time diagnostics
+
+`adb shell setprop log.tag.PapoWs DEBUG` makes the app write to logcat what the
+real-time connection of each account does: when it is turned on and off (the
+app going to the background and back), each attempt to connect with how long
+it took, why it failed (the error class and, when the server refuses the
+handshake, the HTTP status), how long the app waits before the next attempt,
+why an open connection closed, and the HTTP status of each session renewal
+(`POST /auth/refresh`). Each line starts with the first characters of the
+account's local id, which the phone drew and the server never sees. Read it
+with `adb logcat -s PapoWs`. The lines never carry cookies, server addresses,
+user ids or message content. The property is read on every line, so it can be
+turned on with the app open; `adb shell setprop log.tag.PapoWs INFO` turns it
+off.
+
 ## Release builds
 
 A release build is minified and needs a signing key; see

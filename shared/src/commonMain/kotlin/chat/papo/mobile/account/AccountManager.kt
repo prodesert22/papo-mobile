@@ -4,11 +4,13 @@ import chat.papo.mobile.chat.MentionTotal
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.totalOf
 import chat.papo.mobile.core.AppDispatchers
+import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.AuthApi
 import chat.papo.mobile.data.api.AuthCookieStore
 import chat.papo.mobile.data.api.MemoryCookieStore
 import chat.papo.mobile.data.api.PapoClient
+import chat.papo.mobile.data.api.ServerRequestPacer
 import chat.papo.mobile.data.api.ServerDto
 import chat.papo.mobile.media.VideoPosterExtractor
 import chat.papo.mobile.push.PushTokens
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -72,8 +75,19 @@ class AccountManager(
     private val notifications: SystemNotifications? = null,
     /** O token de push do aparelho; nulo onde a plataforma ainda não tem push, e então nenhuma conta o registra. */
     private val pushTokens: PushTokens? = null,
+    /** Diagnóstico do tempo real e da renovação da sessão; nulo onde a plataforma não tem um. */
+    private val realtimeLog: DiagnosticLog? = null,
 ) {
     private var foreground = true
+
+    /**
+     * O ritmo dos pedidos a cada servidor. O limite do servidor é por endereço, então as contas do mesmo servidor (e o
+     * login em andamento nele) dividem um só; ele não guarda nada das contas, só conta os pedidos (regra 4).
+     */
+    private val pacers = MutableStateFlow<Map<ServerUrl, ServerRequestPacer>>(emptyMap())
+
+    private fun pacerOf(server: ServerUrl): ServerRequestPacer =
+        pacers.updateAndGet { known -> if (server in known) known else known + (server to ServerRequestPacer()) }.getValue(server)
 
     private val mutex = Mutex()
     private val sessions = MutableStateFlow<Map<String, AccountSession>>(emptyMap())
@@ -129,7 +143,7 @@ class AccountManager(
             is ServerUrl.Parsed.Ok -> parsed.url
             is ServerUrl.Parsed.Invalid -> throw InvalidServerUrl(parsed.problem)
         }
-        val client = PapoClient(engine, url, MemoryCookieStore())
+        val client = PapoClient(engine, url, MemoryCookieStore(), pacer = pacerOf(url))
         try {
             return ServerProbe(url, AuthApi(client).server())
         } finally {
@@ -246,10 +260,12 @@ class AccountManager(
     private fun createSession(account: Account, cookie: String?): AccountSession {
         val sessionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         val cookies = StoredCookie(account.id, cookie)
-        val client = PapoClient(engine, account.server, cookies)
+        // As linhas de cada conta levam o começo do id local dela (sorteado no aparelho, não é o do servidor).
+        val log = realtimeLog?.let { AccountLog(it, account.id.take(4)) }
+        val client = PapoClient(engine, account.server, cookies, log = log, pacer = pacerOf(account.server))
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
-            notifications, accountLabel = { notificationLabel(account) }, pushTokens = pushTokens,
+            notifications, accountLabel = { notificationLabel(account) }, pushTokens = pushTokens, realtimeLog = log,
         )
         if (foreground) session.start()
         return session
@@ -265,6 +281,13 @@ class AccountManager(
     fun setForeground(active: Boolean) {
         foreground = active
         sessions.value.values.forEach { if (active) it.start() else it.pause() }
+    }
+
+    /** O diagnóstico de uma conta: as mesmas linhas, com a marca dela na frente. */
+    private class AccountLog(private val target: DiagnosticLog, private val mark: String) : DiagnosticLog {
+        override val enabled: Boolean get() = target.enabled
+
+        override fun write(line: String) = target.write("[$mark] $line")
     }
 
     /** Cookie de uma conta: valor em memória, gravado no registro cifrado a cada mudança. */
@@ -284,7 +307,7 @@ class AccountManager(
      */
     inner class PendingAccount internal constructor(val probe: ServerProbe) {
         private val cookies = MemoryCookieStore()
-        private val client = PapoClient(engine, probe.url, cookies)
+        private val client = PapoClient(engine, probe.url, cookies, pacer = pacerOf(probe.url))
         private val api = AuthApi(client)
 
         /** Servidor não público: a senha do servidor precisa ser validada antes de login/registro. */

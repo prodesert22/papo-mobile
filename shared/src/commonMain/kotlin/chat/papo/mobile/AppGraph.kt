@@ -12,6 +12,7 @@ import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.core.AppDispatchers
+import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.core.crypto.Crypto
 import chat.papo.mobile.core.crypto.KeyRing
 import chat.papo.mobile.data.db.DatabaseFactory
@@ -107,6 +108,8 @@ class PlatformDeps(
     val voiceRecorder: VoiceRecorder? = null,
     /** O player da revisão de uma gravação; null junto com [voiceRecorder]. */
     val voiceClipPlayers: VoiceClipPlayerFactory? = null,
+    /** Onde o diagnóstico do tempo real escreve quando alguém o liga; null onde a plataforma não tem um. */
+    val realtimeLog: DiagnosticLog? = null,
 )
 
 /** Os textos da notificação da chamada, de `strings.xml`: o serviço da plataforma não tem texto de interface (regra 10). */
@@ -270,6 +273,7 @@ class AppGraph(private val platform: PlatformDeps) {
             posterExtractor = platform.videoPosters,
             notifications = notifications,
             pushTokens = platform.pushTokens?.takeIf { it.available },
+            realtimeLog = platform.realtimeLog,
         )
         accounts.load()
         val audio = platform.audio?.let { engines ->

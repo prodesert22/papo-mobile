@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -165,7 +166,21 @@ fun ChannelListPane(
         ListTabRow(tab, badges) { tabs = tabs.selected(session.accountId, it) }
         // Os avisos de conexão valem para as duas abas e ficam à vista, fora da rolagem.
         if (connection != WsState.Connected && !syncing && allChannels.isNotEmpty()) {
-            StatusLine(stringResource(Res.string.channels_reconnecting))
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { StatusLine(stringResource(Res.string.channels_reconnecting)) }
+                // O app tenta sozinho, com espera crescente; o toque só adianta a próxima tentativa. Com a sessão
+                // vencida não há o que tentar: quem resolve é entrar de novo.
+                // Um ícone, e não o texto do botão: na largura de um celular o texto espremia o aviso em quatro linhas.
+                if (connection != WsState.Unauthorized) {
+                    IconButton(onClick = { chat.reconnectNow() }) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = stringResource(Res.string.action_retry),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
         }
         if (syncError != null) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +190,13 @@ fun ChannelListPane(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { scope.launch { chat.runSync() } }) { Text(stringResource(Res.string.action_retry)) }
+                TextButton(
+                    onClick = {
+                        // A lista é relida por REST; se o tempo real estiver esperando a vez de tentar, ele tenta junto.
+                        chat.reconnectNow()
+                        scope.launch { chat.runSync() }
+                    },
+                ) { Text(stringResource(Res.string.action_retry)) }
             }
         }
 

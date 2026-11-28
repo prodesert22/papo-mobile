@@ -30,6 +30,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   phone. One the phone has not downloaded yet says that there is no connection
   to the server and offers "Tentar reconectar"; its messages come in by
   themselves when the connection returns.
+- Real time reconnects by itself, waiting from 2 to 30 seconds between
+  attempts, and the button in the notice above the channel list tries right
+  away. The open conversation fetches what it missed when the app comes
+  back to the front and after every reconnection.
+- The app paces its requests to each server (a burst of 25, then 10 per
+  second), so that it stays under the server's request limit, and renews the
+  session a few hours before it expires.
 
 ## Privacy on the device
 
