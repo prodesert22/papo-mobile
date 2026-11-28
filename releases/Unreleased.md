@@ -17,6 +17,10 @@
   instead of showing only what was stored on the phone until you opened
   another channel and came back. If that fails, the conversation says so and
   offers "Tentar reconectar".
+- The session is renewed a few hours before it expires, on the first request
+  the app makes from then on, and before anything else is sent when the app
+  opens after it has already expired. Opening the app the next day no longer
+  starts with every request being refused and repeated.
 - The app paces its own requests to each server (a burst of 25, then 10 per
   second) so that opening it on a busy server no longer runs into the
   server's request limit, which left lists and messages not loading.

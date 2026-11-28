@@ -22,8 +22,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -174,6 +176,182 @@ class PapoClientSessionTest {
 
         assertTrue(seen.none { it == "/channels Auth=velho" }, seen.toString())
         assertTrue("/channels Auth=novo" in seen, seen.toString())
+    }
+
+    // Renovação antes de o token vencer
+
+    /** Um JWT de mentira com `iat` e `exp`; [mark] só diferencia um token do outro. */
+    private fun token(issuedAt: Long, expiresAt: Long, mark: String = "a"): String {
+        val body = """{"sub":"u1","jti":"$mark","iat":$issuedAt,"exp":$expiresAt}"""
+        return "cabecalho." + Base64.UrlSafe.encode(body.encodeToByteArray()).trimEnd('=') + ".assinatura-$mark"
+    }
+
+    private val day = 24 * 3600L
+    private val hour = 3600L
+
+    /** Um servidor que troca o token a cada renovação e atende `/auth/whoami` com qualquer cookie. */
+    private fun renewingEngine(newToken: () -> String, refresh: (suspend MockRequestHandleScope.() -> HttpResponseData)? = null) =
+        MockEngine { request ->
+            seen += "${request.url.encodedPath} ${if (request.headers[HttpHeaders.Cookie] == "Auth=$old") "velho" else "novo"}"
+            when (request.url.encodedPath) {
+                "/auth/refresh" -> refresh?.invoke(this) ?: json("{}", cookie = "Auth=${newToken()}; Path=/")
+                else -> json(whoami)
+            }
+        }
+
+    /** O token que a conta tem no começo do teste: emitido no instante 0, válido por 24 h. */
+    private val old = token(0, 24 * 3600L)
+
+    private fun api(engine: MockEngine, cookies: MemoryCookieStore, clock: kotlin.time.TimeSource, now: () -> Long) =
+        AuthApi(PapoClient(engine, server, cookies, clock = clock, deviceNow = now).also(clients::add))
+
+    @Test
+    fun tokenLongeDeVencerNaoERenovado() = runTest {
+        val cookies = MemoryCookieStore(old)
+        val api = api(renewingEngine({ token(19 * hour, 43 * hour, "b") }), cookies, testScheduler.timeSource) { 19 * hour }
+
+        api.whoami()
+
+        assertEquals(listOf("/auth/whoami velho"), seen)
+        assertEquals(old, cookies.get())
+    }
+
+    /** Quatro horas antes de vencer o token é trocado, e antes de o pedido sair: o servidor nem vê o token velho. */
+    @Test
+    fun tokenPertoDeVencerERenovadoAntesDoPedido() = runTest {
+        val fresh = token(20 * hour, 44 * hour, "b")
+        val cookies = MemoryCookieStore(old)
+        val api = api(renewingEngine({ fresh }), cookies, testScheduler.timeSource) { 20 * hour }
+
+        api.whoami()
+        api.whoami()
+
+        assertEquals(listOf("/auth/refresh velho", "/auth/whoami novo", "/auth/whoami novo"), seen)
+        assertEquals(fresh, cookies.get())
+    }
+
+    /** Com o token já vencido (o app ficou dias fechado) é a mesma coisa: nenhum pedido sai para levar 401. */
+    @Test
+    fun tokenVencidoERenovadoAntesDoPedidoSemLevar401() = runTest {
+        val fresh = token(3 * day, 4 * day, "b")
+        val cookies = MemoryCookieStore(old)
+        val api = api(renewingEngine({ fresh }), cookies, testScheduler.timeSource) { 3 * day }
+
+        List(6) { async { api.whoami() } }.awaitAll()
+
+        assertEquals(1, seen.count { it == "/auth/refresh velho" })
+        assertEquals(6, seen.count { it == "/auth/whoami novo" })
+        assertTrue(seen.none { it == "/auth/whoami velho" }, seen.toString())
+    }
+
+    /** O limite recusou a renovação antes de ela rodar: o token ainda vale, e o pedido segue com ele. */
+    @Test
+    fun renovacaoAntecipadaLimitadaDeixaOPedidoSeguirComOTokenQueTem() = runTest {
+        val cookies = MemoryCookieStore(old)
+        val engine = renewingEngine({ error("não renova") }) { json(limited, HttpStatusCode.TooManyRequests) }
+        val api = api(engine, cookies, testScheduler.timeSource) { 21 * hour }
+
+        api.whoami()
+        api.whoami()
+
+        // Uma renovação só: a segunda cai na espera de 5 s.
+        assertEquals(listOf("/auth/refresh velho", "/auth/whoami velho", "/auth/whoami velho"), seen)
+        assertEquals(old, cookies.get())
+    }
+
+    /**
+     * A resposta da renovação antecipada se perdeu: o servidor pode ter trocado o token, e um token válido reapresentado
+     * depois de trocado faz o servidor revogar todas as sessões. O pedido não sai com o token velho; a renovação
+     * seguinte recebe o token que ficou no lugar dele.
+     */
+    @Test
+    fun renovacaoAntecipadaSemRespostaNaoMandaOTokenVelho() = runTest {
+        var down = true
+        val fresh = token(21 * hour, 45 * hour, "b")
+        val cookies = MemoryCookieStore(old)
+        val engine = renewingEngine({ fresh }) {
+            if (down) throw IOException("Connection reset") else json("{}", cookie = "Auth=$fresh; Path=/")
+        }
+        val api = api(engine, cookies, testScheduler.timeSource) { 21 * hour }
+
+        assertFailsWith<IOException> { api.whoami() }
+        // Dentro da espera nem pergunta de novo, e continua sem mandar o token velho.
+        assertFailsWith<IOException> { api.whoami() }
+        assertEquals(listOf("/auth/refresh velho"), seen)
+
+        down = false
+        advanceTimeBy(5.seconds)
+        api.whoami()
+
+        assertEquals(listOf("/auth/refresh velho", "/auth/refresh velho", "/auth/whoami novo"), seen)
+        assertEquals(fresh, cookies.get())
+    }
+
+    @Test
+    fun renovacaoAntecipadaComErroDoServidorNaoMandaOTokenVelho() = runTest {
+        val cookies = MemoryCookieStore(old)
+        val engine = renewingEngine({ error("não renova") }) { json("{}", HttpStatusCode.InternalServerError) }
+        val api = api(engine, cookies, testScheduler.timeSource) { 21 * hour }
+
+        assertEquals(500, assertFailsWith<ApiException> { api.whoami() }.status)
+
+        assertEquals(listOf("/auth/refresh velho"), seen)
+        assertEquals(old, cookies.get())
+    }
+
+    /** Pedido público (não mexe na sessão) não dispara a renovação. */
+    @Test
+    fun pedidoPublicoNaoRenova() = runTest {
+        val cookies = MemoryCookieStore(old)
+        val engine = MockEngine { request ->
+            seen += request.url.encodedPath
+            json("""{"id":"s1","name":"Servidor","public":true}""")
+        }
+        val api = api(engine, cookies, testScheduler.timeSource) { 23 * hour }
+
+        api.server()
+
+        assertEquals(listOf("/server"), seen)
+    }
+
+    /**
+     * O relógio do aparelho está dez dias adiantado: o token parece vencido e é renovado uma vez. A resposta traz a hora
+     * do servidor, e com ela o token novo não pede renovação: não vira uma renovação por pedido.
+     */
+    @Test
+    fun relogioDoAparelhoAdiantadoNaoViraUmaRenovacaoPorPedido() = runTest {
+        val fresh = token(hour, 25 * hour, "b")
+        val cookies = MemoryCookieStore(old)
+        val engine = MockEngine { request ->
+            seen += "${request.url.encodedPath} ${if (request.headers[HttpHeaders.Cookie] == "Auth=$old") "velho" else "novo"}"
+            // A hora do servidor: 1 h depois do instante 0.
+            val date = HttpHeaders.Date to listOf("Thu, 01 Jan 1970 01:00:00 GMT")
+            val type = HttpHeaders.ContentType to listOf("application/json")
+            if (request.url.encodedPath == "/auth/refresh") {
+                respond("{}", HttpStatusCode.OK, headersOf(type, date, HttpHeaders.SetCookie to listOf("Auth=$fresh; Path=/")))
+            } else {
+                respond(whoami, HttpStatusCode.OK, headersOf(type, date))
+            }
+        }
+        val api = api(engine, cookies, testScheduler.timeSource) { 10 * day }
+
+        repeat(4) { api.whoami() }
+
+        assertEquals(1, seen.count { it.startsWith("/auth/refresh") })
+        assertEquals(4, seen.count { it == "/auth/whoami novo" })
+    }
+
+    /** Sem a hora do servidor e com o relógio adiantado, o token novo também parece vencido: é renovado uma vez só. */
+    @Test
+    fun tokenNovoQueJaPedeRenovacaoNaoERenovadoDeNovo() = runTest {
+        var issued = 0
+        val cookies = MemoryCookieStore(old)
+        val api = api(renewingEngine({ token(hour, 25 * hour, "n${issued++}") }), cookies, testScheduler.timeSource) { 10 * day }
+
+        repeat(4) { api.whoami() }
+
+        assertEquals(1, seen.count { it.startsWith("/auth/refresh") })
+        assertEquals(4, seen.count { it == "/auth/whoami novo" })
     }
 
     /** Todo pedido espera a vez no ritmo do servidor: com a rajada gasta, o seguinte só sai quando a ficha volta. */

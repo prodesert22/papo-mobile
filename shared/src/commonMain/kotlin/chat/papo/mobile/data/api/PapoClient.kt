@@ -18,13 +18,16 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.fromHttpToGmtDate
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.AttributeKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -91,11 +94,25 @@ class PapoClient(
     /** O ritmo dos pedidos a este servidor, o mesmo para todas as contas dele; null deixa cada pedido sair na hora. */
     private val pacer: ServerRequestPacer? = null,
     private val clock: TimeSource = TimeSource.Monotonic,
+    /** O relógio do aparelho, em segundos desde 1970; só para saber se o token já pede renovação. */
+    private val deviceNow: () -> Long = { Clock.System.now().epochSeconds },
 ) {
     private val refreshMutex = Mutex()
 
-    /** Quando a última renovação falhou sem encerrar a sessão (429, 5xx); só com [refreshMutex]. */
+    /** Quando a última renovação falhou sem encerrar a sessão (429, 5xx, rede); só com [refreshMutex]. */
     private var refreshFailedAt: TimeMark? = null
+
+    /**
+     * A última renovação terminou sem que se saiba se o servidor trocou o token (a rede caiu, ou ele respondeu com um
+     * erro dele): o erro fica aqui até uma renovação dar certo ou ser recusada com certeza. Só com [refreshMutex].
+     */
+    private var refreshUncertain: Exception? = null
+
+    /** Quanto o relógio do servidor está à frente do aparelho, em segundos, pelo `Date` da última resposta; null antes dela. */
+    private var serverAhead: Long? = null
+
+    /** O token que já veio da renovação pedindo outra: não é renovado de novo antes da hora, para não virar um laço. */
+    private var renewedButDue: String? = null
 
     val http: HttpClient = HttpClient(engine) {
         expectSuccess = false
@@ -111,9 +128,13 @@ class PapoClient(
         http.plugin(HttpSend).intercept { request ->
             // Todo pedido espera a vez, inclusive o handshake do WebSocket, a renovação e a repetição depois dela.
             pacer?.acquire()
-            // Uma renovação em curso vai trocar o cookie: quem ainda não saiu espera por ela, em vez de sair com o
-            // cookie velho, levar um 401 certo e repetir. A própria renovação não espera (já tem a trava).
-            if (refreshMutex.isLocked && !request.attributes.contains(NoAuthRetry)) refreshMutex.withLock { }
+            if (!request.attributes.contains(NoAuthRetry)) {
+                // Uma renovação em curso vai trocar o cookie: quem ainda não saiu espera por ela, em vez de sair com o
+                // cookie velho, levar um 401 certo e repetir. A própria renovação não espera (já tem a trava).
+                if (refreshMutex.isLocked) refreshMutex.withLock { }
+                // O token está para vencer, ou já venceu: renova antes de mandar qualquer coisa com ele.
+                cookies.get()?.let { if (renewalDue(it)) refresh(it, ahead = true) }
+            }
             val sent = cookies.get()
             request.applyCookie(sent)
             var call = execute(request)
@@ -141,7 +162,28 @@ class PapoClient(
         if (value != null) headers[HttpHeaders.Cookie] = "$COOKIE_NAME=$value" else headers.remove(HttpHeaders.Cookie)
     }
 
+    /**
+     * [cookie] já pede renovação ([SessionTimes.renewAt])? O instante é o do servidor: o relógio do aparelho é corrigido
+     * pelo `Date` da última resposta, e antes dela vale como está. Um cookie que não é um JWT nunca pede.
+     */
+    private fun renewalDue(cookie: String): Boolean {
+        if (cookie == renewedButDue) return false
+        val times = timesOf(cookie) ?: return false
+        return deviceNow() + (serverAhead ?: 0) >= times.renewAt
+    }
+
+    /** O último cookie lido e os instantes dele: todo pedido pergunta, e o cookie muda uma vez por dia. */
+    private var lastTimes: Pair<String, SessionTimes?>? = null
+
+    private fun timesOf(cookie: String): SessionTimes? {
+        lastTimes?.let { (known, times) -> if (known == cookie) return times }
+        return sessionTimes(cookie).also { lastTimes = cookie to it }
+    }
+
     private suspend fun capture(response: HttpResponse) {
+        response.headers[HttpHeaders.Date]?.let { date ->
+            runCatching { date.fromHttpToGmtDate().timestamp / 1000 }.getOrNull()?.let { serverAhead = it - deviceNow() }
+        }
         val headers = response.headers.getAll(HttpHeaders.SetCookie) ?: return
         for (raw in headers) {
             val cookie = parseAuthCookie(raw) ?: continue
@@ -149,40 +191,77 @@ class PapoClient(
         }
     }
 
-    /** Devolve true quando há um cookie novo para repetir a requisição. */
-    private suspend fun refresh(staleCookie: String): Boolean = refreshMutex.withLock {
+    /**
+     * Renova a sessão em `/auth/refresh`. Devolve true quando há um cookie novo no lugar de [staleCookie].
+     *
+     * Com [ahead] a renovação vem antes da hora, com o token ainda válido para o servidor, e isso pede um cuidado: o
+     * servidor trata como reuso um token válido reapresentado mais de um minuto depois de trocado, e revoga todas as
+     * sessões da conta. Por isso, quando não se sabe se a troca aconteceu (a resposta se perdeu, ou o servidor
+     * respondeu com um erro dele), o erro sobe e o pedido que esperava não sai com o token velho. A renovação seguinte
+     * resolve: para um token já trocado o servidor devolve o que ficou no lugar dele. Um 429 é diferente: o servidor
+     * recusou antes de trocar, e o pedido segue com o token que tem.
+     */
+    private suspend fun refresh(staleCookie: String, ahead: Boolean = false): Boolean = refreshMutex.withLock {
         val current = cookies.get() ?: return@withLock false
         if (current != staleCookie) return@withLock true // outra requisição já renovou
-        // A renovação acabou de falhar por um motivo passageiro: os outros pedidos que levaram 401 junto não a repetem
-        // um a um, o que só gastaria o limite de `/auth` (regra 15). Quem pediu fica com o 401 e tenta mais tarde.
-        if (refreshFailedAt?.let { it.elapsedNow() < refreshCooldown } == true) return@withLock false
+        // A renovação acabou de falhar por um motivo passageiro: os outros pedidos não a repetem um a um, o que só
+        // gastaria o limite de `/auth` (regra 15). Quem levou 401 fica com ele e tenta mais tarde.
+        if (refreshFailedAt?.let { it.elapsedNow() < refreshCooldown } == true) {
+            if (ahead) refreshUncertain?.let { throw it }
+            return@withLock false
+        }
+        val label = if (ahead) "refresh (ahead of expiry)" else "refresh"
 
         val response = try {
             http.post {
                 url(server.endpoint("/auth/refresh"))
                 attributes.put(NoAuthRetry, Unit)
             }
+        } catch (e: CancellationException) {
+            // Quem pedia desistiu. Se o servidor chegou a trocar o token, a renovação seguinte recebe o novo.
+            throw e
         } catch (e: Exception) {
-            log.log { "refresh: failed (${e::class.simpleName})" }
+            refreshFailedAt = clock.markNow()
+            refreshUncertain = e
+            log.log { "$label: failed (${e::class.simpleName})" }
             throw e
         }
-        runCatching { response.bodyAsText() }
         when {
             response.status.isSuccess() -> {
+                runCatching { response.bodyAsText() }
                 refreshFailedAt = null
-                cookies.get().let { it != null && it != staleCookie }
-                    .also { renewed -> log.log { "refresh: http ${response.status.value}, cookie renewed=$renewed" } }
+                refreshUncertain = null
+                val now = cookies.get()
+                val renewed = now != null && now != staleCookie
+                // Um token recém-renovado que já pede renovação é o relógio do aparelho muito fora, ou o servidor que
+                // não trocou: este não é renovado de novo antes da hora.
+                renewedButDue = now?.takeIf { renewalDue(it) }
+                log.log { "$label: http ${response.status.value}, cookie renewed=$renewed" }
+                renewed
             }
             response.status == HttpStatusCode.Unauthorized -> {
-                log.log { "refresh: http 401, session ended" }
+                runCatching { response.bodyAsText() }
+                refreshUncertain = null
+                log.log { "$label: http 401, session ended" }
                 cookies.set(null)
                 onSessionExpired()
                 false
             }
-            else -> {
-                // 429 ou erro do servidor: não diz nada sobre a sessão, que continua como estava.
+            response.status == HttpStatusCode.TooManyRequests -> {
+                // O limite recusou antes de a renovação rodar: a sessão continua como estava.
+                runCatching { response.bodyAsText() }
                 refreshFailedAt = clock.markNow()
-                log.log { "refresh: http ${response.status.value}, session kept" }
+                refreshUncertain = null
+                log.log { "$label: http 429, session kept" }
+                false
+            }
+            else -> {
+                // Erro do servidor: não diz nada sobre a sessão, e não dá para saber se o token foi trocado.
+                val error = response.toApiException()
+                refreshFailedAt = clock.markNow()
+                refreshUncertain = error
+                log.log { "$label: http ${response.status.value}, session kept" }
+                if (ahead) throw error
                 false
             }
         }

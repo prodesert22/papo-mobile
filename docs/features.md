@@ -35,7 +35,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   away. The open conversation fetches what it missed when the app comes
   back to the front and after every reconnection.
 - The app paces its requests to each server (a burst of 25, then 10 per
-  second), so that it stays under the server's request limit.
+  second), so that it stays under the server's request limit, and renews the
+  session a few hours before it expires.
 
 ## Privacy on the device
 

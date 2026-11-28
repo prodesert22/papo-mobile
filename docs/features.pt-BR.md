@@ -35,7 +35,7 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   depois de cada reconexão.
 - O app controla o ritmo dos próprios pedidos a cada servidor (uma rajada de
   25, depois 10 por segundo), para ficar abaixo do limite de pedidos do
-  servidor.
+  servidor, e renova a sessão algumas horas antes de ela vencer.
 
 ## Privacidade no aparelho
 
