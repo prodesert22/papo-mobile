@@ -204,8 +204,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   loses sharpness, not frames. The sound of a screen shared from another
   client plays too, up to two at a time.
 - In landscape the tiles fit the screen without scrolling, and the header and
-  buttons stay hidden: tap the dark area around the tiles to show them and tap
-  it again to hide them, or swipe up and down.
+  buttons stay hidden: tap the dark area around the tiles to show them, and
+  with them shown a tap anywhere in the middle, tiles included, hides them; you
+  can also swipe up and down.
 - Set the volume of each person and of their shared screen, from 0 to 200 %, or
   mute someone just for you: touch a tile without video or hold any tile. The
   phone keeps it for each account and the server is not told.

@@ -6,7 +6,8 @@
   voice: the others keep hearing the phone's sound and see your microphone as
   on, because the server only passes on the audio of whoever is not muted.
 - In landscape, a tap on the dark area around the tiles shows the call's
-  header and buttons, and another tap hides them; swiping still works.
+  header and buttons, and with them shown a tap anywhere in the middle, tiles
+  included, hides them; swiping still works.
 - The channel list shows who is in each voice channel: up to five people with
   their picture and name, then a small "+ N na chamada" for the rest, instead
   of only the count.

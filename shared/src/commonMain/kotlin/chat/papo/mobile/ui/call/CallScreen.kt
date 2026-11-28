@@ -196,9 +196,10 @@ fun CallScreen(session: AppSession, onBack: () -> Unit, onOpenChat: (accountId: 
 
 /**
  * A chamada na horizontal: a grade ocupa a tela inteira e o cabeçalho e os controles ficam escondidos. Um toque na área
- * escura em volta dos quadros os mostra e outro os esconde (o toque num quadro continua sendo do quadro); puxar para cima
- * também mostra e puxar para baixo esconde. Eles somem sozinhos depois de [CONTROLS_TIMEOUT_MS] sem toque, menos com o
- * apertar-para-falar ligado (o botão de falar precisa ficar à mão e não pode sumir enquanto alguém o segura).
+ * escura em volta dos quadros os mostra (com eles escondidos, o toque num quadro continua sendo do quadro); com eles à
+ * vista, um toque em qualquer lugar fora das barras, quadros inclusive, os esconde. Puxar para cima também mostra e puxar
+ * para baixo esconde. Eles somem sozinhos depois de [CONTROLS_TIMEOUT_MS] sem toque, menos com o apertar-para-falar
+ * ligado (o botão de falar precisa ficar à mão e não pode sumir enquanto alguém o segura).
  */
 @Composable
 private fun LandscapeCall(
@@ -238,6 +239,11 @@ private fun LandscapeCall(
         // As áreas do sistema saem por dentro: o toque e o arraste valem na tela inteira, bordas incluídas.
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             Participants(accountSession, controller, state, Modifier.fillMaxSize(), onFocusChange = session.calls::setFocus, landscape = true)
+            if (shown) {
+                // Com as barras à vista, o toque no meio (quadros inclusive) só as recolhe: esta camada fica por cima dos
+                // quadros e por baixo das barras, cujos botões seguem com os próprios toques.
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { shown = false } })
+            }
             AnimatedVisibility(
                 visible = shown,
                 enter = slideInVertically { -it } + fadeIn(),

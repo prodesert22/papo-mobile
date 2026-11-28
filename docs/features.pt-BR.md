@@ -204,8 +204,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   nitidez, não quadros. O som de uma tela transmitida por outro cliente também
   toca, até duas ao mesmo tempo.
 - Na horizontal os quadros cabem na tela sem rolagem, e o cabeçalho e os botões
-  ficam escondidos: toque na área escura em volta dos quadros para mostrá-los e
-  toque de novo para escondê-los, ou puxe para cima e para baixo.
+  ficam escondidos: toque na área escura em volta dos quadros para mostrá-los,
+  e com eles à vista um toque em qualquer lugar do meio, quadros inclusive, os
+  esconde; também dá para puxar para cima e para baixo.
 - Ajuste o volume de cada pessoa e da tela que ela transmite, de 0 a 200 %, ou
   silencie alguém só para você: toque num quadro sem vídeo ou segure qualquer
   quadro. O celular guarda isso por conta e o servidor não fica sabendo.
