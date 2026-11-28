@@ -8,8 +8,14 @@ import kotlinx.coroutines.flow.Flow
  * aparelho; por isso ele nunca vai para log nem para mensagem de erro.
  */
 interface PushTokens {
-    /** O aparelho tem como receber push (o app foi montado com o projeto Firebase). Sem isso nada abaixo é chamado. */
+    /** O aparelho tem como receber push (o app foi montado com o projeto Firebase e tem [appId]). Sem isso nada abaixo é chamado. */
     val available: Boolean
+
+    /**
+     * O app que gerou o token, no provedor: no FCM, o ID do projeto Firebase com que o app foi compilado. O servidor só
+     * entrega push a apps cujo projeto tem credencial nele, então o registro leva este valor. Nulo quando não há como saber.
+     */
+    val appId: String?
 
     /** O modelo do aparelho, que o servidor mostra a quem o registrou. Quem registra o corta com [fitDeviceName]. */
     val deviceName: String

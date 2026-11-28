@@ -15,7 +15,7 @@ PATH = "/users/me/push-device"
 
 
 def body(token="tok-1", **fields):
-    return {"token": token, "platform": "android", "device_name": "Pixel 9", "provider": "fcm", **fields}
+    return {"token": token, "platform": "android", "device_name": "Pixel 9", "provider": "fcm", "app_id": "papo-test", **fields}
 
 
 class RegistroTest(FakeTestCase):
@@ -69,7 +69,7 @@ class RegistroTest(FakeTestCase):
         self.assertEqual(204, self.ana.call("DELETE", PATH, body("tok-1"))[0])
 
     def test_o_provedor_vazio_vale_fcm_e_a_ausencia_dele_tambem(self):
-        self.assertEqual(204, self.ana.call("PUT", PATH, {"token": "tok-1", "platform": "android"})[0])
+        self.assertEqual(204, self.ana.call("PUT", PATH, {"token": "tok-1", "platform": "android", "app_id": "papo-test"})[0])
         self.assertEqual(204, self.ana.call("PUT", PATH, body("tok-2", provider=""))[0])
 
     def test_ios_tambem_e_aceito(self):
@@ -120,6 +120,30 @@ class ValidacaoTest(FakeTestCase):
         self.assertEqual(204, self.ana.call("PUT", PATH, body(device_name="é" * 16))[0])
         self.assert_invalid("PUT", body(device_name="é" * 17))
 
+    def test_o_app_e_obrigatorio_no_put_com_invalid_param(self):
+        invalid = ("", "  ", None, 7, "com espaço", "-papo", "papo/a")
+        for payload in ({"token": "tok-1", "platform": "android"}, *(body(app_id=a) for a in invalid)):
+            with self.subTest(payload=payload):
+                status, problem = self.ana.call("PUT", PATH, payload)
+                self.assertEqual(400, status)
+                self.assertTrue(problem["type"].endswith("invalid-param"), problem)
+
+    def test_app_de_ate_128_bytes_vale_e_com_mais_nao(self):
+        self.assertEqual(204, self.ana.call("PUT", PATH, body(app_id="a" * 128))[0])
+        status, problem = self.ana.call("PUT", PATH, body(app_id="a" * 129))
+        self.assertEqual(400, status)
+        self.assertTrue(problem["type"].endswith("invalid-param"), problem)
+
+    def test_o_delete_nao_usa_o_app(self):
+        self.ana.call("PUT", PATH, body())
+
+        self.assertEqual(204, self.ana.call("DELETE", PATH, {"token": "tok-1"})[0])
+
+    def test_sem_app_o_pedido_nao_registra_nada(self):
+        self.ana.call("PUT", PATH, body(app_id=""))
+
+        self.assertEqual(404, self.ana.call("DELETE", PATH, body())[0])
+
     def test_corpo_que_nao_e_um_objeto_ou_nao_e_json_da_400(self):
         self.assert_invalid("PUT", raw=b"[1, 2]")
         self.assert_invalid("PUT", raw=b"nao e json")
@@ -129,6 +153,50 @@ class ValidacaoTest(FakeTestCase):
         self.assert_invalid("PUT", body(platform="windows"))
 
         self.assertEqual(404, self.ana.call("DELETE", PATH, body())[0])
+
+
+class AppsAceitosTest(FakeTestCase):
+    """Com FAKE_PUSH_APPS o fake só aceita os apps da lista, como o servidor só tem a credencial de alguns projetos."""
+
+    env = {"FAKE_PUSH_APPS": "papo-test, outro-app"}
+
+    def setUp(self):
+        super().setUp()
+        self.ana = self.login("ana")
+
+    def test_app_da_lista_e_aceito_sem_os_espacos_das_pontas(self):
+        self.assertEqual(204, self.ana.call("PUT", PATH, body(app_id="papo-test"))[0])
+        self.assertEqual(204, self.ana.call("PUT", PATH, body("tok-2", app_id="outro-app"))[0])
+
+    def test_app_fora_da_lista_da_400_push_app_unsupported_e_nao_registra(self):
+        status, problem = self.ana.call("PUT", PATH, body(app_id="desconhecido"))
+
+        self.assertEqual(400, status)
+        self.assertTrue(problem["type"].endswith("push-app-unsupported"), problem)
+        self.assertEqual("este servidor só envia push aos apps: fcm/outro-app, fcm/papo-test", problem["detail"])
+        self.assertEqual(404, self.ana.call("DELETE", PATH, body())[0])
+
+    def test_o_mesmo_app_em_outro_provider_nao_e_aceito(self):
+        status, problem = self.ana.call("PUT", PATH, body(provider="apns"))
+
+        self.assertEqual(400, status)
+        self.assertTrue(problem["type"].endswith("push-app-unsupported"), problem)
+
+    def test_o_delete_nao_confere_o_app(self):
+        self.ana.call("PUT", PATH, body())
+
+        self.assertEqual(204, self.ana.call("DELETE", PATH, body(app_id="desconhecido"))[0])
+
+
+class PushDesligadoTest(FakeTestCase):
+    env = {"FAKE_PUSH_APPS": ""}
+
+    def test_com_a_lista_vazia_nenhum_app_e_aceito(self):
+        status, problem = self.login("ana").call("PUT", PATH, body())
+
+        self.assertEqual(400, status)
+        self.assertTrue(problem["type"].endswith("push-app-unsupported"), problem)
+        self.assertEqual("este servidor não envia push a nenhum app", problem["detail"])
 
 
 class SemSessaoTest(FakeTestCase):

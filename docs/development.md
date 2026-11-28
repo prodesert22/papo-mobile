@@ -23,9 +23,11 @@ Push notifications with the app closed need `androidApp/google-services.json`, t
 client configuration of the app's Firebase project. The file is not in the
 repository (it is git-ignored). Without it the build works and the app runs with push
 off; with it Gradle applies the `google-services` plugin by itself. CI writes it from
-the `GOOGLE_SERVICES_JSON` secret when that is set. The server must have push turned
-on too, and the fake backend only keeps the registration (`/users/me/push-device`)
-without sending any push.
+the `GOOGLE_SERVICES_JSON` secret when that is set. The app registers with the
+Firebase project ID from that file as `app_id`, so the server must have push turned
+on with the credential of that same project. The fake backend only keeps the
+registration (`/users/me/push-device`) without sending any push; it accepts any
+`app_id` unless `FAKE_PUSH_APPS` lists the ones to accept.
 
 ## Checks
 

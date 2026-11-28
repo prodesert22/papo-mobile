@@ -23,7 +23,10 @@ import kotlin.time.Duration.Companion.seconds
  * O servidor guarda o token como único em todo o servidor e o `PUT` passa o dono para quem registrou por último (limitação
  * do backend, não contornada aqui): com duas contas do mesmo servidor no mesmo aparelho, só a última a registrar recebe.
  *
- * Um registro só vai ao servidor quando o token que ele guarda para esta conta é outro. Falhou, não se repete (regra 15,
+ * Um registro só vai ao servidor quando o par (app, token) que ele guarda para esta conta é outro. O app é o ID do projeto
+ * Firebase ([PushTokens.appId]): um build de outro projeto registra de novo, e o servidor também só entrega ao app que ele
+ * conhece por esse ID. Antes de existir o `app_id`, o que se lembrava era só o token (`push.token`); como o servidor
+ * descartou esses registros, esse valor antigo nunca vale como registrado: a conta registra de novo uma vez. Falhou, não se repete (regra 15,
  * sobretudo num 429): o token fica sem registro e a próxima sessão tenta de novo. Nada aqui chega a log ou a mensagem.
  */
 class PushRegistration(
@@ -45,7 +48,7 @@ class PushRegistration(
 
     /** Começa a registrar: o token de agora e cada troca dele. Sem efeito sem push no aparelho ou se já começou. */
     fun start() {
-        if (!tokens.available || job != null) return
+        if (appId() == null || job != null) return
         job = scope.launch {
             // `current()` pode esperar a rede; `changes` repete o último token trocado, então nenhuma troca se perde.
             merge(flow { tokens.currentOrNull()?.let { emit(it) } }, tokens.changes).collect { register(it) }
@@ -58,14 +61,15 @@ class PushRegistration(
      * saída não espera por isso (um 401 ou 404 só diz que não havia o que tirar).
      */
     suspend fun unregister() {
-        if (!tokens.available) return
+        val appId = appId() ?: return
         lock.withLock {
             stopped = true
             if (!hasSession()) return
             val name = fitDeviceName(tokens.deviceName)
-            val known = quietResult { registered() }
-            for (token in listOfNotNull(known, tokens.currentOrNull()).distinct()) quietly { api.unregister(token, name) }
-            quietly { withContext(io) { meta.remove(KEY) } }
+            val known = quietResult { registered() }?.token
+            val legacy = quietResult { withContext(io) { meta.get(LEGACY_KEY).executeAsOneOrNull() } }
+            for (token in listOfNotNull(known, legacy, tokens.currentOrNull()).distinct()) quietly { api.unregister(token, appId, name) }
+            quietly { forget() }
         }
     }
 
@@ -74,29 +78,53 @@ class PushRegistration(
      * lembrava e registra de novo (uma vez). Em sessão que ainda não começou, só esquece; ela registra ao começar.
      */
     fun registerAgain() {
-        if (!tokens.available) return
+        if (appId() == null) return
         scope.launch {
             lock.withLock {
                 attempted = null
-                quietly { withContext(io) { meta.remove(KEY) } }
+                quietly { forget() }
             }
             if (job != null) tokens.currentOrNull()?.let { register(it) }
         }
     }
 
     private suspend fun register(token: String) {
+        val appId = appId() ?: return
         lock.withLock {
             if (stopped || token == attempted || !hasSession()) return
             attempted = token
             quietly {
-                if (registered() == token) return@quietly
-                api.register(token, fitDeviceName(tokens.deviceName))
-                withContext(io) { meta.put(KEY, token) }
+                if (registered() == Device(appId, token)) return@quietly
+                api.register(token, appId, fitDeviceName(tokens.deviceName))
+                withContext(io) {
+                    meta.put(KEY, Device(appId, token).encoded())
+                    meta.remove(LEGACY_KEY)
+                }
             }
         }
     }
 
-    private suspend fun registered(): String? = withContext(io) { meta.get(KEY).executeAsOneOrNull() }
+    /** O ID do app, ou nulo sem push no aparelho: então nada é chamado. */
+    private fun appId(): String? = if (tokens.available) tokens.appId?.takeIf { it.isNotBlank() } else null
+
+    private suspend fun registered(): Device? = withContext(io) { meta.get(KEY).executeAsOneOrNull() }?.let(Device::decode)
+
+    private suspend fun forget() = withContext(io) {
+        meta.remove(KEY)
+        meta.remove(LEGACY_KEY)
+    }
+
+    /** O que o servidor guarda desta conta: o app e o token. Vai para a `meta` como uma linha só, para os dois mudarem juntos. */
+    private data class Device(val appId: String, val token: String) {
+        fun encoded() = "$appId$SEPARATOR$token"
+
+        companion object {
+            fun decode(value: String): Device? {
+                val at = value.indexOf(SEPARATOR)
+                return if (at < 0) null else Device(value.substring(0, at), value.substring(at + 1))
+            }
+        }
+    }
 
     private suspend fun PushTokens.currentOrNull(): String? =
         withTimeoutOrNull(TOKEN_WAIT) { quietResult { current() } }
@@ -115,7 +143,13 @@ class PushRegistration(
     }
 
     private companion object {
-        const val KEY = "push.token"
+        const val KEY = "push.device"
+
+        /** A chave de antes do `app_id`, que só guardava o token; é apagada quando achada. */
+        const val LEGACY_KEY = "push.token"
+
+        /** Não aparece em ID de projeto Firebase nem em token FCM. */
+        const val SEPARATOR = '\n'
         val TOKEN_WAIT = 10.seconds
     }
 }

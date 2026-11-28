@@ -15,17 +15,21 @@ import kotlinx.coroutines.tasks.await
 /**
  * O token do Firebase Cloud Messaging. O app só tem push se foi compilado com o `google-services.json` do projeto
  * Firebase: sem ele o `FirebaseApp` nunca é criado, [available] é falso e nada do Firebase é chamado (as chamadas dele
- * lançariam `IllegalStateException`).
+ * lançariam `IllegalStateException`). Sem o ID do projeto também não há push: o servidor não aceita um registro sem ele.
  *
  * O serviço do FCM (`PapoMessagingService`) entrega as trocas de token em [onNewToken]; [changes] as repete a quem
  * começa a ouvir depois, porque o serviço pode rodar antes de existir qualquer sessão de conta.
  */
 class AndroidPushTokens(context: Context) : PushTokens {
-    override val available: Boolean = try {
-        FirebaseApp.getApps(context.applicationContext).isNotEmpty()
+    override val appId: String? = try {
+        // `getApps` vazio: o app não foi compilado com o `google-services.json`, e `getInstance()` lançaria.
+        if (FirebaseApp.getApps(context.applicationContext).isEmpty()) null
+        else FirebaseApp.getInstance().options.projectId?.trim()?.takeIf { it.isNotEmpty() }
     } catch (e: Exception) {
-        false
+        null
     }
+
+    override val available: Boolean = appId != null
 
     override val deviceName: String get() = Build.MODEL.orEmpty()
 

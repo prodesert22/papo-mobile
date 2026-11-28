@@ -895,7 +895,13 @@ paths:
       description: |
         Upsert do dispositivo de push do usuário autenticado (cookie `Auth`).
         O `user_id` nunca vem do cliente. `platform` deve ser `android` ou
-        `ios`; `provider` é opcional (padrão `fcm`).
+        `ios`; `provider` é opcional (padrão `fcm`). `app_id` é obrigatório:
+        é o app que gerou o token (no FCM, o ID do projeto Firebase com que o
+        app foi compilado). O servidor só aceita apps cuja credencial está no
+        `papo-push`; para os demais, ou com o push desligado, responde 400
+        (`push-app-unsupported`), com os apps aceitos no `detail`: o servidor
+        não consegue enviar push a esse dispositivo. O `DELETE` não valida o
+        app.
       requestBody:
         required: true
         content:
@@ -906,7 +912,9 @@ paths:
         '204':
           $ref: '#/components/responses/NoContent'
         '400':
-          description: Campo ausente ou inválido
+          description: |
+            Campo ausente ou inválido (type `.../errors/invalid-param`), ou app
+            que este servidor não atende (type `.../errors/push-app-unsupported`).
           content:
             application/problem+json:
               schema:
@@ -2986,6 +2994,16 @@ components:
         provider:
           type: string
           default: fcm
+          description: Transporte do push. Hoje o servidor só entrega por `fcm`.
+        app_id:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+          description: |
+            O app que gerou o token, no provedor. No FCM é o ID do projeto
+            Firebase com que o app foi compilado (`project_id`): o token só
+            aceita push das credenciais desse projeto. Obrigatório no PUT;
+            ignorado pelo DELETE.
 
     OpenDirectMessageRequest:
       type: object
