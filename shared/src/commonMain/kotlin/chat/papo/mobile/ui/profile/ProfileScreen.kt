@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import chat.papo.mobile.resources.profile_member_since
 import chat.papo.mobile.resources.profile_message
 import chat.papo.mobile.resources.profile_not_found
 import chat.papo.mobile.resources.profile_roles
+import chat.papo.mobile.ui.chat.EmojiPlainText
 import chat.papo.mobile.ui.chat.PresenceDot
 import chat.papo.mobile.ui.components.UserAvatar
 import chat.papo.mobile.ui.components.colorFor
@@ -97,6 +99,9 @@ fun ProfileScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val users by session.chat.users.collectAsStateWithLifecycle()
     val presence by session.chat.presence.collectAsStateWithLifecycle()
+    // Os `:nome:` de emojis do servidor na frase de status e na descrição aparecem como imagem.
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
+    LaunchedEffect(session) { session.emojis.start() }
     val userId = viewModel.userId
     val known = users[userId]
     val profile = (state.load as? ProfileLoad.Loaded)?.profile
@@ -156,7 +161,7 @@ fun ProfileScreen(
                     )
                     it.statusMessage?.let { message ->
                         Spacer(Modifier.height(8.dp))
-                        Text(message, style = MaterialTheme.typography.bodyLarge)
+                        EmojiPlainText(session, message, serverEmojis.idByName, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -185,7 +190,7 @@ fun ProfileScreen(
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = viewModel::retry) { Text(stringResource(Res.string.action_retry)) }
                     }
-                    is ProfileLoad.Loaded -> Details(load.profile)
+                    is ProfileLoad.Loaded -> Details(session, load.profile, serverEmojis.idByName)
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -237,7 +242,7 @@ private fun Actions(username: String?, state: ProfileUiState, onMessage: () -> U
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Details(profile: UserProfile) {
+private fun Details(session: AccountSession, profile: UserProfile, emojiIds: Map<String, String>) {
     if (profile.roles.isNotEmpty()) {
         Section(stringResource(Res.string.profile_roles))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,8 +268,8 @@ private fun Details(profile: UserProfile) {
     }
     profile.description?.let {
         Section(stringResource(Res.string.profile_about))
-        // Texto simples e selecionável: a descrição vem de fora e nada nela abre nem navega por conta própria.
-        SelectionContainer { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        // Texto simples e selecionável (só o `:nome:` de emoji do servidor vira imagem): a descrição vem de fora e nada nela abre nem navega por conta própria.
+        SelectionContainer { EmojiPlainText(session, it, emojiIds, style = MaterialTheme.typography.bodyLarge) }
         Spacer(Modifier.height(16.dp))
     }
     profile.memberSince?.formatDate()?.let {

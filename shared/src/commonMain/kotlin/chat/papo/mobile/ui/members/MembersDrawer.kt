@@ -73,6 +73,7 @@ import chat.papo.mobile.resources.presence_busy
 import chat.papo.mobile.resources.presence_offline
 import chat.papo.mobile.resources.presence_online
 import chat.papo.mobile.resources.search_clear_text
+import chat.papo.mobile.ui.chat.EmojiPlainText
 import chat.papo.mobile.ui.chat.PresenceDot
 import chat.papo.mobile.ui.components.UserAvatar
 import chat.papo.mobile.ui.components.parseHexColor
@@ -202,15 +203,18 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onFocusChange
 private fun MemberList(session: AccountSession, listing: MemberListing, onOpenProfile: (String) -> Unit, modifier: Modifier) {
     // A mesma cor da folha: o cabeçalho fixo cobre as linhas que passam por baixo dele.
     val container = MaterialTheme.colorScheme.surfaceContainerLow
+    // Uma leitura da lista de emojis do servidor para todas as linhas: os `:nome:` das frases de status viram imagem.
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
+    val emojiIds = serverEmojis.idByName
     LazyColumn(modifier.fillMaxWidth()) {
         when (listing) {
             is MemberListing.Grouped -> for (section in listing.sections) {
                 stickyHeader(key = "section-${section.status.name}", contentType = "header") {
                     SectionHeader(section, Modifier.background(container))
                 }
-                items(section.members, key = { it.id }, contentType = { "member" }) { MemberRow(session, it, onOpenProfile) }
+                items(section.members, key = { it.id }, contentType = { "member" }) { MemberRow(session, it, emojiIds, onOpenProfile) }
             }
-            is MemberListing.Found -> items(listing.members, key = { it.id }, contentType = { "member" }) { MemberRow(session, it, onOpenProfile) }
+            is MemberListing.Found -> items(listing.members, key = { it.id }, contentType = { "member" }) { MemberRow(session, it, emojiIds, onOpenProfile) }
         }
     }
 }
@@ -241,9 +245,9 @@ private fun presenceLabel(status: MemberStatus): String = when (status) {
     MemberStatus.Offline -> stringResource(Res.string.presence_offline)
 }
 
-/** Nomes, mensagens de status e cargos vêm do servidor: tudo vai como texto puro, de uma linha. */
+/** Nomes, mensagens de status e cargos vêm do servidor: tudo vai como texto puro, de uma linha (só o `:nome:` de emoji do servidor vira imagem). */
 @Composable
-private fun MemberRow(session: AccountSession, member: Member, onOpenProfile: (String) -> Unit) {
+private fun MemberRow(session: AccountSession, member: Member, emojiIds: Map<String, String>, onOpenProfile: (String) -> Unit) {
     val user = member.user
     val status = presenceLabel(member.status)
     Row(
@@ -279,8 +283,10 @@ private fun MemberRow(session: AccountSession, member: Member, onOpenProfile: (S
                     )
                 }
             }
-            Text(
+            EmojiPlainText(
+                session,
                 member.statusMessage ?: "@${user.username}",
+                emojiIds,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

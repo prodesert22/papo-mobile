@@ -1,8 +1,14 @@
 package chat.papo.mobile.ui.profile
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.EmojiCompletion
+import chat.papo.mobile.chat.EmojiEdit
+import chat.papo.mobile.chat.EmojiQuery
 import chat.papo.mobile.chat.UserProfile
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.core.MutationResult
@@ -129,6 +135,17 @@ class EditProfileViewModel(
     private val _state = MutableStateFlow(EditProfileState())
     val state: StateFlow<EditProfileState> = _state.asStateFlow()
 
+    /**
+     * Os campos que aceitam emoji (frase de status e descrição): o texto, o cursor e a composição do teclado. Moram aqui, e
+     * não na tela, para o cursor sobreviver a uma recomposição. O texto é sempre o de [EditProfileState.draft], que é o que
+     * "Salvar" manda: a digitação chega a ele por [fieldEdited], e o que muda o rascunho por dentro (ler o perfil, descartar,
+     * salvar) volta para o campo.
+     */
+    val textStates: Map<ProfileField, TextFieldState> = mapOf(
+        ProfileField.StatusMessage to TextFieldState(),
+        ProfileField.Description to TextFieldState(),
+    )
+
     private var loadJob: Job? = null
     private var pickJob: Job? = null
 
@@ -154,6 +171,7 @@ class EditProfileViewModel(
             _state.update { state ->
                 if (next is EditLoad.Ready) state.copy(load = next, draft = next.profile.toDraft(), saved = next.profile.toDraft()) else state.copy(load = next)
             }
+            syncFields()
         }
     }
 
@@ -168,6 +186,50 @@ class EditProfileViewModel(
             }
             state.copy(draft = draft, outcomes = state.outcomes - SaveStep.Text)
         }
+        writeField(field, text)
+    }
+
+    /** O teclado mexeu no campo [field] de [textStates]: o texto dele passa a ser o rascunho. Sem mudança no texto (só o cursor andou) não faz nada. */
+    fun fieldEdited(field: ProfileField) {
+        val text = textStates[field]?.text?.toString() ?: return
+        if (text != _state.value.draft[field]) edit(field, text)
+    }
+
+    /** Põe [text] (um emoji escolhido) no cursor de [field], no lugar da seleção, e deixa o cursor depois dele. */
+    fun insertAtCursor(field: ProfileField, text: String) {
+        val fieldState = textStates[field] ?: return
+        val selection = fieldState.selection
+        applyEdit(field, EmojiEdit(fieldState.text.toString().replaceRange(selection.min, selection.max, text), selection.min + text.length))
+    }
+
+    /** Troca o `:abc` de [query], que termina no cursor de [field], por [replacement]: a sugestão escolhida. */
+    fun completeEmoji(field: ProfileField, query: EmojiQuery, replacement: String) {
+        val fieldState = textStates[field] ?: return
+        applyEdit(field, EmojiCompletion.replace(fieldState.text.toString(), fieldState.selection.start, query, replacement))
+    }
+
+    /** Põe no campo [field] o texto e o cursor de [edit], feitos por quem não é o teclado (emoji escolhido, `:atalho:` fechado). */
+    fun applyEdit(field: ProfileField, edit: EmojiEdit) {
+        val fieldState = textStates[field] ?: return
+        if (_state.value.saving) return
+        fieldState.edit {
+            // Só troca o texto se ele mudou, para não interromper a composição do teclado à toa.
+            if (toString() != edit.text) replace(0, length, edit.text)
+            selection = TextRange(edit.cursor.coerceIn(0, length))
+        }
+        fieldEdited(field)
+    }
+
+    /** O campo de [textStates] de [field] passa a ter [text], com o cursor no fim; sem mudança, não mexe nele. */
+    private fun writeField(field: ProfileField, text: String) {
+        val fieldState = textStates[field] ?: return
+        if (fieldState.text.toString() != text) fieldState.setTextAndPlaceCursorAtEnd(text)
+    }
+
+    /** Os campos de [textStates] voltam ao texto do rascunho, depois de uma mudança que não veio da digitação. */
+    private fun syncFields() {
+        val draft = _state.value.draft
+        for (field in textStates.keys) writeField(field, draft[field])
     }
 
     /**
@@ -262,6 +324,7 @@ class EditProfileViewModel(
                 outcomes = emptyMap(),
             )
         }
+        syncFields()
     }
 
     /** Desiste do avatar escolhido. */
@@ -345,7 +408,10 @@ class EditProfileViewModel(
                 Planned(
                     SaveStep.Text,
                     send = { session.api.updateProfile(me, UpdateProfileRequest(text.nickname, text.statusMessage, text.description, typing)) },
-                    afterSaved = { _state.update { it.copy(saved = text, draft = text) } },
+                    afterSaved = {
+                        _state.update { it.copy(saved = text, draft = text) }
+                        syncFields()
+                    },
                 ),
             )
         }
