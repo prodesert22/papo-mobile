@@ -165,6 +165,9 @@ class ChatStore(
 
     val connection: StateFlow<WsState> get() = ws.state
 
+    /** Apressa a volta do tempo real quando o usuário pede para reconectar (ver [WsClient.reconnectNow]). */
+    fun reconnectNow() = ws.reconnectNow()
+
     private val hasOlder = HashMap<String, Boolean>()
     private val _viewing = MutableStateFlow<String?>(null)
 

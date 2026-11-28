@@ -20,6 +20,12 @@
 
 ## Fixes
 
+- A conversation the phone had not downloaded no longer opens as a blank
+  screen when the server cannot be reached: it shows a loading indicator, then
+  says there is no connection to the server, with the disconnected icon and a
+  "Tentar reconectar" button, and its messages come in by themselves when the
+  connection returns. When the conversation has stored messages, the error
+  notice also offers "Tentar reconectar".
 - The server name at the top of the channel list no longer breaks into two
   lines to make room for the disconnected icon: the icon now floats right
   after the name, centered on its line, or over its end when the name fills

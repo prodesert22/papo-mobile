@@ -27,6 +27,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conta. A barra de servidores mostra o seu avatar em cada conta e um ícone de
   desconectado no servidor sem conexão, que também aparece ao lado do nome dele
   acima da lista de canais.
+- Sem conexão, a conversa abre com as mensagens guardadas no aparelho. Uma que
+  o aparelho ainda não baixou avisa que não há conexão com o servidor e oferece
+  "Tentar reconectar"; as mensagens dela chegam sozinhas quando a conexão volta.
 
 ## Privacidade no aparelho
 

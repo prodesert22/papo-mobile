@@ -26,6 +26,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   account. The server bar shows your avatar on each account, and a
   disconnected icon on a server without a connection, also next to its name
   above the channel list.
+- Without a connection, a conversation opens with the messages stored on the
+  phone. One the phone has not downloaded yet says that there is no connection
+  to the server and offers "Tentar reconectar"; its messages come in by
+  themselves when the connection returns.
 
 ## Privacy on the device
 
