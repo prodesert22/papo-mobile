@@ -60,6 +60,18 @@ envios e `FAKE_YOUTUBE_ID` define o id do embed do YouTube semeado (um inventado
 que o YouTube responde como indisponível). Os canais `embeds` e `galeria` têm prévias de
 links, GIFs, estados de moderação e mensagens com várias imagens e vídeos.
 
+## Diagnóstico de chamadas
+
+`adb shell setprop log.tag.PapoStats DEBUG` antes de entrar numa chamada faz o
+app escrever no logcat, a cada dois segundos, uma linha por fluxo de áudio e de
+vídeo com a resolução, os quadros por segundo, a taxa, o que limita a
+qualidade, o codificador ou decodificador, os congelamentos, as contagens de
+NACK e PLI, a perda e o tempo de ida e volta, e uma linha da conexão em uso
+(tipos e protocolo dos candidatos, banda estimada). Leia com
+`adb logcat -s PapoStats`. As linhas nunca levam endereços, portas, ids de
+usuário nem credenciais. `adb shell setprop log.tag.PapoStats INFO` desliga na
+próxima chamada.
+
 ## Builds de release
 
 O build de release é minificado e precisa de uma chave de assinatura; veja

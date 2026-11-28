@@ -103,6 +103,8 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
 
     private var factory: PeerConnectionFactory? = null
     private var audioDevice: JavaAudioDeviceModule? = null
+    // Lida também pela thread do diagnóstico ([CallStatsLog]).
+    @Volatile
     private var pc: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var micTrack: AudioTrack? = null
@@ -127,6 +129,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     private val _headsetButton = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val headsetButton: Flow<Unit> = _headsetButton
     private val headset = HeadsetButtons(context) { _headsetButton.tryEmit(Unit) }
+    private val statsLog = CallStatsLog { pc }
     private var closed = false
 
     override suspend fun ensurePermission(permission: MediaPermission): Boolean {
@@ -177,6 +180,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
             val connection = created.createPeerConnection(config, Observer(onCandidate))
                 ?: error("não foi possível criar a conexão WebRTC")
             pc = connection
+            statsLog.start()
             // O libwebrtc começa estimando ~300 kbps e sobe aos poucos: a câmera saía em 270x480 e levava uns 20 s para
             // chegar a 720p (visto num Galaxy S23). Começar mais alto encurta isso; o servidor manda o retorno de
             // congestionamento (TWCC), então numa rede que não aguenta a estimativa cai logo.
@@ -374,6 +378,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
         closed = true
         _connection.value = EngineConnection.Closed
         headset.stop()
+        statsLog.stop()
         releaseCamera()
         releaseScreen()
         // Os receptores morrem com a conexão: nenhum ganho pode tocar neles depois daqui.
