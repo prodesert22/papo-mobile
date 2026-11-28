@@ -198,8 +198,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   earpiece.
 - Share your camera or your screen, one at a time, and watch the ones other
   people share. The camera goes out the same way as a shared screen, so the web
-  and terminal clients show it too; turning one on turns the other off. The
-  sound of a screen shared from another client plays too, up to two at a time.
+  and terminal clients show it too; turning one on turns the other off, and
+  the others keep seeing you while you switch. A shared screen goes out at up
+  to 30 frames per second; when the connection or the phone cannot keep up it
+  loses sharpness, not frames. The sound of a screen shared from another
+  client plays too, up to two at a time.
 - In landscape the tiles fit the screen without scrolling, and the header and
   buttons stay hidden: swipe up to show them and down to hide them.
 - Set the volume of each person and of their shared screen, from 0 to 200 %, or

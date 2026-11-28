@@ -113,14 +113,19 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     private var cameraHelper: SurfaceTextureHelper? = null
     private var cameraSource: VideoSource? = null
     private var cameraTrack: VideoTrack? = null
-    private var cameraTransceiver: RtpTransceiver? = null
     private var frontCamera = true
 
     private var screenCapturer: VideoCapturer? = null
     private var screenHelper: SurfaceTextureHelper? = null
     private var screenSource: VideoSource? = null
     private var screenTrack: VideoTrack? = null
-    private var screenTransceiver: RtpTransceiver? = null
+
+    /**
+     * A m-line de vídeo que câmera e tela dividem (veja [VoiceEngine.startCamera]), criada na primeira publicação e
+     * reaproveitada pela vida da conexão; [videoOwner] diz qual das duas sai por ela agora.
+     */
+    private var videoTransceiver: RtpTransceiver? = null
+    private var videoOwner: VideoOwner? = null
 
     private var serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     private var remoteDescriptionSet = false
@@ -285,12 +290,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
             cameraHelper = helper
             cameraSource = source
             cameraTrack = track
-            // Uma m-line guarda o papel dela (câmera) pela vida da conexão: reaproveita ao religar.
-            cameraTransceiver = publish(
-                connection, cameraTransceiver, track, "papo-camera", maxBitrate = 1_800_000, maxFps = 30,
-                // Rosto em movimento: com pouca banda vale perder um pouco de cada (o padrão do libwebrtc).
-                degradation = RtpParameters.DegradationPreference.BALANCED,
-            )
+            publish(connection, VideoOwner.Camera, track, maxBitrate = 1_800_000, maxFps = 30)
             _localCamera.value = VideoTrackHandle(track, mirrored = frontCamera)
             true
         } catch (e: Exception) {
@@ -300,7 +300,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     }
 
     override suspend fun stopCamera() = withContext(Dispatchers.Default) {
-        unpublish(cameraTransceiver)
+        unpublish(VideoOwner.Camera)
         releaseCamera()
     }
 
@@ -335,21 +335,24 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
                     },
                 )
                 val helper = SurfaceTextureHelper.create("papo-screen", WebRtcRuntime.egl.eglBaseContext)
+                // Screencast: começa na resolução cheia (conteúdo de câmera começa minúsculo e leva dezenas de segundos para
+                // subir). A preferência de degradação, em [publish], é que evita a imagem aos trancos.
                 val source = created.createVideoSource(true)
                 capturer.initialize(helper, context, source.capturerObserver)
                 val metrics = context.resources.displayMetrics
                 val scale = 1280f / maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1280)
-                capturer.startCapture((metrics.widthPixels * scale).toInt(), (metrics.heightPixels * scale).toInt(), 15)
+                val width = (metrics.widthPixels * scale).toInt()
+                val height = (metrics.heightPixels * scale).toInt()
+                // A tela virtual entrega um quadro a cada atualização do display (até 120 Hz): corta na fonte, com
+                // intervalos regulares, em vez de converter todos e deixar o codificador descartar os que sobram.
+                source.adaptOutputFormat(width, height, SCREEN_FPS)
+                capturer.startCapture(width, height, SCREEN_FPS)
                 val track = created.createVideoTrack("papo-screen", source)
                 screenCapturer = capturer
                 screenHelper = helper
                 screenSource = source
                 screenTrack = track
-                screenTransceiver = publish(
-                    connection, screenTransceiver, track, "papo-screen", maxBitrate = 2_500_000, maxFps = 15,
-                    // Tela tem texto: com pouca banda, menos quadros por segundo em vez de letras borradas.
-                    degradation = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION,
-                )
+                publish(connection, VideoOwner.Screen, track, maxBitrate = 2_500_000, maxFps = SCREEN_FPS)
                 _localScreen.value = VideoTrackHandle(track)
                 true
             } catch (e: Exception) {
@@ -360,7 +363,7 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
     }
 
     override suspend fun stopScreen() = withContext(Dispatchers.Default) {
-        unpublish(screenTransceiver)
+        unpublish(VideoOwner.Screen)
         releaseScreen()
         serviceTypes = serviceTypes and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION.inv()
         CallService.ensure(context, serviceTypes)
@@ -394,34 +397,41 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
         CallService.stop(context)
     }
 
-    private fun publish(
-        connection: PeerConnection,
-        existing: RtpTransceiver?,
-        track: VideoTrack,
-        streamId: String,
-        maxBitrate: Int,
-        maxFps: Int,
-        degradation: RtpParameters.DegradationPreference,
-    ): RtpTransceiver {
-        val transceiver = existing?.also {
+    /**
+     * Põe [track] de [owner] na m-line de vídeo: cria na primeira vez; depois só troca a faixa (no lugar da outra fonte, se
+     * ela estiver no ar) e volta a enviar. O SSRC e a linha do tempo RTP seguem os mesmos, e a troca de resolução gera um
+     * quadro-chave sozinha.
+     */
+    private fun publish(connection: PeerConnection, owner: VideoOwner, track: VideoTrack, maxBitrate: Int, maxFps: Int) {
+        val transceiver = videoTransceiver?.also {
             it.sender.setTrack(track, false)
             it.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         } ?: connection.addTransceiver(
             track,
-            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf(streamId)),
-        )
+            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf(VIDEO_STREAM_ID)),
+        ).also { videoTransceiver = it }
+        videoOwner = owner
         val parameters = transceiver.sender.parameters
         parameters.encodings.firstOrNull()?.let {
             it.maxBitrateBps = maxBitrate
             it.maxFramerate = maxFps
         }
-        parameters.degradationPreference = degradation
+        parameters.degradationPreference = when (owner) {
+            // Rosto em movimento: com pouca banda vale perder um pouco de cada (o padrão do libwebrtc).
+            VideoOwner.Camera -> RtpParameters.DegradationPreference.BALANCED
+            // A tela de um celular transmitida é quase sempre movimento (rolagem, vídeo, jogo). Num screencast o libwebrtc
+            // trata BALANCED como MAINTAIN_RESOLUTION e só se adapta derrubando quadros por segundo: era a imagem aos
+            // trancos. Aqui ele mantém os quadros e, se faltar banda ou processamento, reduz a resolução.
+            VideoOwner.Screen -> RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+        }
         transceiver.sender.parameters = parameters
-        return transceiver
     }
 
-    private fun unpublish(transceiver: RtpTransceiver?) {
-        transceiver ?: return
+    /** Para de enviar vídeo se quem sai pela m-line é [owner]; se a outra fonte já tomou o lugar, não mexe. */
+    private fun unpublish(owner: VideoOwner) {
+        val transceiver = videoTransceiver ?: return
+        if (videoOwner != owner) return
+        videoOwner = null
         runCatching {
             transceiver.sender.setTrack(null, false)
             transceiver.direction = RtpTransceiver.RtpTransceiverDirection.INACTIVE
@@ -546,3 +556,12 @@ class WebRtcVoiceEngine(private val context: Context, private val requests: Acti
 /** Piso e início da estimativa de banda de envio (o teto fica com o libwebrtc e os limites de cada faixa). */
 private const val MIN_BITRATE_BPS = 150_000
 private const val START_BITRATE_BPS = 1_200_000
+
+/** Quadros por segundo da tela transmitida: o mesmo da câmera, para a rolagem e os vídeos não saírem aos trancos. */
+private const val SCREEN_FPS = 30
+
+/** O stream da m-line de vídeo, que câmera e tela dividem. */
+private const val VIDEO_STREAM_ID = "papo-video"
+
+/** Quem sai pela m-line de vídeo. */
+private enum class VideoOwner { Camera, Screen }

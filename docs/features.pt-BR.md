@@ -198,8 +198,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   aparelho.
 - Transmita sua câmera ou sua tela, uma de cada vez, e veja as que os outros
   transmitem. A câmera sai do mesmo jeito que uma tela transmitida, então os
-  clientes web e de terminal também a mostram; ligar uma desliga a outra. O som
-  de uma tela transmitida por outro cliente também toca, até duas ao mesmo tempo.
+  clientes web e de terminal também a mostram; ligar uma desliga a outra, e os
+  outros continuam vendo você durante a troca. A tela transmitida sai com até 30
+  quadros por segundo; quando a conexão ou o aparelho não dão conta, ela perde
+  nitidez, não quadros. O som de uma tela transmitida por outro cliente também
+  toca, até duas ao mesmo tempo.
 - Na horizontal os quadros cabem na tela sem rolagem, e o cabeçalho e os botões
   ficam escondidos: puxe para cima para mostrá-los e para baixo para escondê-los.
 - Ajuste o volume de cada pessoa e da tela que ela transmite, de 0 a 200 %, ou

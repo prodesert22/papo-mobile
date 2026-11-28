@@ -313,7 +313,8 @@ class CallController(
      * A câmera sai pelo mesmo caminho da transmissão de tela (`screen_share_start` e o papel de tela no servidor), não como
      * `voice_camera`: o cliente web e o TUI só mostram transmissões de tela, e assim todos veem a câmera. Como o servidor
      * aceita uma transmissão por pessoa, câmera e tela se revezam: ligar uma desliga a outra na mesma oferta, com a
-     * intenção de transmitir já anunciada (a m-line antiga fica inativa e a nova assume o papel de tela).
+     * intenção de transmitir já anunciada. As duas saem pela mesma m-line (veja [VoiceEngine.startCamera]): a troca só muda
+     * a fonte, e quem assiste segue no mesmo slot sem perder a imagem.
      */
     fun toggleCamera() = action {
         if (_state.value.cameraOn) {
