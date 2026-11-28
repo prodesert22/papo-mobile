@@ -1382,6 +1382,7 @@ private fun Composer(
                 MentionSuggestions(
                     session,
                     suggestions,
+                    presence = presence,
                     showEveryone = everyoneSuggested,
                     queryText = mention.text,
                     maxHeight = maxSuggestionsHeight,
@@ -1524,6 +1525,7 @@ private fun Composer(
 private fun MentionSuggestions(
     session: AccountSession,
     users: List<User>,
+    presence: Map<String, Presence>,
     showEveryone: Boolean,
     queryText: String,
     maxHeight: Dp,
@@ -1547,7 +1549,17 @@ private fun MentionSuggestions(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                UserAvatar(session, user, size = 28.dp)
+                // O status de quem vai ser marcado, como na lista de membros; offline aparece cinza.
+                Box {
+                    UserAvatar(session, user, size = 28.dp)
+                    PresenceDot(
+                        presence[user.id],
+                        Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp),
+                        size = 11.dp,
+                        showOffline = true,
+                        ring = MaterialTheme.colorScheme.surfaceContainerLow,
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     user.displayName,
