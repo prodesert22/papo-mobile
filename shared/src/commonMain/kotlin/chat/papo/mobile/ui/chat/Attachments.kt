@@ -20,12 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -38,14 +40,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.media.ImagePreview
 import chat.papo.mobile.media.ModerationView
 import chat.papo.mobile.media.aspectOrNull
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
 import chat.papo.mobile.media.guardGone
+import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.listUsesOriginalGif
 import chat.papo.mobile.media.moderationView
 import chat.papo.mobile.media.playableAttachment
@@ -57,11 +62,14 @@ import chat.papo.mobile.resources.attachment_gif_badge
 import chat.papo.mobile.resources.chat_sensitive
 import chat.papo.mobile.resources.msg_download
 import chat.papo.mobile.ui.components.LocalAudioPlayback
+import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.PlatformImage
 import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.components.rememberMediaPainter
 import chat.papo.mobile.ui.components.rememberedPainter
 import chat.papo.mobile.ui.media.VideoHost
 import chat.papo.mobile.ui.media.rememberAttachmentDownload
+import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -86,8 +94,10 @@ internal fun MessageAttachment(
     val audio = LocalAudioPlayback.current
     val audioMedia = audio?.let { playableAudio(session.client.server, attachment) }
     val video = playableAttachment(session.client.server, attachment)
+    val preview = imagePreview(attachment)
     when {
-        attachment.isImage && attachment.thumbnailId != null -> ImageAttachment(session, message.id, attachment, onOpen = { onOpenImage(attachment) })
+        preview == ImagePreview.Thumbnail -> ImageAttachment(session, message.id, attachment, onOpen = { onOpenImage(attachment) })
+        preview != ImagePreview.None -> OriginalImageAttachment(session, message.id, attachment, preview, onOpen = { onOpenImage(attachment) })
         audio != null && audioMedia != null -> AudioAttachment(session, message, attachment, audioMedia, audio)
         video != null -> VideoAttachment(session, message.id, attachment, video, videos)
         else -> FileAttachment(session, attachment)
@@ -177,6 +187,78 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
             image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         if (isGif) GifBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
+    }
+}
+
+/** O que a lista conseguiu do original de uma imagem sem miniatura. */
+private sealed interface OriginalLoad {
+    data object Loading : OriginalLoad
+
+    class Ready(val image: PlatformImage) : OriginalLoad
+
+    /** Não chegou ou não decodificou: o cartão de arquivo fica no lugar, com o download. */
+    data object Failed : OriginalLoad
+}
+
+/**
+ * Uma imagem que o servidor deixou sem miniatura (ver [imagePreview]). Com [ImagePreview.Original] o original vem do cache
+ * cifrado da conta (ou do servidor) e aparece reduzido, como a miniatura; com [ImagePreview.OnTap] aparece só o quadro,
+ * e o toque abre o visualizador. Se o original não chega ou o aparelho não o decodifica, fica o cartão de arquivo, que
+ * baixa. Anexo sensível fica escondido até o toque, sem pedir nada, como em [ImageAttachment].
+ */
+@Composable
+private fun OriginalImageAttachment(session: AccountSession, messageId: String, attachment: AttachmentDto, preview: ImagePreview, onOpen: () -> Unit) {
+    val sensitive = moderationView(attachment.moderationStatus) == ModerationView.Sensitive
+    var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
+    val platform = LocalPlatformUi.current
+    val fetches = revealed && preview == ImagePreview.Original
+    val load by produceState<OriginalLoad>(OriginalLoad.Loading, session.accountId, attachment.id, fetches) {
+        if (!fetches) return@produceState
+        value = try {
+            session.media.get(attachmentOriginalKey(attachment.id)) {
+                session.guardGone(messageId, attachment.id) { session.api.attachment(attachment.id) }
+            }?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = true) }?.let { OriginalLoad.Ready(it) } ?: OriginalLoad.Failed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            OriginalLoad.Failed
+        }
+    }
+    val image = (load as? OriginalLoad.Ready)?.image
+    DisposableEffect(image) { onDispose { image?.close() } }
+    LifecycleStartEffect(image) {
+        image?.start()
+        onStopOrDispose { image?.stop() }
+    }
+    if (load == OriginalLoad.Failed) {
+        FileAttachment(session, attachment)
+        return
+    }
+    // Sem miniatura não há as medidas dela: a proporção vem do anexo, ou da imagem quando chega.
+    val ratio = aspectOrNull(attachment.width, attachment.height) ?: image?.let { aspectOrNull(it.width, it.height) } ?: (4f / 3f)
+    Box(
+        Modifier
+            .widthIn(max = 280.dp)
+            .heightIn(max = 320.dp)
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable { if (revealed) onOpen() else revealed = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            !revealed -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
+                Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(Res.string.chat_sensitive),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

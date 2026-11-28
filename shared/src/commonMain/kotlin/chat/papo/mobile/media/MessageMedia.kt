@@ -41,6 +41,47 @@ internal fun messageMediaKeys(attachments: List<AttachmentDto>, embeds: List<Emb
     return keys
 }
 
+/** Como a conversa mostra um anexo de imagem. */
+enum class ImagePreview {
+    /** A miniatura que o servidor gerou. */
+    Thumbnail,
+
+    /** O original, reduzido no aparelho: o servidor não gerou miniatura. */
+    Original,
+
+    /** O quadro da imagem sem a imagem; o toque abre o visualizador, que baixa o original. */
+    OnTap,
+
+    /** Não é uma imagem que o aparelho mostra: vira o cartão de arquivo. */
+    None,
+}
+
+/** Os formatos de imagem que o aparelho decodifica. Os outros (SVG, TIFF, ícones) ficam no cartão de arquivo. */
+private val DECODABLE_IMAGES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "image/avif", "image/bmp")
+
+/** O tipo sem parâmetros e em minúsculas (`image/JPEG; q=1` vira `image/jpeg`). */
+private fun baseMime(mime: String): String = mime.substringBefore(';').trim().lowercase()
+
+/** Até que tamanho a lista baixa o original de uma imagem que o servidor deixou sem miniatura. */
+const val LIST_ORIGINAL_MAX_BYTES = 8L * 1024 * 1024
+
+/**
+ * Como a conversa mostra o anexo de imagem [attachment]. O servidor gera a miniatura quando a imagem chega, mas é o melhor
+ * que ele consegue: com a fila cheia, sem tempo para decodificar uma foto grande ou com a geração desligada, a imagem fica
+ * sem miniatura. Então o original, se o aparelho o decodifica e não passa de [LIST_ORIGINAL_MAX_BYTES], aparece reduzido;
+ * maior que isso (ou de tamanho desconhecido), aparece o quadro e o toque abre o visualizador.
+ */
+fun imagePreview(attachment: AttachmentDto): ImagePreview {
+    val mime = baseMime(attachment.mimeType)
+    return when {
+        !mime.startsWith("image/") -> ImagePreview.None
+        attachment.thumbnailId != null -> ImagePreview.Thumbnail
+        mime !in DECODABLE_IMAGES -> ImagePreview.None
+        attachment.sizeBytes in 1..LIST_ORIGINAL_MAX_BYTES -> ImagePreview.Original
+        else -> ImagePreview.OnTap
+    }
+}
+
 /** Até que tamanho a lista baixa o GIF original para animá-lo quando a miniatura do servidor veio parada. */
 const val LIST_GIF_MAX_BYTES = 8L * 1024 * 1024
 

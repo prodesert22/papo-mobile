@@ -5,8 +5,10 @@ import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.hasViewableImage
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
+import chat.papo.mobile.media.ImagePreview
 import chat.papo.mobile.media.ModerationView
 import chat.papo.mobile.media.PlayableMedia
+import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.moderationView
 import chat.papo.mobile.media.playableAttachment
 
@@ -73,9 +75,12 @@ internal fun viewerItems(server: ServerUrl, message: Message, tapped: String): V
     return ViewerItems(items, items.indexOfFirst { it.key == tapped }.coerceAtLeast(0))
 }
 
-/** Mesma regra do cartão (`MessageAttachment`): imagem com miniatura primeiro, depois o vídeo que o player abre. */
+/**
+ * Mesma regra do cartão (`MessageAttachment`): imagem que o aparelho mostra primeiro, com ou sem a miniatura do servidor
+ * ([imagePreview]), depois o vídeo que o player abre.
+ */
 private fun itemOf(server: ServerUrl, attachment: AttachmentDto): ViewerItem? {
     if (moderationView(attachment.moderationStatus) == ModerationView.Blocked) return null
-    if (attachment.isImage && attachment.thumbnailId != null) return ViewerItem.Image(attachment)
+    if (imagePreview(attachment) != ImagePreview.None) return ViewerItem.Image(attachment)
     return playableAttachment(server, attachment)?.let { ViewerItem.Video(attachment, it) }
 }
