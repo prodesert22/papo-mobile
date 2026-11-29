@@ -574,8 +574,11 @@ private fun Unlocked(
                     val area = AdminArea.entries.firstOrNull { it.name == route.area } ?: AdminArea.entries.first()
                     ServerAdminScreen(
                         accountSession,
+                        session.accounts,
                         area,
                         onBack = { navController.popBackStack() },
+                        // As sessões acabaram: a tela principal mostra a conta como expirada e leva ao "Entrar de novo".
+                        onSessionEnded = { navController.popBackStack(HomeRoute, inclusive = false) },
                         onOpenChannelSettings = { channelId -> navController.navigate(ChannelSettingsRoute(route.accountId, channelId)) },
                     )
                 }

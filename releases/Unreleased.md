@@ -14,7 +14,7 @@
   button that copies the server's full address to paste on another device.
   Without a connection it keeps what it already knew and offers "Tentar de
   novo".
-- Server administration begins: "Administração", in the server settings,
+- Server administration in the app: "Administração", in the server settings,
   shows the areas your account may manage. You can add and delete the
   server's emojis, give and take members' roles, ban and unban members and,
   as the server's owner, create a single-use password reset link. You can
@@ -22,7 +22,9 @@
   access to each one by role, and create, edit and delete roles with their
   name, colour and permissions. You can create, rename and revoke webhooks,
   copying the token when one is created, and read the audit log with filters
-  by action, person, kind and period.
+  by action, person, kind and period. And you can change the server's name
+  and picture and open or close it with a password; changing the password or
+  the access signs everyone out of the server, and the app asks before.
 
 ## Messages
 

@@ -344,6 +344,33 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   contas do mesmo servidor não recebem push as duas no mesmo celular: o servidor
   guarda uma conta por aparelho, a última que se registrou.
 
+## Administração do servidor
+
+- "Administração", nas configurações do servidor, mostra só as áreas que a sua
+  conta pode gerenciar, uma mudança de cada vez.
+- **Visão geral:** o nome, a imagem, o dono, a data de criação e as contagens
+  do servidor. Mude o nome e a imagem, e abra ou feche o servidor com uma
+  senha. Trocar a senha, fechar o servidor ou abri-lo tira todo mundo do
+  servidor, inclusive este celular: o app pergunta antes de salvar, e depois
+  a conta aparece como sessão expirada.
+- **Emojis:** adicionar (nome e imagem, reduzida para 512 px e 256 KB) e
+  excluir.
+- **Membros:** dar e tirar cargos, banir e desbanir e, para o dono do
+  servidor, gerar um link de redefinição de senha de uso único. Banir também
+  tira do servidor as outras contas que usaram o mesmo endereço de rede e
+  recusa a entrada por ele enquanto o banimento durar.
+- **Canais:** criar canal de texto, canal de voz ou categoria, ordenar com os
+  botões de subir e descer, mover um canal para outra categoria, excluir, e
+  definir por cargo quem lê, envia, exclui mensagens dos outros e entra na
+  voz; um canal sem nenhum cargo definido fica aberto a todos.
+- **Cargos:** criar, editar e excluir, com nome, cor e permissões.
+- **Webhooks:** criar um para um canal de texto ou de voz, mudar o nome de
+  exibição e a imagem, e revogar. O token aparece uma vez só, quando o
+  webhook é criado, com botões para copiar o token e o endereço de envio.
+- **Auditoria:** quem fez o quê e quando, do mais novo ao mais antigo,
+  carregada conforme você rola, com filtros por ação, pessoa, tipo e período;
+  uma ação que esta versão não conhece aparece pelo código dela.
+
 ## Limitações atuais
 
 - As notificações que seguem as suas configurações (silenciar, nível,
@@ -366,29 +393,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   não marca, e quando você lê em outro aparelho, um push que já está na barra
   fica lá até você abrir ou dispensar. Um canal em "nada" no servidor não recebe
   notificações dele, então fica sem número.
-- A administração do servidor é parcial. "Administração", nas configurações do
-  servidor, mostra só as áreas que a sua conta pode gerenciar. Emojis:
-  adicionar (nome e imagem, reduzida para 512 px e 256 KB) e excluir. Membros:
-  dar e tirar cargos, banir e desbanir e, para o dono do servidor, gerar um
-  link de redefinição de senha de uso único. Banir também tira do servidor as
-  outras contas que usaram o mesmo endereço de rede e recusa a entrada por ele
-  enquanto o banimento durar. Canais: criar canal de texto, canal de voz ou
-  categoria, ordenar com os botões de subir e descer, mover um canal para
-  outra categoria, excluir, e definir por cargo quem lê, envia, exclui
-  mensagens dos outros e entra na voz; um canal sem nenhum cargo definido fica
-  aberto a todos. Cargos: criar, editar e excluir, com nome, cor e
-  permissões. O servidor não tem hierarquia de cargos (quem gerencia cargos dá
-  qualquer cargo a qualquer pessoa) e nunca confere a permissão "banir
-  membros", então o app a mostra sem deixar mudar. Quem perde um cargo só fica
-  sabendo pelo servidor na próxima ação recusada ou releitura. Webhooks: criar
-  um para um canal de texto ou de voz, mudar o nome de exibição e a imagem, e
-  revogar; o token aparece uma vez só, quando o webhook é criado, com botões
-  para copiar o token e o endereço de envio, e o servidor não tem como
-  mostrá-lo de novo nem como passar um webhook para outro canal. Auditoria:
-  quem fez o quê e quando, do mais novo ao mais antigo, carregada conforme
-  você rola, com filtros por ação, pessoa, tipo e período; uma ação que esta
-  versão não conhece aparece pelo código dela. A edição do servidor ainda não
-  está no app.
+- A administração do servidor segue o que o servidor oferece. Não há
+  hierarquia de cargos: quem gerencia cargos dá qualquer cargo a qualquer
+  pessoa. O servidor nunca confere a permissão "banir membros", então o app a
+  mostra sem deixar mudar. Quem perde um cargo só fica sabendo pelo servidor
+  na próxima ação recusada ou releitura. O token de um webhook não pode ser
+  mostrado de novo, e um webhook não passa para outro canal. A maioria dessas
+  mudanças não tem evento, então o que outro administrador muda aparece
+  quando a tela é aberta ou relida.
 - O servidor só avisa de uma mensagem apagada a quem está conectado naquele
   momento. O app tira o que perdeu quando relê as mensagens mais novas de uma
   conversa (as últimas 40); uma mensagem apagada com o app desconectado e mais

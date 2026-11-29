@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -274,6 +275,83 @@ class AdminTestServer {
         return """{"id":"$id","name":"${request.getValue("name").jsonPrimitive.content}","color":$color,"permissions":${request.getValue("permissions")}}"""
     }
 
+    // ---- Servidor (A7): GET e PATCH /server, com as regras do backend para nome, ícone, senha e sessões ----
+
+    @Volatile var serverName = "papo"
+
+    /** O ícone guardado em base64 e o formato dele; nulos sem ícone. */
+    @Volatile var serverIcon: String? = null
+    @Volatile var serverIconFormat: String? = null
+    @Volatile var serverPublic = true
+
+    /** A senha de entrada (o servidor de verdade guarda só o hash); nula num servidor público. */
+    @Volatile var serverPassword: String? = null
+
+    /**
+     * Uma mudança que troca a senha guardada revoga todas as sessões, como o servidor de verdade: dali em diante todo pedido que
+     * não é `GET /server` responde 401, a renovação (`POST /auth/refresh`) inclusive.
+     */
+    @Volatile var sessionsRevoked = false
+
+    private fun serverJson(): String {
+        val icon = serverIcon?.let { """"$it"""" } ?: "null"
+        val format = serverIconFormat?.let { """"$it"""" } ?: "null"
+        return """{"id":"s","name":"$serverName","icon_blob":$icon,"icon_format":$format,"owner_id":"boss","public":$serverPublic,""" +
+            """"owner_username":"boss","channel_count":2,"member_count":4,"role_count":2,"created_at":"2026-01-01T00:00:00Z"}"""
+    }
+
+    /**
+     * `PATCH /server` como o servidor: nome de 1 a 32 caracteres, ícone vazio remove (e não leva formato), ícone novo leva formato,
+     * fechar exige senha que passe a política, e a senha só vale num servidor fechado. Tudo é conferido antes de gravar, e as
+     * sessões são revogadas quando a senha guardada muda (nunca por mudar nome ou ícone).
+     */
+    private fun patchServer(body: String): Reply {
+        val request = Json.parseToJsonElement(body).jsonObject
+        fun text(key: String) = request[key]?.jsonPrimitive?.contentOrNull
+        val name = text("name")
+        if (name != null && (name.isEmpty() || name.codePointCount(0, name.length) > 32)) return Reply(HttpStatusCode.BadRequest)
+
+        val blob = text("icon_blob")
+        val format = text("icon_format")
+        var icon = serverIcon
+        var iconFormat = serverIconFormat
+        when {
+            blob == null && format == null -> Unit
+            blob == null -> return Reply(HttpStatusCode.BadRequest)
+            blob.isEmpty() -> {
+                if (!format.isNullOrEmpty()) return Reply(HttpStatusCode.BadRequest)
+                icon = null
+                iconFormat = null
+            }
+            else -> {
+                if (format.isNullOrEmpty()) return Reply(HttpStatusCode.BadRequest)
+                icon = blob
+                iconFormat = format
+            }
+        }
+
+        val public = request["public"]?.jsonPrimitive?.boolean ?: serverPublic
+        val password = text("password")
+        val storedPassword = when {
+            public -> null
+            password != null -> {
+                val policy = password.length >= 8 && password.any { it.isUpperCase() } && password.any { !it.isLetterOrDigit() }
+                if (!policy) return Reply(HttpStatusCode.BadRequest)
+                password
+            }
+            else -> serverPassword ?: return Reply(HttpStatusCode.BadRequest)
+        }
+
+        val passwordChanged = storedPassword != serverPassword
+        if (name != null) serverName = name
+        serverIcon = icon
+        serverIconFormat = iconFormat
+        serverPublic = public
+        serverPassword = storedPassword
+        if (passwordChanged) sessionsRevoked = true
+        return Reply(HttpStatusCode.OK, serverJson())
+    }
+
     /** O que um `Reply` sem corpo e com erro vira: o problema JSON com o slug, como o servidor de verdade o manda. */
     private class Reply(val status: HttpStatusCode, val body: String = "", val slug: String? = null)
 
@@ -321,7 +399,9 @@ class AdminTestServer {
         val parts = request.url.encodedPath.trim('/').split('/')
         when {
             failure != null -> problem(failure.first, failure.second)
-            key == "GET /server" -> json("""{"id":"s","name":"papo","owner_id":"boss"}""")
+            sessionsRevoked && key != "GET /server" -> problem(HttpStatusCode.Unauthorized, null)
+            key == "GET /server" -> json(serverJson())
+            key == "PATCH /server" -> reply(patchServer(body))
             key == "GET /roles" ->
                 if (rolesFail) {
                     respond("""{"title":"erro","status":500}""", HttpStatusCode.InternalServerError, headersOf(HttpHeaders.ContentType, "application/problem+json"))

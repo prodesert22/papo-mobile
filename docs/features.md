@@ -344,6 +344,33 @@ release notes in [releases/](../releases/) describe each version's changes.
   accounts on the same server cannot both receive pushes on one phone: the
   server keeps one account per device, the last one that registered.
 
+## Server administration
+
+- "Administração", in the server settings, shows only the areas your account
+  may manage, one change at a time.
+- **Overview:** the server's name, picture, owner, creation date and counts.
+  Change the name and the picture, and open or close the server with a
+  password. Changing the password, closing the server or opening it signs
+  everyone out of the server, this phone included: the app asks before
+  saving, and afterwards the account shows as an expired session.
+- **Emojis:** add one (name and picture, reduced to 512 px and 256 KB) and
+  delete one.
+- **Members:** give and take roles, ban and unban, and, for the server's
+  owner, create a single-use password reset link. Banning also signs out the
+  other accounts that used the same network address and refuses sign-in from
+  it while the ban lasts.
+- **Channels:** create a text channel, a voice channel or a category, order
+  them with up and down buttons, move a channel to another category, delete,
+  and set per role who reads, sends, deletes others' messages and joins the
+  voice; a channel with no role set is open to everyone.
+- **Roles:** create, edit and delete, with name, colour and permissions.
+- **Webhooks:** create one for a text or voice channel, change its display
+  name and picture, and revoke it. The token is shown once, when the webhook
+  is created, with buttons to copy it and the address to post to.
+- **Audit log:** who did what and when, newest first, loaded as you scroll,
+  with filters by action, person, kind and period; an action this version
+  does not know is shown by its code.
+
 ## Current limitations
 
 - The notifications that follow your settings (mute, level, hiding `@everyone`
@@ -366,28 +393,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   a push already in the shade stays until you open or dismiss it. A channel set
   to "nothing" on the server
   gets no notifications from it, so it shows no count.
-- Server administration is partial. "Administração", in the server settings,
-  shows only the areas your account may manage. Emojis: add one (name and
-  picture, reduced to 512 px and 256 KB) and delete one. Members: give and take
-  roles, ban and unban, and, for the server's owner, create a single-use
-  password reset link. Banning also signs out the other accounts that used the
-  same network address and refuses sign-in from it while the ban lasts.
-  Channels: create a text channel, a voice channel or a category, order them
-  with up and down buttons, move a channel to another category, delete, and
-  set per role who reads, sends, deletes others' messages and joins the
-  voice; a channel with no role set is open to everyone. Roles: create, edit
-  and delete, with name, colour and permissions. The server has no role
-  hierarchy (whoever manages roles can give any role to anyone) and never
-  checks the "ban members" permission, so the app shows it without letting
-  you change it. Someone who loses a role is only told by the server on their
-  next refused action or reload. Webhooks: create one for a text or voice
-  channel, change its display name and picture, and revoke it; the token is
-  shown once, when the webhook is created, with buttons to copy it and the
-  address to post to, and the server has no way to show it again or to move a
-  webhook to another channel. Audit log: who did what and when, newest first,
-  loaded as you scroll, with filters by action, person, kind and period; an
-  action this version does not know is shown by its code. Editing the server
-  is not in the app yet.
+- Server administration follows what the server offers. There is no role
+  hierarchy: whoever manages roles can give any role to anyone. The server
+  never checks the "ban members" permission, so the app shows it without
+  letting you change it. Someone who loses a role is only told by the server
+  on their next refused action or reload. A webhook's token cannot be shown
+  again, and a webhook cannot move to another channel. Most of these changes
+  have no event, so what another administrator changes appears when the
+  screen is opened or reloaded.
 - The server announces a deleted message only to who is connected at that
   moment. The app removes what it missed when it reloads the newest messages
   of a conversation (the last 40); a message deleted while the app was

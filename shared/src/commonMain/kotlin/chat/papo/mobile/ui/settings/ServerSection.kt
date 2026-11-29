@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -190,18 +191,22 @@ private fun Header(account: Account, canEdit: Boolean, onEdit: () -> Unit) {
     }
 }
 
-/** O ícone do servidor, ou as iniciais do nome na cor da conta enquanto ele não tem um. */
+/** O ícone do servidor da conta, ou as iniciais do nome na cor da conta enquanto ele não tem um. */
 @Composable
-private fun ServerIcon(account: Account) {
-    val icon = rememberImage(account.serverIcon)
+private fun ServerIcon(account: Account) = ServerIconImage(account.serverIcon, account.serverName, account.accentColor())
+
+/** O ícone [bytes] (uma imagem já decodificável), ou as iniciais de [name] sobre [color] enquanto não há imagem. */
+@Composable
+internal fun ServerIconImage(bytes: ByteArray?, name: String, color: Color) {
+    val icon = rememberImage(bytes)
     Box(
-        Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(account.accentColor().copy(alpha = 0.28f)),
+        Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.28f)),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
             Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Text(initials(account.serverName), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(initials(name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -237,13 +242,16 @@ private fun LoadError(error: UiError, hasData: Boolean, retrying: Boolean, onRet
     }
 }
 
+/** Os dados do servidor em linhas; [showVisibility] é falso onde o próprio formulário já mostra se ele é público ou fechado. */
 @Composable
-private fun Details(server: ServerDto) {
+internal fun Details(server: ServerDto, showVisibility: Boolean = true) {
     SettingsSectionTitle(stringResource(Res.string.server_info_section))
-    InfoRow(
-        if (server.public) Icons.Filled.Public else Icons.Filled.Lock,
-        stringResource(if (server.public) Res.string.server_public else Res.string.server_closed),
-    )
+    if (showVisibility) {
+        InfoRow(
+            if (server.public) Icons.Filled.Public else Icons.Filled.Lock,
+            stringResource(if (server.public) Res.string.server_public else Res.string.server_closed),
+        )
+    }
     server.ownerUsername?.takeIf { it.isNotBlank() }?.let { InfoRow(Icons.Filled.Person, stringResource(Res.string.server_owner, it)) }
     InfoRow(Icons.Filled.Group, pluralStringResource(Res.plurals.members_count, server.memberCount, server.memberCount))
     InfoRow(Icons.Filled.Tag, pluralStringResource(Res.plurals.server_channels, server.channelCount, server.channelCount))

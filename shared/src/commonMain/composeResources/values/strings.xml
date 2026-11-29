@@ -1207,4 +1207,33 @@
     <string name="audit_webhook_create">%1$s criou o webhook %2$s</string>
     <string name="audit_webhook_update">%1$s editou o webhook %2$s</string>
     <string name="audit_webhook_revoke">%1$s revogou o webhook %2$s</string>
+
+    <!-- 0.11.0 · administração: visão geral -->
+    <string name="admin_server_load_failed">Não foi possível ler os dados do servidor.</string>
+    <string name="admin_server_icon_title">Ícone</string>
+    <string name="admin_server_icon_pick">Escolher imagem</string>
+    <string name="admin_server_icon_change">Trocar imagem</string>
+    <string name="admin_server_icon_remove">Remover ícone</string>
+    <string name="admin_server_icon_undo">Desfazer</string>
+    <string name="admin_server_icon_help">A imagem é recortada ao centro e reduzida para até 512 px e 2 MB.</string>
+    <string name="admin_server_icon_preparing">Preparando a imagem…</string>
+    <string name="admin_server_icon_removing">O ícone será removido ao salvar.</string>
+    <string name="admin_server_name_label">Nome do servidor</string>
+    <string name="admin_server_name_help">Até %1$d caracteres.</string>
+    <string name="admin_server_name_empty">Escreva um nome.</string>
+    <string name="admin_server_name_too_long">O nome passa de %1$d caracteres.</string>
+    <string name="admin_server_access_title">Acesso</string>
+    <string name="admin_server_public_title">Servidor público</string>
+    <string name="admin_server_public_on">Quem tem o endereço entra sem a senha do servidor.</string>
+    <string name="admin_server_public_off">Fechado: quem entra precisa da senha do servidor.</string>
+    <string name="admin_server_password_label">Senha do servidor</string>
+    <string name="admin_server_password_keep">Deixe em branco para manter a senha atual; preencha para trocá-la.</string>
+    <string name="admin_server_password_required">Defina a senha do servidor para fechá-lo.</string>
+    <string name="admin_server_password_too_long">A senha passa de 72 bytes. Use uma mais curta.</string>
+    <string name="admin_server_sessions_warning">Esta mudança encerra todas as sessões do servidor, a sua inclusive.</string>
+    <string name="admin_server_save">Salvar alterações</string>
+    <string name="admin_server_saved">Alterações salvas.</string>
+    <string name="admin_server_confirm_title">Encerrar todas as sessões?</string>
+    <string name="admin_server_confirm_body">Mudar a senha ou a visibilidade do servidor encerra as sessões de todas as pessoas, a sua inclusive. Cada uma vai entrar de novo, com a senha do servidor se ele for fechado.</string>
+    <string name="admin_server_confirm_action">Salvar e sair</string>
 </resources>

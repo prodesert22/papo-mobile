@@ -203,8 +203,17 @@ class AccountManager(
     suspend fun refreshServer(accountId: String): ServerDto? {
         val session = session(accountId) ?: return null
         val server = session.auth.server()
-        store.setServer(accountId, server.name.ifBlank { session.client.server.host }, server.iconBytes())
+        applyServer(accountId, server)
         return server
+    }
+
+    /**
+     * Grava no registro o nome e o ícone de [server], já lido do servidor da conta [accountId] (o `GET /server` ou a resposta de
+     * `PATCH /server`): é o que o resto do app mostra do servidor, e o servidor não anuncia mudança dele pelo tempo real.
+     */
+    suspend fun applyServer(accountId: String, server: ServerDto) {
+        val session = session(accountId) ?: return
+        store.setServer(accountId, server.name.ifBlank { session.client.server.host }, server.iconBytes())
     }
 
     /**

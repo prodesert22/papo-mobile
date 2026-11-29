@@ -1,6 +1,7 @@
 package chat.papo.mobile.ui.admin
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.admin.AdminAccess
 import chat.papo.mobile.admin.AdminArea
@@ -42,8 +44,11 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun ServerAdminScreen(
     session: AccountSession,
+    accounts: AccountManager,
     initial: AdminArea,
     onBack: () -> Unit,
+    /** A administração encerrou as sessões do servidor, a desta conta inclusive: sai para a tela principal, que leva ao "Entrar de novo". */
+    onSessionEnded: () -> Unit,
     /** Abre a tela de edição de nome e descrição de um canal, que já existe fora da administração. */
     onOpenChannelSettings: (channelId: String) -> Unit,
 ) {
@@ -52,7 +57,7 @@ fun ServerAdminScreen(
     var selectedOrdinal by rememberSaveable { mutableIntStateOf(initial.ordinal) }
     val access = adminAccess(allowed, AdminArea.entries[selectedOrdinal])
 
-    SettingsDetailScaffold(stringResource(Res.string.admin_title), onBack, scroll = false) {
+    SettingsDetailScaffold(stringResource(Res.string.admin_title), onBack, scroll = false) { padding ->
         if (access is AdminAccess.Show) {
             PrimaryScrollableTabRow(selectedTabIndex = allowed.indexOf(access.area), edgePadding = 12.dp) {
                 allowed.forEach { area ->
@@ -63,7 +68,10 @@ fun ServerAdminScreen(
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { AreaContent(session, access.area, onOpenChannelSettings) }
+            // As bordas que o Scaffold já descontou não contam de novo para o teclado de uma aba com campos (`imePadding`).
+            Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(padding)) {
+                AreaContent(session, accounts, access.area, onOpenChannelSettings, onSessionEnded)
+            }
         }
     }
 
@@ -77,9 +85,15 @@ fun ServerAdminScreen(
 
 /** O conteúdo de [area]: cada uma é uma função de um arquivo só dela, para as áreas serem preenchidas sem se tocarem. */
 @Composable
-private fun AreaContent(session: AccountSession, area: AdminArea, onOpenChannelSettings: (channelId: String) -> Unit) {
+private fun AreaContent(
+    session: AccountSession,
+    accounts: AccountManager,
+    area: AdminArea,
+    onOpenChannelSettings: (channelId: String) -> Unit,
+    onSessionEnded: () -> Unit,
+) {
     when (area) {
-        AdminArea.Server -> OverviewTab(session)
+        AdminArea.Server -> OverviewTab(session, accounts, onSessionEnded)
         AdminArea.Roles -> RolesTab(session)
         AdminArea.Channels -> ChannelsTab(session, onOpenChannelSettings)
         AdminArea.Emojis -> EmojisTab(session)
