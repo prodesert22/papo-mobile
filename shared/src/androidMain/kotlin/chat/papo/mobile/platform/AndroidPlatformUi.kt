@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -39,8 +40,10 @@ import chat.papo.mobile.chat.nameFor
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.ImageReducer
+import chat.papo.mobile.media.PhotoNormalizer
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PlaybackFailure
+import chat.papo.mobile.media.uprighted
 import chat.papo.mobile.voice.VideoTrackHandle
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -65,7 +68,10 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
     // Quem abre a folha de compartilhamento: com a atividade ela entra na pilha do app, sem a atividade precisa de uma pilha nova.
     private val host = context
     private val images = AndroidImages(app)
-    private val receivedMedia = ReceivedMedia(app, images)
+
+    /** Deixa em pé as fotos que o EXIF manda girar, antes de virarem anexo (ver [PhotoNormalizer]). */
+    val photoNormalizer: PhotoNormalizer = AndroidPhotoNormalizer()
+    private val receivedMedia = ReceivedMedia(app, images, photoNormalizer)
 
     // Paint não é seguro entre threads; as consultas são curtas, então um cadeado basta.
     private val glyphPaint = Paint()
@@ -98,14 +104,14 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
 
     @Composable
     override fun rememberFilePicker(onPicked: (List<OutgoingFile>) -> Unit): () -> Unit {
-        val describeAll = rememberDescribeAll(onPicked)
+        val describeAll = rememberDescribeAll(upright = true, onPicked)
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents(), describeAll)
         return { launcher.launch("*/*") }
     }
 
     @Composable
     override fun rememberMediaPicker(maxItems: Int, onPicked: (List<OutgoingFile>) -> Unit): () -> Unit {
-        val describeAll = rememberDescribeAll(onPicked)
+        val describeAll = rememberDescribeAll(upright = true, onPicked)
         // O contrato só aceita mais de um item; com uma vaga só o seletor deixa escolher dois e a tela recusa o que sobra.
         val contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems.coerceAtLeast(2))
         val launcher = rememberLauncherForActivityResult(contract, describeAll)
@@ -114,7 +120,7 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
 
     @Composable
     override fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)? =
-        rememberPhotoCapture(app, host, images, onPhoto, onProblem)
+        rememberPhotoCapture(app, host, images, photoNormalizer, onPhoto, onProblem)
 
     override fun openAppSettings() = app.openAppSettings()
 
@@ -122,21 +128,35 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
 
     @Composable
     override fun rememberImagePicker(onPicked: (OutgoingFile) -> Unit): () -> Unit {
-        val describeAll = rememberDescribeAll { files -> files.firstOrNull()?.let(onPicked) }
+        // A imagem do perfil passa pelo redutor, que já aplica o EXIF e não grava metadado: não precisa ser regravada antes.
+        val describeAll = rememberDescribeAll(upright = false) { files -> files.firstOrNull()?.let(onPicked) }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) describeAll(listOf(uri))
         }
         return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
 
-    /** Descreve o que o seletor devolveu fora da thread principal (o provedor pode ser lento) e entrega a lista a [onPicked]. */
+    /**
+     * Descreve o que o seletor devolveu fora da thread principal (o provedor pode ser lento) e entrega a lista a [onPicked].
+     * Com [upright], as fotos JPEG que o EXIF manda girar são regravadas em pé antes da entrega, uma de cada vez (para a
+     * memória de uma só); se a tela sai no meio, a lista chega como o seletor a deu.
+     */
     @Composable
-    private fun rememberDescribeAll(onPicked: (List<OutgoingFile>) -> Unit): (List<Uri>) -> Unit {
+    private fun rememberDescribeAll(upright: Boolean, onPicked: (List<OutgoingFile>) -> Unit): (List<Uri>) -> Unit {
         val scope = rememberCoroutineScope()
         val latest by rememberUpdatedState(onPicked)
         return { uris ->
-            if (uris.isNotEmpty()) scope.launch { latest(withContext(Dispatchers.IO) { uris.map(::describe) }) }
+            if (uris.isNotEmpty()) {
+                scope.launch {
+                    val described = withContext(Dispatchers.IO) { uris.map(::describe) }
+                    if (upright) deliverUpright(described, { latest(it) }) { uprighted(described) } else latest(described)
+                }
+            }
         }
+    }
+
+    private suspend fun uprighted(files: List<OutgoingFile>): List<OutgoingFile> = withContext(Dispatchers.IO) {
+        files.map { file -> file.uprighted(photoNormalizer) { bytes, maxPx -> images.decode(bytes, maxPx, animate = false) } }
     }
 
     @Composable
@@ -282,7 +302,12 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         }
     }
 
-    override fun receiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier = receivedMedia.modifier(onMedia)
+    @Composable
+    override fun rememberReceiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier {
+        val scope = rememberCoroutineScope()
+        val latest by rememberUpdatedState(onMedia)
+        return remember(scope) { receivedMedia.modifier(scope) { latest(it) } }
+    }
 }
 
 /**

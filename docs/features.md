@@ -128,7 +128,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   attachments too. Up to 10 files, 100 MB each and 105 MB together; files upload
   as a stream, with progress and a cancel button. The location a JPEG photo
   carries (the GPS data in its EXIF) is removed when it is sent, whatever its
-  origin; the attachment says so before you send.
+  origin; the attachment says so before you send. A JPEG photo marked as
+  rotated (a picture taken upright is stored lying down, with a note to turn
+  it) is rewritten upright when it is attached, so every app and the server's
+  preview show it the right way; a photo over 20 MB is sent as it is.
 - Take a photo from the clip menu with **Câmera**: it opens the phone's camera
   app, and the photo comes back as an attachment. The photo is kept only in
   memory until it is sent, never as a file on the phone, and may have up to

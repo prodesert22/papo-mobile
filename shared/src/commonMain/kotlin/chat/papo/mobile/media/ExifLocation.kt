@@ -17,6 +17,8 @@ const val EXIF_SCAN_BYTES = 256L * 1024
 private const val GPS_INFO_POINTER = 0x8825
 private const val GPS_LATITUDE = 2
 private const val GPS_LONGITUDE = 4
+private const val ORIENTATION = 0x0112
+private const val TIFF_SHORT = 3
 private const val TIFF_HEADER = 8
 private const val TIFF_MAGIC = 42
 private const val IFD_ENTRY = 12L
@@ -40,6 +42,18 @@ private val EXIF_HEADER = byteArrayOf('E'.code.toByte(), 'x'.code.toByte(), 'i'.
 fun exifHasGps(bytes: ByteArray): Boolean {
     val tiff = findExif(bytes) ?: return false
     return tiffHasGps(bytes, tiff.base, tiff.end)
+}
+
+/**
+ * A orientação (1 a 8) que o EXIF do JPEG em [bytes] (o começo dele basta, ver [EXIF_SCAN_BYTES]) manda aplicar aos pixels
+ * para a foto ficar em pé: 1 é a imagem como está, 6 é "girar 90 graus no sentido horário", como um celular grava uma foto
+ * de retrato. Devolve 1 quando não é JPEG, não há EXIF ou orientação, o valor está fora de 1 a 8 ou o dado é ilegível ou
+ * cortado: nunca lança, e só lê dentro dos bytes dados.
+ */
+fun exifOrientation(bytes: ByteArray): Int {
+    val span = findExif(bytes) ?: return 1
+    val tiff = tiffOf(bytes, span.base, span.end) ?: return 1
+    return tiff.orientationIn(tiff.u32(4)) ?: 1
 }
 
 /**
@@ -221,6 +235,13 @@ private class Tiff(private val bytes: ByteArray, private val base: Int, private 
             if (u16(entry) == tag) found += entry
         }
         return found
+    }
+
+    /** A orientação do diretório [ifd]: uma etiqueta 0x0112 de um valor curto, de 1 a 8; null se não há ou está malformada. */
+    fun orientationIn(ifd: Long): Int? {
+        val entry = entriesOf(ifd, ORIENTATION).firstOrNull() ?: return null
+        if (u16(entry + 2) != TIFF_SHORT || u32(entry + 4) != 1L) return null
+        return u16(entry + 8).takeIf { it in 1..8 }
     }
 
     /** Zera o diretório [ifd] e o que as entradas dele guardam fora dele; o que não cabe no segmento fica como está. */

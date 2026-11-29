@@ -2,18 +2,22 @@ package chat.papo.mobile
 
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.PhotoNormalizer
 import chat.papo.mobile.media.photoFileName
 import chat.papo.mobile.platform.PhotoBuffer
 import chat.papo.mobile.platform.PhotoCaptureStore
 import chat.papo.mobile.platform.PhotoFinish
 import chat.papo.mobile.platform.PhotoWrite
 import chat.papo.mobile.platform.deliverCapture
+import chat.papo.mobile.platform.deliverUpright
 import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.readByteArray
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -219,14 +223,32 @@ class DeliverCaptureTest {
     private val photos = mutableListOf<OutgoingFile>()
     private val problems = mutableListOf<CameraProblem>()
 
-    private fun deliver(completed: Boolean) = deliverCapture(
-        store = store,
-        completed = completed,
+    private val uprightCalls = mutableListOf<ByteArray>()
+    private var uprighted: ByteArray? = null
+    private var uprightFailure: Throwable? = null
+
+    private val normalizer = object : PhotoNormalizer {
+        override suspend fun upright(jpeg: ByteArray): ByteArray? {
+            uprightCalls += jpeg
+            uprightFailure?.let { throw it }
+            return uprighted
+        }
+    }
+
+    private suspend fun deliver(completed: Boolean) = deliverCapture(
+        finished = store.finish(completed),
         now = now,
         decode = { _, _ -> null },
+        normalizer = normalizer,
         onPhoto = { photos += it },
         onProblem = { problems += it },
     )
+
+    private fun takeRotatedPhoto(): ByteArray {
+        val rotated = Jpeg.file(Jpeg.exif(Jpeg.orientationTiff(little = true, value = 6)))
+        store.bufferOf(store.begin())!!.write(0, rotated, rotated.size)
+        return rotated
+    }
 
     @Test
     fun aFotoTiradaViraAnexoComNomeTipoETamanho() = runTest {
@@ -240,10 +262,11 @@ class DeliverCaptureTest {
         assertEquals(4L, file.size)
         assertContentEquals(byteArrayOf(1, 2, 3, 4), file.open().readRemaining().readByteArray())
         assertTrue(problems.isEmpty())
+        assertTrue(uprightCalls.isEmpty(), "sem orientação a plataforma nem é chamada")
     }
 
     @Test
-    fun desistirNaoAnexaNemAvisa() {
+    fun desistirNaoAnexaNemAvisa() = runTest {
         store.begin()
         deliver(completed = false)
         assertTrue(photos.isEmpty())
@@ -251,7 +274,7 @@ class DeliverCaptureTest {
     }
 
     @Test
-    fun fotoGrandeDemaisERecusadaComOAviso() {
+    fun fotoGrandeDemaisERecusadaComOAviso() = runTest {
         store.bufferOf(store.begin())!!.write(0, ByteArray(101), 101)
         deliver(completed = true)
         assertTrue(photos.isEmpty())
@@ -259,9 +282,66 @@ class DeliverCaptureTest {
     }
 
     @Test
-    fun fotoPerdidaAvisaSemAnexarNada() {
+    fun fotoPerdidaAvisaSemAnexarNada() = runTest {
         deliver(completed = true) // nenhuma captura em curso: o app foi recriado
         assertTrue(photos.isEmpty())
         assertEquals(listOf(CameraProblem.Failed), problems)
+    }
+
+    @Test
+    fun fotoDeRetratoChegaRegravadaEmPeComONomeOTipoEOTamanhoNovos() = runTest {
+        val rotated = takeRotatedPhoto()
+        uprighted = byteArrayOf(7, 7, 7)
+
+        deliver(completed = true)
+
+        assertContentEquals(rotated, uprightCalls.single())
+        val file = photos.single()
+        assertEquals(photoFileName(now), file.name)
+        assertEquals("image/jpeg", file.mimeType)
+        assertEquals(3L, file.size)
+        assertContentEquals(byteArrayOf(7, 7, 7), file.open().readRemaining().readByteArray())
+        assertTrue(problems.isEmpty())
+    }
+
+    @Test
+    fun seARegravacaoNaoSaiAFotoChegaComoVeio() = runTest {
+        val rotated = takeRotatedPhoto()
+        uprighted = null
+
+        deliver(completed = true)
+
+        val file = photos.single()
+        assertEquals(rotated.size.toLong(), file.size)
+        assertContentEquals(rotated, file.open().readRemaining().readByteArray())
+    }
+
+    @Test
+    fun seQuemEsperaSaiNoMeioAFotoChegaComoVeioEOCancelamentoSobe() = runTest {
+        val rotated = takeRotatedPhoto()
+        uprightFailure = CancellationException("a tela saiu")
+
+        assertFailsWith<CancellationException> { deliver(completed = true) }
+
+        val file = photos.single()
+        assertContentEquals(rotated, file.open().readRemaining().readByteArray())
+    }
+}
+
+class DeliverUprightTest {
+    @Test
+    fun entregaOQueARegravacaoDevolve() = runTest {
+        val delivered = mutableListOf<String>()
+        deliverUpright("original", { delivered += it }) { "em pé" }
+        assertEquals(listOf("em pé"), delivered)
+    }
+
+    @Test
+    fun cancelarNoMeioEntregaOOriginalERepassaOCancelamento() = runTest {
+        val delivered = mutableListOf<String>()
+        assertFailsWith<CancellationException> {
+            deliverUpright("original", { delivered += it }) { throw CancellationException("saiu") }
+        }
+        assertEquals(listOf("original"), delivered)
     }
 }

@@ -125,9 +125,11 @@ interface PlatformUi {
      * imagens e vídeos como anexos: cada um chega descrito como um [OutgoingFile], com o conteúdo já lido (até
      * [RECEIVED_MEDIA_MAX_BYTES] cada), porque o acesso que o teclado dá ao conteúdo é temporário. Passa para [onMedia] só o
      * que é imagem ou vídeo; o resto (texto colado) fica para o campo. Um item que não pôde ser lido, ou que passa do limite,
-     * chega com [OutgoingFile.unavailable]. Roda na thread principal, dentro da entrega do conteúdo.
+     * chega com [OutgoingFile.unavailable]. Roda na thread principal; a entrega de uma foto JPEG que o EXIF manda girar espera
+     * a plataforma deixá-la em pé, então chega um instante depois da entrega do conteúdo, e as outras chegam dentro dela.
      */
-    fun receiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier
+    @Composable
+    fun rememberReceiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier
 
     // 0.9.0 · item 14 (links externos)
 

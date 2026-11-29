@@ -42,6 +42,9 @@
 - The location a JPEG photo carries is now removed when the photo is sent,
   from the gallery, a file, the keyboard or the camera. Before, the app only
   warned that the photo had it.
+- Photos taken upright no longer show lying on their side in the conversation
+  and in other apps: a JPEG marked as rotated is rewritten upright when it is
+  attached.
 - Reply previews, the inbox, search results, the pinned list and the last
   message of a direct conversation show the server's emojis as images instead
   of `:name:`.

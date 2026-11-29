@@ -128,7 +128,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   anexo. Até 10 arquivos, 100 MB cada e 105 MB somados; os arquivos sobem em
   fluxo, com progresso e botão de cancelar. A localização que uma foto JPEG
   leva (os dados de GPS do EXIF) é tirada no envio, venha a foto de onde vier;
-  o anexo avisa disso antes de você enviar.
+  o anexo avisa disso antes de você enviar. Uma foto JPEG marcada como girada
+  (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
+  regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
+  mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
 - Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
   celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
   nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão

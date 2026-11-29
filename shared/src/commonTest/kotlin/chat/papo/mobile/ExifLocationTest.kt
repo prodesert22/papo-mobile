@@ -51,6 +51,17 @@ internal object Jpeg {
         return header + ifd0 + gps
     }
 
+    /**
+     * O bloco TIFF com o fabricante e a orientação [value] no IFD0 (ou só a orientação, se [first]); a etiqueta é de tipo [type]
+     * com [count] valores, e o valor curto fica no começo do campo de 4 bytes, como o padrão manda nos dois sentidos de byte.
+     */
+    fun orientationTiff(little: Boolean, value: Int, type: Int = 3, count: Int = 1, first: Boolean = false, magic: Int = 42): ByteArray {
+        val header = (if (little) "II".encodeToByteArray() else "MM".encodeToByteArray()) + u16(magic, little) + u32(8, little)
+        val orientation = u16(0x0112, little) + u16(type, little) + u32(count, little) + u16(value, little) + u16(0, little)
+        val entries = if (first) orientation else entry(0x010F, 0, little) + orientation
+        return header + u16(if (first) 1 else 2, little) + entries + u32(0, little)
+    }
+
     fun segment(marker: Int, payload: ByteArray) = byteArrayOf(0xFF.toByte(), marker.toByte()) + u16(payload.size + 2, false) + payload
 
     fun exif(tiff: ByteArray) = segment(0xE1, "Exif".encodeToByteArray() + byteArrayOf(0, 0) + tiff)

@@ -15,14 +15,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.PhotoNormalizer
 import chat.papo.mobile.media.capturedPhoto
 import chat.papo.mobile.media.photoFileName
+import chat.papo.mobile.media.uprightPhoto
 import chat.papo.mobile.ui.components.PlatformImage
+import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -55,21 +59,25 @@ internal fun cameraAppAvailable(context: Context): Boolean {
 }
 
 /**
- * Encerra a captura em curso e entrega o resultado: a foto como anexo, ou o problema. Quem desistiu não recebe nada. Sem
- * captura em curso (o app foi recriado e a memória se foi, ou o bloqueio a apagou) um "tirou" vira [CameraProblem.Failed].
+ * Entrega o resultado de uma captura encerrada ([PhotoCaptureStore.finish]): a foto como anexo, ou o problema. Quem desistiu
+ * não recebe nada. Sem captura em curso (o app foi recriado e a memória se foi, ou o bloqueio a apagou) um "tirou" vira
+ * [CameraProblem.Failed]. A foto que o EXIF manda girar (a de retrato, num celular) é regravada em pé por [normalizer] antes
+ * de chegar a [onPhoto]; se quem espera sai no meio, ela chega como veio.
  */
-internal fun deliverCapture(
-    store: PhotoCaptureStore,
-    completed: Boolean,
+internal suspend fun deliverCapture(
+    finished: PhotoFinish,
     now: Instant,
     decode: suspend (bytes: ByteArray, maxPx: Int) -> PlatformImage?,
+    normalizer: PhotoNormalizer,
     onPhoto: (OutgoingFile) -> Unit,
     onProblem: (CameraProblem) -> Unit,
 ) {
-    when (val finished = store.finish(completed)) {
+    when (finished) {
         is PhotoFinish.Taken -> {
             val bytes = finished.bytes
-            onPhoto(capturedPhoto(photoFileName(now), bytes) { maxPx -> decode(bytes, maxPx) })
+            val name = photoFileName(now)
+            val original = capturedPhoto(name, bytes) { maxPx -> decode(bytes, maxPx) }
+            deliverUpright(original, onPhoto) { normalizer.uprightPhoto(name, bytes, decode) }
         }
         PhotoFinish.TooLarge -> onProblem(CameraProblem.TooLarge)
         PhotoFinish.Lost -> onProblem(CameraProblem.Failed)
@@ -89,25 +97,34 @@ internal fun rememberPhotoCapture(
     context: Context,
     host: Context,
     images: AndroidImages,
+    normalizer: PhotoNormalizer,
     onPhoto: (OutgoingFile) -> Unit,
     onProblem: (CameraProblem) -> Unit,
 ): (() -> Unit)? {
     val latestPhoto by rememberUpdatedState(onPhoto)
     val latestProblem by rememberUpdatedState(onProblem)
     val available = remember(context) { cameraAppAvailable(context) }
+    // Dona de quem deixa a foto em pé: a composição que a pediu (a foto chega como veio se ela sai no meio).
+    val scope = rememberCoroutineScope()
 
     val capture = rememberLauncherForActivityResult(CaptureToUri) { completed ->
         val token = PhotoCapture.store.activeToken
-        deliverCapture(
-            store = PhotoCapture.store,
-            completed = completed,
-            now = Clock.System.now(),
-            decode = { bytes, maxPx -> images.decode(bytes, maxPx, animate = false) },
-            onPhoto = latestPhoto,
-            onProblem = latestProblem,
-        )
+        val finished = PhotoCapture.store.finish(completed)
         // A concessão acaba com a captura: o provedor já recusa o endereço, e o sistema não o guarda.
         if (token != null) context.revokeUriPermission(PhotoCapture.uri(context, token), CAPTURE_GRANT)
+        val now = Clock.System.now()
+        val onPhoto = latestPhoto
+        val onProblem = latestProblem
+        scope.launch {
+            deliverCapture(
+                finished = finished,
+                now = now,
+                decode = { bytes, maxPx -> images.decode(bytes, maxPx, animate = false) },
+                normalizer = normalizer,
+                onPhoto = onPhoto,
+                onProblem = onProblem,
+            )
+        }
     }
 
     fun start() {

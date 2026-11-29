@@ -1289,8 +1289,7 @@ private fun Composer(
     val panel = remember { EmojiPanelState(panelScope) }
     // GIF, figurinha e imagem colada vão para os anexos, como os do clipe; na edição e sem permissão de anexar o campo não os pede.
     val platform = LocalPlatformUi.current
-    val latestOnAddFiles by rememberUpdatedState(onAddFiles)
-    val receiveMedia = remember(platform) { platform.receiveMedia { latestOnAddFiles(it) } }
+    val receiveMedia = platform.rememberReceiveMedia(onAddFiles)
 
     // Quanto do teclado está na tela acima da barra de navegação, e a altura em que ele parou da última vez.
     val imeInsets = WindowInsets.ime
