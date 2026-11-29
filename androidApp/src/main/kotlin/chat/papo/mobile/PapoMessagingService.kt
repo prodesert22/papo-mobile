@@ -83,8 +83,12 @@ class PapoMessagingService : FirebaseMessagingService() {
         if (isAppForeground()) return false
         val notification = message.notification
         val push = readPush(notification?.title, notification?.body, message.data, message.sentTime) ?: return false
-        synchronized(recent) { if (!recent.firstSight(message.messageId ?: push.tag)) return true }
+        // A duplicata é pela mensagem do Papo, não pelo id do Firebase: um reenvio do servidor para a mesma mensagem chega com
+        // outro id do Firebase e, numa notificação que junta as mensagens da conversa, viraria uma linha repetida.
+        synchronized(recent) { if (!recent.firstSight(push.messageId)) return true }
         // Já numa thread do Firebase: o que bloqueia aqui não segura a principal. O texto dos botões vem dos recursos, que só têm API suspensa.
+        // O push sai logo; depois, com uma sessão que atende sem a pessoa, espera até 8 s pela imagem de quem escreveu, e o serviço
+        // fica de pé nesse tempo (ver `AppGraph.showPush`).
         return runBlocking { graph.showPush(push) }
     }
 

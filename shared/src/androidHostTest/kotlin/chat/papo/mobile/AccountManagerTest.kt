@@ -8,6 +8,7 @@ import chat.papo.mobile.account.AddAccountResult
 import chat.papo.mobile.account.InvalidServerUrl
 import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
+import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
@@ -308,6 +309,7 @@ class AccountManagerTest {
             override fun cancelConversation(accountId: String, conversationId: String) = Unit
             override fun cancelPushes(accountId: String, conversationId: String) = Unit
             override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+            override suspend fun refinePush(push: PushNotification, detail: PushDetail) = Unit
             override fun moveActionsToUnlock() = Unit
             override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) = Unit
             override fun cancelAccount(accountId: String) = Unit

@@ -5,9 +5,13 @@ import chat.papo.mobile.chat.NotificationOpen
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.RecentPushes
+import chat.papo.mobile.chat.PushText
+import chat.papo.mobile.chat.isPushTagOf
+import chat.papo.mobile.chat.mergePushLines
 import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.chat.readPush
+import chat.papo.mobile.chat.splitPush
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -81,18 +85,104 @@ class PushNotificationTest {
     // A marca
 
     @Test
-    fun aMarcaVemDoCanalEDaMensagemDosDados() {
+    fun aMarcaVemSoDoCanalPoisUmaNotificacaoValePorConversa() {
         val push = readPush("Ana", "oi", dados, null)
 
-        assertEquals("papo:$canal:$mensagem", push?.tag)
-        assertEquals(pushTag(canal, mensagem), push?.tag)
+        assertEquals("papo:$canal", push?.tag)
+        assertEquals(pushTag(canal), push?.tag)
+        // Dois pushes da mesma conversa têm a mesma marca, e por isso a mesma notificação.
+        assertEquals(push?.tag, readPush("Ana", "outra", dados + ("message_id" to "m-2"), null)?.tag)
+        assertTrue(push?.tag != readPush("Ana", "oi", dados + ("channel_id" to "outro-canal"), null)?.tag)
     }
 
     @Test
-    fun aMarcaEAlcancadaPeloComecoDaConversa() {
+    fun aMarcaDeAgoraEAMarcaPorMensagemDoAndroidSaoDaConversa() {
         // É o que `cancelPushes` procura: sem isso o push de um servidor que não marca nunca sairia ao ler.
-        assertTrue(pushTag(canal, mensagem).startsWith(pushTagPrefix(canal)))
-        assertFalse(pushTag(canal, mensagem).startsWith(pushTagPrefix("outro-canal")))
+        assertTrue(isPushTagOf(pushTag(canal), canal))
+        assertTrue(isPushTagOf("papo:$canal:$mensagem", canal))
+        assertTrue("papo:$canal:$mensagem".startsWith(pushTagPrefix(canal)))
+    }
+
+    @Test
+    fun aMarcaDeOutraConversaOuDeNotificacaoDoAppNaoEDaConversa() {
+        assertFalse(isPushTagOf(pushTag("outro-canal"), canal))
+        // Um id que só começa igual não é a mesma conversa.
+        assertFalse(isPushTagOf(pushTag("${canal}x"), canal))
+        assertFalse(isPushTagOf("papo.conta/c:$canal", canal))
+        assertFalse(isPushTagOf(null, canal))
+    }
+
+    // O autor e o texto, como o papo-push monta (full, generic e hidden)
+
+    @Test
+    fun naPreviaFullOAutorSaiDoTextoParaNaoSerRepetido() {
+        assertEquals(PushText("ProDesert22", "Teste"), splitPush("ProDesert22", "ProDesert22: Teste"))
+        assertEquals(PushText("ProDesert22", "oi: tudo bem"), splitPush("ProDesert22", "ProDesert22: oi: tudo bem"))
+    }
+
+    @Test
+    fun naPreviaGenericOTextoEOQueSobraDoAutor() {
+        assertEquals(PushText("Ana", "enviou uma mensagem"), splitPush("Ana", "Ana enviou uma mensagem"))
+    }
+
+    @Test
+    fun naPreviaHiddenOTextoEOCorpoInteiro() {
+        assertEquals(PushText("Ana", "Nova mensagem"), splitPush("Ana", "Nova mensagem"))
+    }
+
+    @Test
+    fun corpoQueSoTemOAutorOuSemTituloFicaInteiro() {
+        assertEquals(PushText("Ana", "Ana: "), splitPush("Ana", "Ana: "))
+        assertEquals(PushText("", "Ana: oi"), splitPush("", "Ana: oi"))
+        assertEquals(PushText("", "  : oi"), splitPush("  ", "  : oi"))
+    }
+
+    @Test
+    fun oPushLeSeparadoOAutorEOTexto() {
+        assertEquals(PushText("Ana", "oi"), readPush("Ana", "Ana: oi", dados, null)?.text)
+    }
+
+    // O id da linha da caixa
+
+    @Test
+    fun oIdDaLinhaDaCaixaSoVemQuandoOServidorOMandouEEValido() {
+        assertNull(readPush("Ana", "oi", dados, null)?.notificationId)
+        assertEquals("n-1", readPush("Ana", "oi", dados + ("notification_id" to "n-1"), null)?.notificationId)
+        assertNull(readPush("Ana", "oi", dados + ("notification_id" to "../x"), null)?.notificationId)
+    }
+
+    // As linhas da notificação da conversa
+
+    private fun merge(existing: List<String>, added: String, max: Int = 5) =
+        mergePushLines(existing, added, max) { it.substringBefore('=') }
+
+    @Test
+    fun doisPushesDoMesmoCanalViramUmaNotificacaoComDuasLinhas() {
+        val lines = merge(merge(emptyList(), "m1=oi"), "m2=tudo bem")
+
+        assertEquals(listOf("m1=oi", "m2=tudo bem"), lines)
+    }
+
+    @Test
+    fun aLinhaDeUmaMensagemJaMostradaSeTrocaNoLugar() {
+        val lines = merge(listOf("m1=oi", "m2=tudo bem"), "m1=oi (com foto)")
+
+        assertEquals(listOf("m1=oi (com foto)", "m2=tudo bem"), lines)
+    }
+
+    @Test
+    fun passadoOTetoSaiemAsLinhasMaisAntigas() {
+        val cheias = (1..5).map { "m$it=x" }
+
+        assertEquals(listOf("m2=x", "m3=x", "m4=x", "m5=x", "m6=x"), merge(cheias, "m6=x"))
+        assertEquals(5, merge(cheias, "m5=y").size)
+    }
+
+    @Test
+    fun linhasSemIdNuncaSeTrocam() {
+        val lines = mergePushLines(listOf("a", "b"), "c", 5) { null }
+
+        assertEquals(listOf("a", "b", "c"), lines)
     }
 
     // O alvo de "Marcar como lida"
@@ -120,6 +210,17 @@ class PushNotificationTest {
             assertEquals(mensagem, target.messageId, "a leitura só precisa do id da mensagem")
             assertEquals(NotificationTarget(mensagem, "2027-01-15T08:00:00Z", approximate = true), target)
         }
+    }
+
+    @Test
+    fun comDoisPushesDaMesmaConversaMarcarComoLidaVaiAteOMaisNovo() {
+        val primeiro = PushNotification(canal, "m-1", "Ana", "Ana: oi", enviadoHa1Min)
+        val segundo = PushNotification(canal, "m-2", "Ana", "Ana: e aí?", enviadoHa1Min + 5_000L)
+
+        // A notificação é a mesma (a marca); a que fica na barra leva as ações do último push.
+        assertEquals(primeiro.tag, segundo.tag)
+        assertEquals("m-2", segundo.actionSpec(agora).target?.messageId)
+        assertEquals("m-2", segundo.target(agora).messageId)
     }
 
     @Test

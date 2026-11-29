@@ -23,6 +23,7 @@ import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.ReadMark
 import chat.papo.mobile.chat.SystemNotifier
@@ -97,6 +98,7 @@ class NotificationDispatcherTest {
         val restores = ArrayList<Triple<String?, String, String?>>()
 
         override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+        override suspend fun refinePush(push: PushNotification, detail: PushDetail) = Unit
         override fun moveActionsToUnlock() = Unit
 
         override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {

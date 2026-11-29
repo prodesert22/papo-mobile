@@ -226,13 +226,11 @@ class NotificationDispatcher(
         val key = authorKeyOf(event) ?: return null
         conversations[conversationId]?.avatars?.get(key)?.let { return it }
         // Mensagem de webhook só vale com o caminho do próprio webhook; as demais, com o autor.
-        val webhookAvatar = webhookAvatarId(event.webhookId, event.externalAuthor?.avatarUrl)
-        val userId = event.authorId.takeIf { event.webhookId == null }
-        if (webhookAvatar == null && userId == null) return null
+        val source = avatarSourceOf(event.authorId, event.webhookId, event.externalAuthor?.avatarUrl) ?: return null
         // No escopo da sessão, não no desta mensagem: passado o prazo o pedido termina e deixa a imagem no cache.
         val request = scope.async {
             try {
-                if (webhookAvatar != null) avatars.ofWebhook(webhookAvatar) else userId?.let { avatars.ofUser(it) }
+                avatars.of(source)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -255,11 +253,7 @@ class NotificationDispatcher(
     }
 
     /** Webhook: o id dele e o nome de quem a ponte diz ser; usuário: o id. Sem nenhum dos dois, o autor não se identifica. */
-    private fun authorKeyOf(event: WsEvent.MessageCreated): String? = when {
-        event.webhookId != null -> "w:${event.webhookId}/${event.externalAuthor?.name.orEmpty()}"
-        event.authorId != null -> "u:${event.authorId}"
-        else -> null
-    }
+    private fun authorKeyOf(event: WsEvent.MessageCreated): String? = authorKeyOf(event.authorId, event.webhookId, event.externalAuthor?.name)
 
     /**
      * Uma conversa direta fechada (ou nova) só volta a existir no app com o `dm_update`, que o servidor manda logo depois

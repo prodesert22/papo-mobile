@@ -15,8 +15,11 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Drafts
 import chat.papo.mobile.chat.EmojiCatalog
 import chat.papo.mobile.chat.MentionBadges
+import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.MessageRetention
+import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.readableChannels
+import chat.papo.mobile.chat.toItem
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationDispatcher
 import chat.papo.mobile.chat.NotificationInbox
@@ -123,6 +126,31 @@ class AccountSession(
     )
     /** Avatares dos webhooks: um pedido ao servidor por sessão, depois o cache de mídia cifrado da conta. */
     val webhookAvatars = WebhookAvatars(api, media, scope)
+    /** A imagem de quem escreve: o mesmo nome e o mesmo pedido da imagem do usuário na conversa; o cache de mídia da conta a guarda cifrada. */
+    private val authorAvatars = object : AuthorAvatars {
+        override suspend fun ofUser(userId: String): ByteArray? {
+            val user = chat.users.value[userId] ?: return null
+            return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { api.avatar(userId) }
+        }
+
+        override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
+    }
+
+    /** Onde as notificações desta conta acham as conversas e os nomes; só o que a conta pode ler. */
+    private val directory = object : ConversationDirectory {
+        override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
+        override fun dm(id: String): Dm? = chat.dms.value.firstOrNull { it.id == id }
+        override fun userName(id: String): String? = chat.users.value[id]?.displayName
+    }
+
+    /**
+     * A conversa e o autor de um push, achados na memória desta conta, na caixa dela e no cache de imagens dela; ver
+     * [PushSenderResolver]. Nulo onde a plataforma não notifica.
+     */
+    val pushSender: PushSenderAccount? = notifications?.let { system ->
+        InboxPushSender(accountId, inbox, { api.notifications(userId).notifications.map { it.toItem() } }, authorAvatars, directory, accountInfo, system.texts)
+    }
+
     /** O que as ações das notificações fazem nesta conta: a leitura e a fila de envio são do `ChatStore` dela. */
     private val conversationActions = object : ConversationActions {
         override fun canReply(conversationId: String, kind: ConversationKind): Boolean =
@@ -150,20 +178,8 @@ class AccountSession(
             readMarks = chat.readMarks,
             inbox = inbox,
             prefs = notificationPrefs,
-            directory = object : ConversationDirectory {
-                override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
-                override fun dm(id: String): Dm? = chat.dms.value.firstOrNull { it.id == id }
-                override fun userName(id: String): String? = chat.users.value[id]?.displayName
-            },
-            avatars = object : AuthorAvatars {
-                // O mesmo nome e o mesmo pedido da imagem do usuário na conversa: o cache de mídia da conta a guarda cifrada.
-                override suspend fun ofUser(userId: String): ByteArray? {
-                    val user = chat.users.value[userId] ?: return null
-                    return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { api.avatar(userId) }
-                }
-
-                override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
-            },
+            directory = directory,
+            avatars = authorAvatars,
             viewing = chat.viewingChannel,
             mentionCount = { id -> mentions.mentions.value.let { it.perChannel[id] ?: it.perDm[id] ?: 0 } },
             notifier = system.notifier,

@@ -306,7 +306,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   unlocked. With the app lock on and the app locked, the two buttons stay and
   ask for your fingerprint before acting; the app does not open and locks
   again afterwards. A push shown with the app closed or in the background has
-  the same two buttons, with the text the server sent and no pictures. Tapping
+  the same two buttons, and the messages of a conversation pile up as lines of
+  one notification. When the app can reach the account without you (it is
+  open, or the app lock is off), it then turns the push, without ringing
+  again, into the same notification it builds itself: "Servidor #canal" as the
+  title, the server's picture, and the name and picture of who wrote each
+  line, for people and webhooks. With the app lock on and the app locked it
+  cannot read anything of the account, so the push keeps the text the server
+  sent (who wrote, by user name, and the message) and no pictures. Tapping
   a notification opens the message, after the unlock when the app lock is on.
   Each
   account has its own

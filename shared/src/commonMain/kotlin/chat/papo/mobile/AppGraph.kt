@@ -21,6 +21,10 @@ import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PermissionSnapshot
 import chat.papo.mobile.chat.PushNotification
+import chat.papo.mobile.chat.PushSenderAccount
+import chat.papo.mobile.chat.PushSenderAccounts
+import chat.papo.mobile.chat.PushSenderEnvironment
+import chat.papo.mobile.chat.PushSenderResolver
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.chat.actionVariant
@@ -385,15 +389,43 @@ class AppGraph(private val platform: PlatformDeps) {
             accounts.session(accountId)?.chat?.outbox?.first { !hasOutgoing(it, conversationId) }
         }
 
-        override suspend fun awaitReady(accountId: String, conversationId: String) {
-            val chat = accounts.session(accountId)?.chat ?: return
-            // Os canais, as diretas e as permissões guardadas saem do banco da conta logo depois de a sessão abrir, sem rede.
-            withTimeoutOrNull(ACTION_READY_LIMIT) {
-                combine(chat.channels, chat.dms, chat.access) { channels, dms, access ->
-                    access != PermissionSnapshot.EMPTY && (channels.any { it.id == conversationId } || dms.any { it.id == conversationId })
-                }.first { it }
-            }
+        override suspend fun awaitReady(accountId: String, conversationId: String) = awaitConversationReady(accountId, conversationId)
+    }
+
+    /**
+     * Espera a conta [accountId] ter lido do banco dela a conversa, as permissões e os usuários; com teto
+     * ([ACTION_READY_LIMIT]), sem rede. Os usuários entram porque é por eles que a foto de quem escreveu é achada: sem a
+     * lista, a notificação de um push sairia com a inicial no lugar da foto.
+     */
+    private suspend fun AppSession.awaitConversationReady(accountId: String, conversationId: String) {
+        val chat = accounts.session(accountId)?.chat ?: return
+        // Os canais, as diretas, as permissões e os usuários guardados saem do banco da conta logo depois de a sessão abrir.
+        withTimeoutOrNull(ACTION_READY_LIMIT) {
+            combine(chat.channels, chat.dms, chat.access, chat.users) { channels, dms, access, users ->
+                access != PermissionSnapshot.EMPTY && users.isNotEmpty() &&
+                    (channels.any { it.id == conversationId } || dms.any { it.id == conversationId })
+            }.first { it }
         }
+    }
+
+    /**
+     * Abre a sessão sem a pessoa, só com o bloqueio desligado, e a devolve; nulo se não abriu. É o caminho do receptor de boot, sem
+     * biometria. Sem tela nem serviço, ninguém precisa do tempo real desta sessão: ele ligou ao abrir, e sem desligar duplicaria, no
+     * app, o aviso que o push já deu. Os pedidos de quem a abriu seguem pelo cliente da conta, que não usa o tempo real.
+     */
+    private suspend fun openSessionWithoutUser(): AppSession? {
+        if (!backgroundSession.openWithoutUser()) return null
+        val session = servingSession() ?: return null
+        if (!visible && background?.running?.value != true) session.accounts.setForeground(false)
+        return session
+    }
+
+    private fun AppSession.asPushSenderAccounts(): PushSenderAccounts = object : PushSenderAccounts {
+        override suspend fun accountsWith(conversationId: String): List<String> = accounts.conversationHolders(conversationId)
+
+        override fun account(accountId: String): PushSenderAccount? = accounts.session(accountId)?.pushSender
+
+        override suspend fun awaitReady(accountId: String, conversationId: String) = awaitConversationReady(accountId, conversationId)
     }
 
     private val actionEnvironment = object : ActionEnvironment {
@@ -401,15 +433,7 @@ class AppGraph(private val platform: PlatformDeps) {
 
         override fun serving(): ActionAccounts? = servingSession()?.asActionAccounts()
 
-        override suspend fun openWithoutUser(): ActionAccounts? {
-            // O mesmo caminho do receptor de boot: só com o bloqueio desligado, sem biometria.
-            if (!backgroundSession.openWithoutUser()) return null
-            val session = servingSession() ?: return null
-            // Sem tela nem serviço, ninguém precisa do tempo real desta sessão: ele ligou ao abrir, e sem desligar duplicaria, no
-            // app, o aviso que o push já deu. O pedido da ação segue pelo cliente da conta, que não usa o tempo real.
-            if (!visible && background?.running?.value != true) session.accounts.setForeground(false)
-            return session.asActionAccounts()
-        }
+        override suspend fun openWithoutUser(): ActionAccounts? = openSessionWithoutUser()?.asActionAccounts()
 
         override suspend fun unlock(prompt: AuthPrompt): ActionAccounts? {
             lock.start()
@@ -451,14 +475,40 @@ class AppGraph(private val platform: PlatformDeps) {
      */
     val notificationActions = NotificationActionSink { action -> notificationActionRunner.run(action) }
 
+    /** Acha quem escreveu cada push, para a notificação ganhar a imagem dele; só com uma sessão sem a pessoa (ver [PushSenderResolver]). */
+    private val pushSenders = PushSenderResolver(
+        env = object : PushSenderEnvironment {
+            override val lockEnabled: Boolean get() = lock.lockEnabled.value
+
+            override fun serving(): PushSenderAccounts? = servingSession()?.asPushSenderAccounts()
+
+            override suspend fun openWithoutUser(): PushSenderAccounts? = openSessionWithoutUser()?.asPushSenderAccounts()
+        },
+        scope = scope,
+        // A escolha de privacidade e a permissão são lidas a cada push: a notificação escondida não ganha nome nem foto de ninguém.
+        enabled = { platform.notifier?.isPermissionGranted() == true && !platform.notificationPrivacy.content.value.genericAlways },
+    )
+
     /**
      * Mostra o push de uma mensagem como notificação do app, com "Marcar como lida" e "Responder". Roda sem sessão: os botões
      * vão para o receptor se uma sessão (ou o app sem bloqueio) os atende sem tela, e para a activity que pede a digital se
      * só ela abre a sessão. Falso se a plataforma não notifica, e então o Android mostra o push sozinho.
+     *
+     * O push sai primeiro, como veio (uma notificação por conversa, com as mensagens em linhas). Só depois, e só se uma sessão
+     * atende sem a pessoa (aberta, ou o app sem bloqueio), a notificação é refeita sem tocar de novo com o que a conta sabe da
+     * conversa (título "Servidor #canal", foto do servidor, nome e foto de quem escreveu); isso espera, no máximo,
+     * [PushSenderResolver.LIMIT]. Nenhuma falha da busca muda o resultado: o push já está na barra.
      */
     suspend fun showPush(push: PushNotification): Boolean {
         val notifier = platform.notifier ?: return false
         notifier.postPush(push, actionVariant(sessionOpen = servingSession() != null, lockEnabled = lock.lockEnabled.value))
+        try {
+            pushSenders.detailOf(push)?.let { notifier.refinePush(push, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // O push já saiu como chegou; nada do que a busca viu vai para registro (regra 5).
+        }
         return true
     }
 

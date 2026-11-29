@@ -102,8 +102,9 @@ data class ConversationNotification(
 )
 
 /**
- * O começo da marca (`tag`) que o servidor põe na notificação de push de cada mensagem da conversa [conversationId]:
- * `papo:<canal>:<mensagem>`. Cada mensagem tem a sua, e as de uma conversa se acham por este começo.
+ * O começo da marca (`tag`) que o servidor põe na notificação de push de cada mensagem da conversa [conversationId], quando o
+ * Android mostra o push sozinho: `papo:<canal>:<mensagem>`. Cada mensagem tem a sua. A notificação que o app monta de um push
+ * é uma por conversa ([pushTag]); [isPushTagOf] acha as duas.
  */
 fun pushTagPrefix(conversationId: String): String = "papo:$conversationId:"
 
@@ -123,18 +124,28 @@ interface SystemNotifier {
     fun cancelConversation(accountId: String, conversationId: String)
 
     /**
-     * Tira as notificações de push da conversa [conversationId] que o app mostrou ([postPush], sempre marcadas com
-     * [pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o mesmo id em outra conta
-     * só existiria no mesmo servidor, onde é a mesma conversa.
+     * Tira as notificações de push da conversa [conversationId], a que o app montou ([postPush], marcada com [pushTag]) e as
+     * que o Android mostrou sozinho ([pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o
+     * mesmo id em outra conta só existiria no mesmo servidor, onde é a mesma conversa.
      */
     fun cancelPushes(accountId: String, conversationId: String)
 
     /**
      * Mostra a notificação de um push de mensagem, no lugar do aviso que o Android mostraria sozinho, com "Marcar como
-     * lida" e "Responder". Roda sem sessão e até com o app bloqueado: só lê o que o push traz e as escolhas de privacidade
-     * que não são dados de conta. [variant] diz por onde os botões chegam ao app. Sem permissão, não faz nada.
+     * lida" e "Responder". Uma notificação por conversa ([pushTag]): se a conversa já tem a notificação na barra, a mensagem
+     * entra nela como mais uma linha (até [NotificationDispatcher.MAX_LINES]) e toca de novo. Roda sem sessão e até com o app
+     * bloqueado: só lê o que o push traz, o que a própria notificação já mostra e as escolhas de privacidade que não são dados
+     * de conta (nada é guardado fora da notificação). [variant] diz por onde os botões chegam ao app. Sem permissão, não faz nada.
      */
     suspend fun postPush(push: PushNotification, variant: ActionVariant)
+
+    /**
+     * Refaz, sem tocar de novo, a linha que [postPush] acabou de pôr e o cabeçalho da notificação com o que uma sessão sabe da
+     * conversa ([detail]): título "Servidor #canal", foto do servidor e a foto e o nome de quem escreveu. Só troca a
+     * notificação que ainda está na barra e cuja linha mais nova é a deste push: se a pessoa já a tocou ou a dispensou, ou outro
+     * push a trocou, não faz nada. Com o conteúdo das notificações escondido não muda nada.
+     */
+    suspend fun refinePush(push: PushNotification, detail: PushDetail)
 
     /**
      * O app bloqueou e a sessão vai fechar: troca, nas notificações que estão na barra, o caminho de "Marcar como lida" e

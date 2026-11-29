@@ -63,6 +63,11 @@
   notifications show. With the app lock on and the app locked, an action asks
   for your fingerprint, acts without opening the app, and the app locks again.
   Reading a conversation clears its push notifications on any server.
+- Push notifications of the same conversation now pile up as lines of one
+  notification instead of one notification per message. When the app can
+  reach the account without your fingerprint, it turns the push into the full
+  notification: "Servidor #canal", the server's picture and the name and
+  picture of who wrote, for people and webhooks.
 - New option "Notificações em segundo plano", in the app settings, off by
   default: it keeps the connection open while the app is off the screen, so
   messages notify without push, with the server's name, pictures and the two

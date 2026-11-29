@@ -306,8 +306,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   oculto. As duas pedem o celular desbloqueado. Com o bloqueio do app ligado e o
   app bloqueado, os dois botões continuam e pedem a sua digital antes de agir;
   o app não abre e volta a ficar bloqueado depois. O push mostrado com o app
-  fechado ou em segundo plano tem os mesmos dois botões, com o texto que o
-  servidor mandou e sem imagens. Tocar numa notificação abre a mensagem, depois
+  fechado ou em segundo plano tem os mesmos dois botões, e as mensagens de uma
+  conversa se juntam em linhas de uma notificação só. Quando o app alcança a
+  conta sem você (está aberto, ou o bloqueio do app está desligado), ele
+  depois transforma o push, sem tocar de novo, na mesma notificação que ele
+  monta: título "Servidor #canal", a foto do servidor e o nome e a foto de quem
+  escreveu cada linha, para pessoas e webhooks. Com o bloqueio do app ligado e
+  o app bloqueado ele não consegue ler nada da conta, então o push fica com o
+  texto que o servidor mandou (quem escreveu, pelo nome de usuário, e a
+  mensagem) e sem imagens. Tocar numa notificação abre a mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
