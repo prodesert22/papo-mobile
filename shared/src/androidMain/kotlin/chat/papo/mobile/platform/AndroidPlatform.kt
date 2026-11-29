@@ -87,6 +87,8 @@ fun createAndroidGraph(
             realtimeLog = LogcatDiagnosticLog(REALTIME_LOG_TAG),
             background = AndroidBackgroundService(app, notificationIcon),
             batteryExemption = AndroidBatteryExemption(app, activities),
+            notificationCacheStore = AndroidNotificationCacheStore(app),
+            avatarShrinker = AndroidAvatarShrinker(),
         ),
     )
     // O que ficou para outros aplicativos lerem (Compartilhar) e a foto que a câmera ainda escrevia não sobrevivem ao bloqueio

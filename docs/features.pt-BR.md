@@ -312,9 +312,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   depois transforma o push, sem tocar de novo, na mesma notificação que ele
   monta: título "Servidor #canal", a foto do servidor e o nome e a foto de quem
   escreveu cada linha, para pessoas e webhooks. Com o bloqueio do app ligado e
-  o app bloqueado ele não consegue ler nada da conta, então o push fica com o
-  texto que o servidor mandou (quem escreveu, pelo nome de usuário, e a
-  mensagem) e sem imagens. Tocar numa notificação abre a mensagem, depois
+  o app bloqueado ele não consegue ler a conta, então usa um pequeno cache
+  cifrado do que as notificações já mostraram (nomes do servidor e dos canais,
+  nomes de exibição e fotos de até 40 autores recentes), que abre sem a
+  digital: o push ganha o mesmo visual para quem já apareceu numa notificação,
+  e fica com o texto do servidor (nome de usuário e mensagem) e uma inicial
+  para os demais. Ocultar o conteúdo das notificações desliga e apaga o cache.
+  Tocar numa notificação abre a mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone

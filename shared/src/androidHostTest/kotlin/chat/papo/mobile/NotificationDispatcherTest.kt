@@ -130,6 +130,7 @@ class NotificationDispatcherTest {
         val channels = HashMap<String, Channel>()
         val dms = HashMap<String, Dm>()
         val names = HashMap<String, String>()
+        val usernames = HashMap<String, String>()
 
         /** O canal que faz a consulta falhar, como uma plataforma ou um conteúdo que dá erro. */
         var failOn: String? = null
@@ -139,6 +140,7 @@ class NotificationDispatcherTest {
         }
         override fun dm(id: String): Dm? = dms[id]
         override fun userName(id: String): String? = names[id]
+        override fun username(id: String): String? = usernames[id]
     }
 
     /** As imagens de mentira: o que cada pedido pediu, quanto demora e se falha. */
@@ -206,6 +208,7 @@ class NotificationDispatcherTest {
         val directory = Directory()
         val avatars = FakeAvatars()
         val actions = FakeActions()
+        val memory = RecordingMemory()
         val viewing = MutableStateFlow<String?>(null)
         var unread = HashMap<String, Int>()
         var account = NotificationAccountInfo("Servidor", serverIcon = null, username = "eu", multipleAccounts = false)
@@ -232,12 +235,14 @@ class NotificationDispatcherTest {
             scope = scope.backgroundScope,
             timeSource = scope.testScheduler.timeSource,
             clock = { Instant.fromEpochMilliseconds(1_800_000_000_000) + scope.testScheduler.currentTime.milliseconds },
+            memory = memory,
         )
 
         init {
             directory.channels["c1"] = Channel("c1", "geral", ChannelType.Text, 0, null, null, null, null, null, null, null, null)
             directory.dms["d1"] = Dm("d1", ANA, null, null, null, 0)
             directory.names[ANA] = "Ana"
+            directory.usernames[ANA] = "ana"
         }
 
         fun send(event: WsEvent) {
@@ -1922,5 +1927,98 @@ class NotificationDispatcherTest {
         assertTrue(post.alert)
         assertEquals("m2", post.target.messageId)
         assertEquals(listOf("Ana", "Você", "Ana"), post.messages.map { it.author })
+    }
+
+    // O que fica para um push sem sessão (o cache das notificações)
+
+    @Test
+    fun aNotificacaoDeUmCanalDeixaNoCacheOServidorOCanalEOAutorComONomeDeUsuarioEAImagem() = runTest {
+        val f = fixture()
+        f.avatars.users[ANA] = image
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val (account, update) = f.memory.updates.single()
+        assertEquals("conta-a", account)
+        assertEquals("Servidor", update.server?.name)
+        assertEquals("eu", update.server?.username)
+        assertEquals(setOf("c1"), update.conversations.keys)
+        assertEquals(ConversationKind.Channel, update.conversations.getValue("c1").kind)
+        assertEquals("geral", update.conversations.getValue("c1").name)
+        assertNull(update.conversations.getValue("c1").peerId)
+        val author = update.authors.single()
+        assertEquals("u:$ANA", author.key)
+        assertEquals("ana", author.pushName)
+        assertEquals("Ana", author.displayName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun aNotificacaoDeUmaConversaDiretaDeixaAPessoaDoOutroLado() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        val update = f.memory.updates.single().second
+        assertEquals(ConversationKind.Dm, update.conversations.getValue("d1").kind)
+        assertEquals("Ana", update.conversations.getValue("d1").name)
+        assertEquals(ANA, update.conversations.getValue("d1").peerId)
+        assertEquals("u:$ANA", update.authors.single().key)
+    }
+
+    @Test
+    fun autorSemNomeDeUsuarioConhecidoNaoVaiParaOCacheMasAConversaVai() = runTest {
+        val f = fixture()
+        f.directory.usernames.clear()
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val update = f.memory.updates.single().second
+        assertEquals(emptyList(), update.authors)
+        assertEquals(setOf("c1"), update.conversations.keys)
+    }
+
+    @Test
+    fun webhookVaiParaOCacheComONomeQueOPushMostra() = runTest {
+        val f = fixture()
+        f.avatars.webhooks["wh-1"] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", "/webhooks/wh-1/avatar")))
+        runCurrent()
+
+        val author = f.memory.updates.single().second.authors.single()
+        assertEquals("w:wh-1/Robô", author.key)
+        assertEquals("Robô", author.pushName)
+        assertEquals("Robô", author.displayName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun aRespostaDoProprioUsuarioNaoVaiParaOCacheComoAutor() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertTrue(f.memory.updates.size >= 2)
+        assertEquals(setOf("u:$ANA"), f.memory.updates.flatMap { it.second.authors }.map { it.key }.toSet())
+    }
+
+    @Test
+    fun cacheQueFalhaNaoMudaANotificacao() = runTest {
+        val f = fixture()
+        f.memory.failure = IllegalStateException("disco cheio")
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+        assertEquals(0, f.memory.updates.size)
     }
 }

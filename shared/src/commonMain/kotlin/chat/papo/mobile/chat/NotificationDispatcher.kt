@@ -32,6 +32,9 @@ interface ConversationDirectory {
 
     /** O nome de exibição do usuário [id], se o app o conhece. */
     fun userName(id: String): String?
+
+    /** O nome de usuário de [id] (o que o servidor põe no título do push), se o app o conhece; sem ele o autor não vai para o [NotificationCache]. */
+    fun username(id: String): String? = null
 }
 
 /**
@@ -104,6 +107,8 @@ class NotificationDispatcher(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** O relógio do aparelho, só para dar hora à resposta do próprio usuário. */
     private val clock: () -> Instant = { Clock.System.now() },
+    /** Onde as notificações montadas deixam o que um push sem sessão precisará (ver [NotificationCache]); nulo onde a plataforma não tem. */
+    private val memory: NotificationMemory? = null,
 ) : AccountNotificationActions {
     private class Tracked(
         val messageId: String,
@@ -415,6 +420,40 @@ class NotificationDispatcher(
         conversation.alertNext = false
         conversation.lastPost = timeSource.markNow()
         outbox.trySend { notifier.post(notification) }
+        remember(conversationId, conversation, lines, info)
+    }
+
+    /**
+     * Deixa no cache das notificações o que esta notificação mostra e um push sem sessão vai precisar: o servidor, a conversa e
+     * quem escreveu (com a imagem, se a tem). Fora da fila de notificações, para não atrasar a próxima; o cache não regrava o que
+     * não mudou. Uma falha aqui não muda nada na notificação.
+     */
+    private fun remember(conversationId: String, conversation: Conversation, lines: List<NotificationLine>, info: NotificationAccountInfo) {
+        val memory = memory ?: return
+        val update = NotificationCacheUpdate(
+            server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image),
+            conversations = mapOf(conversationId to CachedConversationInput(conversation.kind, conversation.title, conversation.peerId)),
+            authors = lines.mapNotNull(::cachedAuthorOf).distinctBy { it.key },
+        )
+        scope.launch {
+            try {
+                memory.update(accountId, update)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // O cache é um extra: o conteúdo é de fora e a plataforma pode falhar; nada disto vai para o registro (regra 5).
+            }
+        }
+    }
+
+    /**
+     * Quem escreveu [line], como o cache o guarda. O título de um push é o nome de usuário (ou o nome do webhook), não o nome de
+     * exibição que a linha mostra: sem o nome de usuário conhecido, o autor não entra.
+     */
+    private fun cachedAuthorOf(line: NotificationLine): CachedAuthorInput? {
+        val key = line.authorKey?.takeUnless { line.fromMe } ?: return null
+        val pushName = if (key.startsWith("u:")) directory.username(key.removePrefix("u:")) else line.author
+        return pushName?.let { CachedAuthorInput(key, it, line.author, line.avatar?.image) }
     }
 
     /** Chame no escopo da sessão (a mesma thread do resto): as ações mexem no que o despachante guarda. */

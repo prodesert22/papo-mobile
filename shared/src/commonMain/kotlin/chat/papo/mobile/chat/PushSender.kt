@@ -3,6 +3,7 @@ package chat.papo.mobile.chat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -60,7 +61,8 @@ data class PushConversation(
 /**
  * O push refeito com o que uma sessão sabe, no padrão das notificações que o app monta: o título da conversa ([heading]:
  * `Servidor #canal`, ou o nome da pessoa), o ícone grande (foto do servidor, ou da pessoa numa conversa direta) e a linha
- * de quem escreveu, com nome e foto. Só vive na memória e vai para a notificação; nada é guardado (regra 8).
+ * de quem escreveu, com nome e foto. Só vive na memória e vai para a notificação; o que fica guardado para um push sem sessão é
+ * só o que o [NotificationCache] guarda, cifrado (regra 8, com a exceção dele).
  */
 data class PushDetail(
     val kind: ConversationKind,
@@ -197,8 +199,8 @@ interface PushSenderEnvironment {
  * Refaz o push de uma conversa com o que uma sessão sabe dela ([PushDetail]), depois de o push já estar na barra (nada aqui
  * atrasa ou perde um push). O push traz só o canal e a mensagem, então:
  *  1. só há sessão sem a pessoa: aberta, ou aberta sem a pessoa com o bloqueio desligado ([actionAccess]). Com o bloqueio
- *     ligado e sem sessão não se faz nada: o nome do servidor e do canal, o cookie e o cache da conta só abrem com a digital
- *     (regras 7 e 8), e o push fica como chegou;
+ *     ligado e sem sessão o banco, o cookie e o cache de mídia da conta só abrem com a digital (regras 7 e 8) e não se lê nada
+ *     deles; o push fica como chegou, ou refeito pelo [NotificationCache] (ver abaixo);
  *  2. a conta é a única do aparelho que conhece o canal (regra 4); nenhuma, ou mais de uma, e o push fica como chegou;
  *  3. a conversa é a que a conta conhece; o autor é o da linha da caixa dessa conta com `message_id` do push, e
  *     [avatarSourceOf] diz de onde vem a imagem, com a regra do despachante: nunca um endereço de terceiro. Sem a linha ou
@@ -210,6 +212,10 @@ interface PushSenderEnvironment {
  * buscam nada, para uma rede parada não atrasar, um a um, os pushes seguintes (o serviço do FCM os entrega numa thread só).
  *
  * [enabled] diz se vale buscar: não vale com o conteúdo das notificações escondido nem sem permissão de notificar.
+ *
+ * Exceção ao passo 1, por decisão do mantenedor: sem nenhuma sessão ao alcance, [withoutSession] (o [NotificationCache], que a
+ * plataforma guarda cifrado com uma chave que não exige a digital) refaz o push só com o que as notificações já mostraram antes.
+ * Com uma sessão ao alcance ele nunca é lido: o que a sessão sabe é sempre mais novo, e é ela que o enche ([memory]).
  */
 class PushSenderResolver(
     private val env: PushSenderEnvironment,
@@ -217,6 +223,10 @@ class PushSenderResolver(
     private val enabled: () -> Boolean,
     private val limit: Duration = LIMIT,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** Onde o push refeito com uma sessão deixa o que um push sem sessão precisará; nulo sem o cache. */
+    private val memory: NotificationMemory? = null,
+    /** O push refeito sem sessão, pelo cache; nulo sem o cache, e então o push fica como chegou. */
+    private val withoutSession: (suspend (PushNotification) -> PushDetail?)? = null,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     /** Quando a última busca estourou o teto; só mexe quem roda no [scope] (a thread do grafo). */
@@ -235,7 +245,7 @@ class PushSenderResolver(
         val started = timeSource.markNow()
         return try {
             // Abrir a sessão é local e não se interrompe no meio: o teto só vale para o que vem depois.
-            val accounts = reach() ?: return null
+            val accounts = reach() ?: return withTimeoutOrNull(limit - started.elapsedNow()) { withoutSession?.invoke(push) }
             val found = withTimeoutOrNull(limit - started.elapsedNow()) { Found(find(accounts, push)) }
             if (found == null) stalledAt = timeSource.markNow()
             found?.detail
@@ -264,7 +274,25 @@ class PushSenderResolver(
         val row = optional { account.rowOf(push) }?.takeIf { it.channelId == push.channelId }
         val source = if (row != null) avatarSourceOf(row.authorId, row.webhookId, row.externalAuthor?.avatarUrl) else conversation.peerId?.let(AvatarSource::User)
         val avatar = source?.let { optional { account.avatar(it) } }?.let(::NotificationAvatar)
-        return pushDetailOf(push, conversation, row, account.texts, account::userName, source, avatar, nowMillis())
+        return pushDetailOf(push, conversation, row, account.texts, account::userName, source, avatar, nowMillis()).also { remember(push, conversation, it) }
+    }
+
+    /**
+     * Deixa no cache o que o push refeito mostra, para o próximo push da conversa sem sessão. O título do push é o nome que o
+     * servidor deu ao autor, e o par com o nome de exibição e a foto vem de um push de verdade. No escopo do grafo, depois do push
+     * refeito: gravar não atrasa nem muda a notificação.
+     */
+    private fun remember(push: PushNotification, conversation: PushConversation, detail: PushDetail) {
+        val memory = memory ?: return
+        val key = detail.line.authorKey?.takeIf { push.title.isNotBlank() }
+        val update = NotificationCacheUpdate(
+            server = CachedServerInput(conversation.info.serverName, conversation.info.username, conversation.info.serverIcon?.image),
+            conversations = mapOf(push.channelId to CachedConversationInput(conversation.kind, conversation.name, conversation.peerId)),
+            authors = listOfNotNull(key?.let { CachedAuthorInput(it, push.title, detail.line.author, detail.line.avatar?.image) }),
+        )
+        scope.launch {
+            optional { memory.update(conversation.accountId, update) }
+        }
     }
 
     /** O que falha (rede, 429, imagem recusada) vira ausência: o push sai sem aquilo. O cancelamento segue adiante. */

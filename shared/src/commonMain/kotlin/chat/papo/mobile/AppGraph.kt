@@ -8,11 +8,14 @@ import chat.papo.mobile.account.AccountStore
 import chat.papo.mobile.chat.AccountNotificationActions
 import chat.papo.mobile.chat.ActionAccounts
 import chat.papo.mobile.chat.ActionEnvironment
+import chat.papo.mobile.chat.AvatarShrinker
 import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.chat.BackgroundService
 import chat.papo.mobile.chat.BackgroundSession
 import chat.papo.mobile.chat.BatteryExemption
 import chat.papo.mobile.chat.NotificationAction
+import chat.papo.mobile.chat.NotificationCache
+import chat.papo.mobile.chat.NotificationCacheStore
 import chat.papo.mobile.chat.NotificationActionRunner
 import chat.papo.mobile.chat.NotificationActionSink
 import chat.papo.mobile.chat.NotificationOpenRequests
@@ -146,6 +149,13 @@ class PlatformDeps(
     val background: BackgroundService? = null,
     /** A isenção da otimização de bateria, que a tela da opção oferece; null onde a plataforma não tem. */
     val batteryExemption: BatteryExemption? = null,
+    /**
+     * Onde o cache das notificações se guarda, cifrado com uma chave que não exige a digital (exceção às regras 7 e 8, ver
+     * [NotificationCache]); null onde a plataforma não tem, e então um push com o app bloqueado fica como chegou. Vale junto com [avatarShrinker].
+     */
+    val notificationCacheStore: NotificationCacheStore? = null,
+    /** Reduz as imagens que o cache das notificações guarda; null junto com [notificationCacheStore]. */
+    val avatarShrinker: AvatarShrinker? = null,
 )
 
 /** Os textos da notificação da chamada, de `strings.xml`: o serviço da plataforma não tem texto de interface (regra 10). */
@@ -163,6 +173,15 @@ private suspend fun callNoticeTexts() = CallNoticeTexts(
     mute = getString(Res.string.call_notice_mute),
     unmute = getString(Res.string.call_notice_unmute),
     hangup = getString(Res.string.call_hangup),
+)
+
+/** Os textos que a decisão de notificar escreve sozinha, de `strings.xml`: a plataforma e o cache das notificações não têm texto de interface (regra 10). */
+private suspend fun notificationTexts() = NotificationTexts(
+    attachment = getString(Res.string.notif_system_attachment),
+    unknownUser = getString(Res.string.notif_system_unknown_user),
+    emptyMessage = getString(Res.string.notif_system_empty),
+    you = getString(Res.string.notif_you),
+    replyFailed = getString(Res.string.notif_reply_failed),
 )
 
 private val NotInPip: StateFlow<Boolean> = MutableStateFlow(false)
@@ -255,6 +274,26 @@ class AppGraph(private val platform: PlatformDeps) {
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
 
+    /**
+     * O cache das notificações: o que um push precisa para sair com nome e foto com o app bloqueado, sem sessão (exceção às regras 7 e
+     * 8, ver [NotificationCache]). Só existe onde a plataforma o guarda, e só é enchido e lido com permissão de notificar, push no
+     * aparelho e o conteúdo das notificações à mostra; esconder o conteúdo o apaga.
+     */
+    private val notificationCache: NotificationCache? = platform.notificationCacheStore?.let { store ->
+        platform.avatarShrinker?.let { shrinker ->
+            NotificationCache(
+                store = store,
+                shrinker = shrinker,
+                io = platform.dispatchers.io,
+                allowed = {
+                    platform.notifier?.isPermissionGranted() == true && platform.pushTokens?.available == true &&
+                        !platform.notificationPrivacy.content.value.genericAlways
+                },
+                nowMillis = { Clock.System.now().toEpochMilliseconds() },
+            )
+        }
+    }
+
     val lock = AppLock(
         keyStore = platform.keyStore,
         crypto = platform.crypto,
@@ -262,6 +301,8 @@ class AppGraph(private val platform: PlatformDeps) {
         wiper = {
             platform.databases.deleteAll()
             MediaCache.deleteDirectory(platform.mediaDirectory)
+            // Também a chave mestra invalidada: o cache das notificações não depende dela, mas tem nomes e fotos das contas.
+            notificationCache?.wipeNow() ?: platform.notificationCacheStore?.delete()
         },
         scope = scope,
         openSession = ::openSession,
@@ -321,6 +362,12 @@ class AppGraph(private val platform: PlatformDeps) {
     private var visible = false
 
     init {
+        // Esconder o conteúdo das notificações apaga o cache delas (e, enquanto estiver escondido, nada o enche): a escolha vale também para o que fica guardado.
+        notificationCache?.let { cache ->
+            scope.launch {
+                platform.notificationPrivacy.content.collect { if (it.genericAlways) cache.wipe() }
+            }
+        }
         background?.let { notifications ->
             notifications.start()
             scope.launch {
@@ -487,6 +534,9 @@ class AppGraph(private val platform: PlatformDeps) {
         scope = scope,
         // A escolha de privacidade e a permissão são lidas a cada push: a notificação escondida não ganha nome nem foto de ninguém.
         enabled = { platform.notifier?.isPermissionGranted() == true && !platform.notificationPrivacy.content.value.genericAlways },
+        memory = notificationCache,
+        // Sem nenhuma sessão ao alcance (o app bloqueado), só o cache das notificações sabe algo da conversa.
+        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts()) } },
     )
 
     /**
@@ -520,18 +570,7 @@ class AppGraph(private val platform: PlatformDeps) {
             key.fill(0)
         }
         val sessionScope = CoroutineScope(SupervisorJob() + platform.dispatchers.main)
-        val notifications = platform.notifier?.let {
-            SystemNotifications(
-                it,
-                NotificationTexts(
-                    attachment = getString(Res.string.notif_system_attachment),
-                    unknownUser = getString(Res.string.notif_system_unknown_user),
-                    emptyMessage = getString(Res.string.notif_system_empty),
-                    you = getString(Res.string.notif_you),
-                    replyFailed = getString(Res.string.notif_reply_failed),
-                ),
-            )
-        }
+        val notifications = platform.notifier?.let { SystemNotifications(it, notificationTexts()) }
         val accounts = AccountManager(
             store = AccountStore(RegistryDb(driver), platform.dispatchers.io),
             engine = platform.httpEngine,
@@ -559,6 +598,7 @@ class AppGraph(private val platform: PlatformDeps) {
             // Com as notificações em segundo plano o app avisa sozinho: o push do servidor dobraria cada aviso.
             pushSuspended = background?.enabled ?: NeverSuspended,
             realtimeLog = platform.realtimeLog,
+            memory = notificationCache,
         )
         accounts.load()
         val audio = platform.audio?.let { engines ->

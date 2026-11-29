@@ -67,7 +67,10 @@
   notification instead of one notification per message. When the app can
   reach the account without your fingerprint, it turns the push into the full
   notification: "Servidor #canal", the server's picture and the name and
-  picture of who wrote, for people and webhooks.
+  picture of who wrote, for people and webhooks. With the app locked, the
+  same look comes from a small encrypted cache of what earlier notifications
+  showed, for anyone who already appeared in one; hiding the notification
+  content turns it off.
 - New option "Notificações em segundo plano", in the app settings, off by
   default: it keeps the connection open while the app is off the screen, so
   messages notify without push, with the server's name, pictures and the two

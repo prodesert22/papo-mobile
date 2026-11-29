@@ -3,6 +3,7 @@ package chat.papo.mobile.account
 import chat.papo.mobile.chat.MentionTotal
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
+import chat.papo.mobile.chat.NotificationMemory
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.totalOf
 import chat.papo.mobile.core.AppDispatchers
@@ -84,6 +85,8 @@ class AccountManager(
     private val pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
     /** Diagnóstico do tempo real e da renovação da sessão; nulo onde a plataforma não tem um. */
     private val realtimeLog: DiagnosticLog? = null,
+    /** O cache das notificações, que um push sem sessão lê; cada conta o enche e, ao sair, é esquecida nele. Nulo onde a plataforma não tem. */
+    private val memory: NotificationMemory? = null,
 ) {
     private var foreground = true
 
@@ -269,6 +272,14 @@ class AccountManager(
         withContext(NonCancellable) {
             store.delete(accountId)
             withContext(dispatchers.io) { deleteLocalData(accountId) }
+            // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
+            try {
+                memory?.forgetAccount(accountId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // o cache já se apaga sozinho se não abre
+            }
         }
         if (_activeId.value == accountId) select(store.all().firstOrNull()?.first?.id)
     }
@@ -292,7 +303,7 @@ class AccountManager(
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
             notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
-            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log,
+            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log, memory = memory,
         )
         if (foreground) session.start()
         return session
