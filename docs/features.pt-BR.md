@@ -365,9 +365,16 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   dar e tirar cargos, banir e desbanir e, para o dono do servidor, gerar um
   link de redefinição de senha de uso único. Banir também tira do servidor as
   outras contas que usaram o mesmo endereço de rede e recusa a entrada por ele
-  enquanto o banimento durar. Dos canais só dá para mudar o nome e a
-  descrição; criar, ordenar e excluir canais, cargos, webhooks, o registro de
-  auditoria e a edição do servidor ainda não estão no app.
+  enquanto o banimento durar. Canais: criar canal de texto, canal de voz ou
+  categoria, ordenar com os botões de subir e descer, mover um canal para
+  outra categoria, excluir, e definir por cargo quem lê, envia, exclui
+  mensagens dos outros e entra na voz; um canal sem nenhum cargo definido fica
+  aberto a todos. Cargos: criar, editar e excluir, com nome, cor e
+  permissões. O servidor não tem hierarquia de cargos (quem gerencia cargos dá
+  qualquer cargo a qualquer pessoa) e nunca confere a permissão "banir
+  membros", então o app a mostra sem deixar mudar. Quem perde um cargo só fica
+  sabendo pelo servidor na próxima ação recusada ou releitura. Webhooks, o
+  registro de auditoria e a edição do servidor ainda não estão no app.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
 - O tema próprio de um servidor fica só neste celular.

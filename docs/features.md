@@ -365,9 +365,16 @@ release notes in [releases/](../releases/) describe each version's changes.
   roles, ban and unban, and, for the server's owner, create a single-use
   password reset link. Banning also signs out the other accounts that used the
   same network address and refuses sign-in from it while the ban lasts.
-  Channels can only be renamed and described; creating, ordering and deleting
-  channels, roles, webhooks, the audit log and editing the server are not in
-  the app yet.
+  Channels: create a text channel, a voice channel or a category, order them
+  with up and down buttons, move a channel to another category, delete, and
+  set per role who reads, sends, deletes others' messages and joins the
+  voice; a channel with no role set is open to everyone. Roles: create, edit
+  and delete, with name, colour and permissions. The server has no role
+  hierarchy (whoever manages roles can give any role to anyone) and never
+  checks the "ban members" permission, so the app shows it without letting
+  you change it. Someone who loses a role is only told by the server on their
+  next refused action or reload. Webhooks, the audit log and editing the
+  server are not in the app yet.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
 - A server's own theme stays on this phone.

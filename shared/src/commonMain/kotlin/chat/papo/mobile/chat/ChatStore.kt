@@ -395,6 +395,24 @@ class ChatStore(
     }
 
     /**
+     * Relê os canais como [reloadChannels] e também tira do aparelho os que o servidor já não lista, como a sincronização
+     * completa faz: reler só grava o que veio e deixaria um canal excluído por outra pessoa (o evento `channel_delete` perdido)
+     * na lista. É para a administração, que precisa mostrar a lista como o servidor a tem; o resto do app continua com
+     * [reloadChannels], que não corre o risco de uma resposta atrasada tirar um canal que acabou de chegar por evento.
+     */
+    suspend fun reloadChannelsExactly() {
+        val channelList = api.channels()
+        permissions.applyChannels(channelList)
+        withContext(io) {
+            q.transaction {
+                storeChannels(channelList)
+                val listed = channelList.mapTo(HashSet()) { it.id }
+                q.selectChannels().executeAsList().filter { it.id !in listed }.forEach { forgetChannel(it.id) }
+            }
+        }
+    }
+
+    /**
      * Pede a releitura das permissões depois de um 403: o que o app sabia ficou velho (um `PUT /roles` não
      * avisa ninguém). No máximo uma a cada poucos segundos; nada é reenviado (regra 15).
      */

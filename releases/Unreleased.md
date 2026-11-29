@@ -17,7 +17,10 @@
 - Server administration begins: "Administração", in the server settings,
   shows the areas your account may manage. You can add and delete the
   server's emojis, give and take members' roles, ban and unban members and,
-  as the server's owner, create a single-use password reset link.
+  as the server's owner, create a single-use password reset link. You can
+  create, order, move between categories and delete channels and set who has
+  access to each one by role, and create, edit and delete roles with their
+  name, colour and permissions.
 
 ## Messages
 

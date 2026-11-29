@@ -567,7 +567,12 @@ private fun Unlocked(
                 // A sessão entra na chave: a aba aberta numa sessão nunca passa para outra conta.
                 key(accountSession) {
                     val area = AdminArea.entries.firstOrNull { it.name == route.area } ?: AdminArea.entries.first()
-                    ServerAdminScreen(accountSession, area, onBack = { navController.popBackStack() })
+                    ServerAdminScreen(
+                        accountSession,
+                        area,
+                        onBack = { navController.popBackStack() },
+                        onOpenChannelSettings = { channelId -> navController.navigate(ChannelSettingsRoute(route.accountId, channelId)) },
+                    )
                 }
             }
         }

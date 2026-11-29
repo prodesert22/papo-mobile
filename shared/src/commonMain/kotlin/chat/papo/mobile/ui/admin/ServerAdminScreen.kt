@@ -40,7 +40,13 @@ import org.jetbrains.compose.resources.stringResource
  * sobrou e avisa; perdidas todas, avisa e fecha ([onBack]).
  */
 @Composable
-fun ServerAdminScreen(session: AccountSession, initial: AdminArea, onBack: () -> Unit) {
+fun ServerAdminScreen(
+    session: AccountSession,
+    initial: AdminArea,
+    onBack: () -> Unit,
+    /** Abre a tela de edição de nome e descrição de um canal, que já existe fora da administração. */
+    onOpenChannelSettings: (channelId: String) -> Unit,
+) {
     val allowed = rememberAdminAreas(session)
     // O ordinal, não o enum: é o que a plataforma sabe guardar ao girar o aparelho.
     var selectedOrdinal by rememberSaveable { mutableIntStateOf(initial.ordinal) }
@@ -57,7 +63,7 @@ fun ServerAdminScreen(session: AccountSession, initial: AdminArea, onBack: () ->
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { AreaContent(session, access.area) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { AreaContent(session, access.area, onOpenChannelSettings) }
         }
     }
 
@@ -71,11 +77,11 @@ fun ServerAdminScreen(session: AccountSession, initial: AdminArea, onBack: () ->
 
 /** O conteúdo de [area]: cada uma é uma função de um arquivo só dela, para as áreas serem preenchidas sem se tocarem. */
 @Composable
-private fun AreaContent(session: AccountSession, area: AdminArea) {
+private fun AreaContent(session: AccountSession, area: AdminArea, onOpenChannelSettings: (channelId: String) -> Unit) {
     when (area) {
         AdminArea.Server -> OverviewTab(session)
         AdminArea.Roles -> RolesTab(session)
-        AdminArea.Channels -> ChannelsTab(session)
+        AdminArea.Channels -> ChannelsTab(session, onOpenChannelSettings)
         AdminArea.Emojis -> EmojisTab(session)
         AdminArea.Webhooks -> WebhooksTab(session)
         AdminArea.Members -> MembersTab(session)

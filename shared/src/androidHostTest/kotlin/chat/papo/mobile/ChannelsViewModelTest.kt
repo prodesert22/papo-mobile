@@ -1,0 +1,871 @@
+package chat.papo.mobile
+
+import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.admin.AdminConflict
+import chat.papo.mobile.admin.AdminFailure
+import chat.papo.mobile.admin.AdminRolesLoad
+import chat.papo.mobile.admin.MoveDirection
+import chat.papo.mobile.chat.ChannelFlag
+import chat.papo.mobile.chat.ChannelType
+import chat.papo.mobile.data.api.ChannelParent
+import chat.papo.mobile.ui.admin.ChannelAccessLoad
+import chat.papo.mobile.ui.admin.ChannelsViewModel
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * A aba Canais sobre o motor HTTP falso, que segue as regras de posição do servidor: o que cada ação manda, o que ela relê
+ * (o servidor só avisa o canal mexido), o que cada recusa faz, e que nada é repetido sozinho nem em paralelo. O motor responde
+ * em outra thread: os testes esperam por um estado.
+ *
+ * Canais de partida: a "geral" (1, sem categoria), a categoria "Texto" (2) com "dev" (3) e a voz "sala" (4), e a categoria
+ * "Outros" (5) com "livre" (6).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChannelsViewModelTest {
+    private class Fixture(val server: AdminTestServer, val session: AccountSession, val vm: ChannelsViewModel) {
+        fun channel(id: String) = session.chat.channels.value.first { it.id == id }
+        fun fake(id: String) = server.channels.first { it.id == id }
+    }
+
+    private fun AdminTestServer.seed() {
+        channels += FakeChannel("a", "geral", position = 1)
+        channels += FakeChannel("cat1", "Texto", "category", position = 2)
+        channels += FakeChannel("b", "dev", position = 3, parentId = "cat1")
+        channels += FakeChannel("v", "sala", "voice", position = 4, parentId = "cat1")
+        channels += FakeChannel("cat2", "Outros", "category", position = 5)
+        channels += FakeChannel("z", "livre", position = 6, parentId = "cat2")
+    }
+
+    private fun seeded() = AdminTestServer().also { it.seed() }
+
+    /** A sessão do dono já sincronizada, com a aba aberta. */
+    private suspend fun TestScope.open(server: AdminTestServer): Fixture {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val session = TestResources.session(server.engine, this, "boss")
+        session.chat.sync()
+        // `chat.channels` é lido do banco por um fluxo que só anda quando o relógio de teste anda.
+        TestResources.waitUntil { session.chat.channels.value.size == server.channels.size }
+        val vm = ChannelsViewModel(session)
+        // A leitura de abertura da aba.
+        TestResources.waitUntil { server.count("GET /channels") >= 2 }
+        return Fixture(server, session, vm)
+    }
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    /** Deixa rodar o que a tela já pôs em andamento e passa um pedido sentinela pelo motor, para um teste de "nada saiu" valer. */
+    private suspend fun TestScope.settle(fixture: Fixture) {
+        runCurrent()
+        fixture.session.api.dms()
+    }
+
+    private fun json(text: String): JsonElement = Json.parseToJsonElement(text)
+
+    private fun AdminTestServer.lastBody(request: String): JsonElement = json(bodiesOf(request).last())
+
+    // Abrir
+
+    @Test
+    fun abrirAAbaRelEOsCanaisDoServidor() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+
+        // Outro administrador criou um canal: a leitura de abertura o traz.
+        server.channels += FakeChannel("novo", "recém-criado", position = 7)
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.session.chat.channels.value.any { it.id == "novo" } }
+
+        assertFalse(fixture.vm.state.value.loadFailed)
+    }
+
+    @Test
+    fun leituraQueFalhaMarcaAListaComoVelhaENaoRepete() = runTest {
+        val fixture = open(seeded())
+        val reads = fixture.server.count("GET /channels")
+        fixture.server.fail("GET /channels", HttpStatusCode.InternalServerError)
+
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.vm.state.value.loadFailed }
+        settle(fixture)
+
+        assertEquals(reads + 1, fixture.server.count("GET /channels"))
+    }
+
+    // Criar
+
+    @Test
+    fun criarCanalDeTextoMandaTudoRelEFechaOFormulario() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
+        fixture.vm.setName("  novo  ")
+        fixture.vm.setTopic("Uma descrição")
+        fixture.vm.setParent("cat1")
+        fixture.vm.toggleAccessRole("r1")
+        val reads = fixture.server.count("GET /channels")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.form == null }
+
+        assertEquals(
+            json("""{"name":"novo","type":"text","topic":"Uma descrição","parent_id":"cat1","access_roles":["r1"]}"""),
+            fixture.server.lastBody("POST /channels"),
+        )
+        assertTrue(fixture.server.count("GET /channels") > reads)
+        TestResources.waitUntil { fixture.session.chat.channels.value.any { it.name == "novo" && it.parentId == "cat1" } }
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun criarCategoriaNaoMandaDescricaoNemCategoriaNemCargos() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        fixture.vm.setName("Nova")
+        fixture.vm.setTopic("some")
+        fixture.vm.setParent("cat1")
+        fixture.vm.setType(ChannelType.Category)
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.form == null }
+
+        assertEquals(json("""{"name":"Nova","type":"category"}"""), fixture.server.lastBody("POST /channels"))
+    }
+
+    @Test
+    fun criarCanalDeVozMandaOTipoVoice() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        fixture.vm.setType(ChannelType.Voice)
+        fixture.vm.setName("sala 2")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.form == null }
+
+        assertEquals(json("""{"name":"sala 2","type":"voice"}"""), fixture.server.lastBody("POST /channels"))
+    }
+
+    @Test
+    fun formularioSemNomeValidoNaoEnviaNada() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+
+        fixture.vm.create()
+        fixture.vm.setName("a".repeat(33))
+        fixture.vm.create()
+        settle(fixture)
+
+        assertEquals(0, fixture.server.count("POST /channels"))
+        assertTrue(fixture.vm.state.value.form != null)
+    }
+
+    @Test
+    fun nomeEmUsoDeixaOFormularioAbertoComOMotivo() = runTest {
+        val server = seeded().also { it.fail("POST /channels", HttpStatusCode.Conflict, "channel-name-taken") }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("geral")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.Conflict(AdminConflict.ChannelNameTaken), fixture.vm.failure.value)
+        assertTrue(fixture.vm.state.value.form != null)
+        assertEquals(1, server.count("POST /channels"))
+    }
+
+    @Test
+    fun limiteDeCanaisAtingidoTemOMotivoProprio() = runTest {
+        val server = seeded().also { it.fail("POST /channels", HttpStatusCode.Conflict, "channel-limit-reached") }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("mais um")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+
+        assertEquals(AdminFailure.Conflict(AdminConflict.ChannelLimitReached), fixture.vm.failure.value)
+    }
+
+    @Test
+    fun categoriaQueSumiuRelEATiraDoFormulario() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        fixture.vm.openForm()
+        TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
+        fixture.vm.setName("novo")
+        fixture.vm.setParent("cat2")
+        // Outro administrador excluiu a categoria depois de o formulário abrir.
+        server.channels.removeAll { it.id == "z" || it.id == "cat2" }
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null && fixture.vm.state.value.form?.parentId == null }
+
+        assertEquals(AdminFailure.NotFound, fixture.vm.failure.value)
+        assertTrue(fixture.vm.state.value.form != null)
+        assertTrue(fixture.session.chat.channels.value.none { it.id == "cat2" })
+    }
+
+    @Test
+    fun cargoQueSumiuSaiDosCargosDeAcessoDoFormulario() = runTest {
+        val server = seeded().also { it.fail("POST /channels", HttpStatusCode.NotFound) }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
+        fixture.vm.setName("novo")
+        fixture.vm.toggleAccessRole("r1")
+        fixture.vm.toggleAccessRole("cargo-que-nao-existe")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null && fixture.vm.state.value.form?.accessRoles == setOf("r1") }
+
+        assertEquals(setOf("r1"), fixture.vm.state.value.form?.accessRoles)
+    }
+
+    @Test
+    fun criarComLimiteDeRequisicoesNaoRepeteENaoRele() = runTest {
+        val server = seeded().also { it.fail("POST /channels", HttpStatusCode.TooManyRequests) }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+        val reads = server.count("GET /channels")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("POST /channels"))
+        assertEquals(reads, server.count("GET /channels"))
+    }
+
+    @Test
+    fun respostaIncertaAoCriarRelEOsCanaisSemRepetirOPedido() = runTest {
+        val server = seeded().also { it.fail("POST /channels", HttpStatusCode.InternalServerError) }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+        val reads = server.count("GET /channels")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads }
+
+        assertEquals(AdminFailure.Uncertain, fixture.vm.failure.value)
+        assertEquals(1, server.count("POST /channels"))
+    }
+
+    @Test
+    fun falhaAoLerOsCargosDoFormularioOferecePedirDeNovoSemRepetirSozinha() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        server.rolesFail = true
+        val reads = server.count("GET /roles")
+
+        fixture.vm.openForm()
+        TestResources.waitUntil { fixture.vm.state.value.roles == AdminRolesLoad.Failed }
+        settle(fixture)
+
+        assertEquals(reads + 1, server.count("GET /roles"))
+        server.rolesFail = false
+        fixture.vm.loadRoles()
+        TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
+    }
+
+    @Test
+    fun fecharOFormularioApagaOQueFoiDigitado() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+
+        fixture.vm.closeForm()
+
+        assertNull(fixture.vm.state.value.form)
+    }
+
+    // Subir e descer
+
+    @Test
+    fun descerMandaOCanalDeBaixoParaAPosicaoDoDeCimaERelEALista() = runTest {
+        val fixture = open(seeded())
+        val reads = fixture.server.count("GET /channels")
+
+        fixture.vm.move("b", MoveDirection.Down)
+        TestResources.waitUntil { fixture.channel("v").position == 3 && fixture.channel("b").position == 4 }
+
+        assertEquals(json("""{"old_position":4,"new_position":3}"""), fixture.server.lastBody("PUT /channels/v/change_position"))
+        assertTrue(fixture.server.count("GET /channels") > reads)
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun subirMandaOPropriCanal() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.move("v", MoveDirection.Up)
+        TestResources.waitUntil { fixture.channel("v").position == 3 }
+
+        assertEquals(json("""{"old_position":4,"new_position":3}"""), fixture.server.lastBody("PUT /channels/v/change_position"))
+    }
+
+    @Test
+    fun oPrimeiroDaCategoriaNaoSobeENadaVaiAoServidor() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.move("b", MoveDirection.Up)
+        settle(fixture)
+
+        assertTrue(fixture.server.requests.none { it.startsWith("PUT /channels") })
+    }
+
+    @Test
+    fun categoriaSobeEntreCategoriasELevaOsCanaisDela() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.move("cat1", MoveDirection.Down)
+        // "Outros" (5) vai para a posição de "Texto" (2): "Texto" e os canais dela descem um lugar.
+        TestResources.waitUntil { fixture.channel("cat2").position == 2 && fixture.channel("cat1").position == 3 }
+
+        assertEquals(json("""{"old_position":5,"new_position":2}"""), fixture.server.lastBody("PUT /channels/cat2/change_position"))
+        assertEquals("cat1", fixture.channel("b").parentId)
+    }
+
+    @Test
+    fun comBuracosONovoLugarCabeNoTotalDeCanais() = runTest {
+        // Cinco canais, o terceiro foi excluído: posições 1, 2, 4 e 5, total 4.
+        val server = AdminTestServer().also {
+            it.channels += FakeChannel("p1", "um", position = 1)
+            it.channels += FakeChannel("p2", "dois", position = 2)
+            it.channels += FakeChannel("p4", "quatro", position = 4)
+            it.channels += FakeChannel("p5", "cinco", position = 5)
+        }
+        val fixture = open(server)
+
+        fixture.vm.move("p4", MoveDirection.Down)
+        TestResources.waitUntil { fixture.channel("p5").position == 4 && fixture.channel("p4").position == 5 }
+
+        assertEquals(json("""{"old_position":5,"new_position":4}"""), server.lastBody("PUT /channels/p5/change_position"))
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun posicaoAlemDoTotalVaiComoMovimentoInvalidoERelEALista() = runTest {
+        // Posições 4 e 5 com só dois canais: nenhuma troca cabe, e o servidor responde 400.
+        val server = AdminTestServer().also {
+            it.channels += FakeChannel("q4", "quatro", position = 4)
+            it.channels += FakeChannel("q5", "cinco", position = 5)
+        }
+        val fixture = open(server)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.move("q5", MoveDirection.Up)
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads }
+
+        assertEquals(AdminFailure.InvalidMove, fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/q5/change_position"))
+    }
+
+    @Test
+    fun conflitoDePosicaoRelEAListaEAvisa() = runTest {
+        val server = seeded().also { it.fail("PUT /channels/v/change_position", HttpStatusCode.Conflict, "channel-position-conflict") }
+        val fixture = open(server)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.move("b", MoveDirection.Down)
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads }
+
+        assertEquals(AdminFailure.Conflict(AdminConflict.ChannelPositionConflict), fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/v/change_position"))
+    }
+
+    @Test
+    fun movimentoComLimiteDeRequisicoesNaoRepeteENaoRele() = runTest {
+        val server = seeded().also { it.fail("PUT /channels/v/change_position", HttpStatusCode.TooManyRequests) }
+        val fixture = open(server)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.move("b", MoveDirection.Down)
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/v/change_position"))
+        assertEquals(reads, server.count("GET /channels"))
+    }
+
+    @Test
+    fun umaMudancaPorVez() = runTest {
+        val server = seeded()
+        val release = server.hold("PUT /channels/v/change_position")
+        val fixture = open(server)
+
+        fixture.vm.move("b", MoveDirection.Down)
+        TestResources.waitUntil { fixture.vm.busy.value && server.count("PUT /channels/v/change_position") == 1 }
+        fixture.vm.move("b", MoveDirection.Down)
+        fixture.vm.move("v", MoveDirection.Up)
+        fixture.vm.askDelete(fixture.channel("z"))
+        fixture.vm.confirmDelete()
+        release.complete(Unit)
+        TestResources.waitUntil { fixture.channel("v").position == 3 }
+        settle(fixture)
+
+        assertEquals(1, server.requests.count { it.startsWith("PUT /channels") })
+        assertEquals(0, server.count("DELETE /channels/z"))
+    }
+
+    // Mudar de categoria
+
+    @Test
+    fun levarUmCanalParaOutraCategoriaMandaOParentIdEOFimDela() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askMoveToCategory(fixture.channel("a"))
+        assertEquals("a", fixture.vm.state.value.moving?.id)
+        fixture.vm.moveToCategory(ChannelParent.Category("cat2"))
+        TestResources.waitUntil { fixture.channel("a").parentId == "cat2" }
+
+        assertEquals(json("""{"old_position":1,"new_position":6,"parent_id":"cat2"}"""), fixture.server.lastBody("PUT /channels/a/change_position"))
+        assertNull(fixture.vm.state.value.moving)
+        // Os canais que estavam entre as duas posições andaram um lugar para trás, sem evento: a lista foi relida.
+        TestResources.waitUntil { fixture.channel("z").position == 5 }
+    }
+
+    @Test
+    fun tirarDaCategoriaMandaOParentIdVazio() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askMoveToCategory(fixture.channel("b"))
+        fixture.vm.moveToCategory(ChannelParent.Root)
+        TestResources.waitUntil { fixture.channel("b").parentId == null }
+
+        assertEquals(json("""{"old_position":3,"new_position":2,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/b/change_position"))
+    }
+
+    @Test
+    fun categoriaNaoMudaDeCategoria() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askMoveToCategory(fixture.channel("cat1"))
+        fixture.vm.moveToCategory(ChannelParent.Category("cat2"))
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.moving)
+        assertTrue(fixture.server.requests.none { it.startsWith("PUT /channels") })
+    }
+
+    @Test
+    fun cancelarAJanelaDeMudarDeCategoriaNaoManda() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askMoveToCategory(fixture.channel("a"))
+        fixture.vm.cancelMoveToCategory()
+        fixture.vm.moveToCategory(ChannelParent.Category("cat2"))
+        settle(fixture)
+
+        assertTrue(fixture.server.requests.none { it.startsWith("PUT /channels") })
+    }
+
+    @Test
+    fun levarParaOMesmoDestinoNaoManda() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askMoveToCategory(fixture.channel("b"))
+        fixture.vm.moveToCategory(ChannelParent.Category("cat1"))
+        settle(fixture)
+
+        assertTrue(fixture.server.requests.none { it.startsWith("PUT /channels") })
+    }
+
+    // Excluir
+
+    @Test
+    fun excluirCanalPedeConfirmacaoMandaODeleteERelEALista() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askDelete(fixture.channel("b"))
+        assertEquals("b", fixture.vm.state.value.deleting?.id)
+        assertEquals(0, fixture.server.count("DELETE /channels/b"))
+        fixture.vm.confirmDelete()
+        TestResources.waitUntil { fixture.session.chat.channels.value.none { it.id == "b" } }
+
+        assertEquals(1, fixture.server.count("DELETE /channels/b"))
+        assertNull(fixture.vm.state.value.deleting)
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun cancelarAExclusaoNaoMandaNada() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.askDelete(fixture.channel("b"))
+        fixture.vm.cancelDelete()
+        fixture.vm.confirmDelete()
+        settle(fixture)
+
+        assertEquals(0, fixture.server.count("DELETE /channels/b"))
+    }
+
+    @Test
+    fun excluirUmaCategoriaRelEOsCanaisDelaFicamSemCategoria() = runTest {
+        val fixture = open(seeded())
+        assertEquals("cat1", fixture.channel("b").parentId)
+
+        fixture.vm.askDelete(fixture.channel("cat1"))
+        fixture.vm.confirmDelete()
+
+        // Não há evento para os filhos: só a releitura mostra que eles ficaram sem categoria.
+        TestResources.waitUntil { fixture.session.chat.channels.value.none { it.id == "cat1" } && fixture.channel("b").parentId == null }
+        assertNull(fixture.channel("v").parentId)
+    }
+
+    @Test
+    fun excluirQuemJaNaoExisteValeComoFeitoERelEALista() = runTest {
+        val server = seeded().also { it.fail("DELETE /channels/b", HttpStatusCode.NotFound) }
+        val fixture = open(server)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.askDelete(fixture.channel("b"))
+        fixture.vm.confirmDelete()
+        TestResources.waitUntil { server.count("GET /channels") > reads }
+        settle(fixture)
+
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun excluirSemPermissaoMostraOMotivoEPedeSoAReleituraDasPermissoes() = runTest {
+        val server = seeded().also { it.fail("DELETE /channels/b", HttpStatusCode.Forbidden) }
+        val fixture = open(server)
+        val serverReads = server.count("GET /server")
+
+        fixture.vm.askDelete(fixture.channel("b"))
+        fixture.vm.confirmDelete()
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /server") > serverReads }
+        settle(fixture)
+
+        assertEquals(AdminFailure.Forbidden, fixture.vm.failure.value)
+        // Uma releitura só (a das permissões da conta, que também lê os canais): o 403 não manda reler a lista da aba.
+        assertEquals(serverReads + 1, server.count("GET /server"))
+        assertEquals(1, server.count("DELETE /channels/b"))
+    }
+
+    @Test
+    fun excluirComLimiteDeRequisicoesNaoRepete() = runTest {
+        val server = seeded().also { it.fail("DELETE /channels/b", HttpStatusCode.TooManyRequests) }
+        val fixture = open(server)
+
+        fixture.vm.askDelete(fixture.channel("b"))
+        fixture.vm.confirmDelete()
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("DELETE /channels/b"))
+    }
+
+    // Permissões por cargo
+
+    private fun AdminTestServer.restrict() {
+        channels.first { it.id == "b" }.permissions["r1"] =
+            Json.parseToJsonElement("""{"read_channel":true,"send_messages":true,"delete_messages":false,"connect_voice":false,"futura":{"x":1}}""").jsonObject
+    }
+
+    private suspend fun openAccessOf(fixture: Fixture, id: String = "b") {
+        fixture.vm.openAccess(fixture.channel(id))
+        TestResources.waitUntil { fixture.vm.state.value.access?.load is ChannelAccessLoad.Ready }
+    }
+
+    private fun Fixture.ready() = assertIs<ChannelAccessLoad.Ready>(vm.state.value.access?.load)
+
+    @Test
+    fun abrirAsPermissoesLeAsEntradasEOsCargos() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+
+        openAccessOf(fixture)
+
+        val ready = fixture.ready()
+        assertEquals(listOf("r1"), ready.drafts.map { it.roleId })
+        assertEquals(setOf(ChannelFlag.Read, ChannelFlag.Send), ready.drafts.single().flags)
+        assertEquals(listOf("r1", "r2"), ready.roles.map { it.id })
+        assertEquals("b", fixture.vm.state.value.access?.channelId)
+    }
+
+    @Test
+    fun categoriaNaoTemFolhaDePermissoes() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.openAccess(fixture.channel("cat1"))
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.access)
+        assertEquals(0, fixture.server.count("GET /channels/cat1/permissions"))
+    }
+
+    @Test
+    fun falhaAoLerAsPermissoesOferecePedirDeNovoSemRepetirSozinha() = runTest {
+        val server = seeded().also { it.fail("GET /channels/b/permissions", HttpStatusCode.InternalServerError) }
+        val fixture = open(server)
+
+        fixture.vm.openAccess(fixture.channel("b"))
+        TestResources.waitUntil { fixture.vm.state.value.access?.load == ChannelAccessLoad.Failed }
+        settle(fixture)
+
+        assertEquals(1, server.count("GET /channels/b/permissions"))
+    }
+
+    @Test
+    fun mudarAsFlagsNaMemoriaNaoMandaNadaESalvarMandaUmPutSoComAEntradaInteira() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.toggleFlag("r1", ChannelFlag.Send)
+        fixture.vm.toggleFlag("r1", ChannelFlag.Delete)
+        fixture.vm.toggleFlag("r1", ChannelFlag.Voice)
+        settle(fixture)
+        assertEquals(0, server.count("PUT /channels/b/permissions/r1"))
+        assertTrue(fixture.ready().drafts.single().dirty)
+
+        fixture.vm.saveEntry("r1")
+        TestResources.waitUntil { !fixture.ready().drafts.single().dirty }
+
+        assertEquals(1, server.count("PUT /channels/b/permissions/r1"))
+        assertEquals(
+            json("""{"permissions":{"read_channel":true,"send_messages":false,"delete_messages":true,"connect_voice":true,"futura":{"x":1}}}"""),
+            server.lastBody("PUT /channels/b/permissions/r1"),
+        )
+        assertEquals(setOf(ChannelFlag.Read, ChannelFlag.Delete, ChannelFlag.Voice), fixture.ready().drafts.single().saved)
+        assertTrue(server.count("GET /channels") > reads)
+        assertNull(fixture.vm.failure.value)
+    }
+
+    @Test
+    fun salvarSemMudancaNaoManda() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.saveEntry("r1")
+        settle(fixture)
+
+        assertEquals(0, server.count("PUT /channels/b/permissions/r1"))
+    }
+
+    @Test
+    fun depoisDeSalvarOCanalContinuaNaCategoria() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.toggleFlag("r1", ChannelFlag.Delete)
+        fixture.vm.saveEntry("r1")
+        TestResources.waitUntil { !fixture.ready().drafts.single().dirty }
+
+        assertEquals("cat1", fixture.channel("b").parentId)
+    }
+
+    @Test
+    fun acrescentarUmCargoSoMandaAoSalvarComLerEEnviar() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.addEntry("r2")
+        settle(fixture)
+        val draft = fixture.ready().drafts.single()
+        assertTrue(draft.isNew)
+        assertEquals(setOf(ChannelFlag.Read, ChannelFlag.Send), draft.flags)
+        assertEquals(0, server.count("PUT /channels/b/permissions/r2"))
+
+        fixture.vm.saveEntry("r2")
+        TestResources.waitUntil { !fixture.ready().drafts.single().isNew }
+
+        assertEquals(
+            json("""{"permissions":{"read_channel":true,"send_messages":true,"delete_messages":false,"connect_voice":false}}"""),
+            server.lastBody("PUT /channels/b/permissions/r2"),
+        )
+        assertEquals(1, server.count("PUT /channels/b/permissions/r2"))
+    }
+
+    @Test
+    fun acrescentarUmCargoQueJaTemEntradaOuQueNaoExisteNaoFazNada() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.addEntry("r1")
+        fixture.vm.addEntry("nao-existe")
+
+        assertEquals(1, fixture.ready().drafts.size)
+    }
+
+    @Test
+    fun entradaNovaNaoSalvaSaiDaMemoriaSemPedirNadaAoServidor() = runTest {
+        val fixture = open(seeded())
+        openAccessOf(fixture)
+        fixture.vm.addEntry("r2")
+
+        fixture.vm.askRemoveEntry("r2")
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.access?.removing)
+        assertEquals(emptyList(), fixture.ready().drafts)
+        assertEquals(0, fixture.server.count("DELETE /channels/b/role/r2"))
+    }
+
+    @Test
+    fun removerUmaEntradaSalvaPedeConfirmacaoMandaODeleteERelEOsCanais() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+        val reads = server.count("GET /channels")
+
+        fixture.vm.askRemoveEntry("r1")
+        assertEquals("r1", fixture.vm.state.value.access?.removing)
+        assertEquals(0, server.count("DELETE /channels/b/role/r1"))
+        fixture.vm.confirmRemoveEntry()
+        TestResources.waitUntil { fixture.ready().drafts.isEmpty() }
+
+        assertEquals(1, server.count("DELETE /channels/b/role/r1"))
+        assertTrue(server.count("GET /channels") > reads)
+        assertTrue(fixture.fake("b").permissions.isEmpty())
+    }
+
+    @Test
+    fun removerUmaEntradaQueJaNaoExisteRelEAsEntradasDoCanal() = runTest {
+        val server = seeded().also {
+            it.restrict()
+            it.fail("DELETE /channels/b/role/r1", HttpStatusCode.NotFound)
+        }
+        val fixture = open(server)
+        openAccessOf(fixture)
+        val reads = server.count("GET /channels/b/permissions")
+
+        fixture.vm.askRemoveEntry("r1")
+        fixture.vm.confirmRemoveEntry()
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels/b/permissions") > reads }
+
+        assertEquals(AdminFailure.NotFound, fixture.vm.failure.value)
+        assertEquals(1, server.count("DELETE /channels/b/role/r1"))
+    }
+
+    @Test
+    fun tentarDeNovoDepoisDeUmaFalhaAoLerAsPermissoesLeOCanalDeNovo() = runTest {
+        val server = seeded().also {
+            it.restrict()
+            it.fail("GET /channels/b/permissions", HttpStatusCode.InternalServerError)
+        }
+        val fixture = open(server)
+        fixture.vm.openAccess(fixture.channel("b"))
+        TestResources.waitUntil { fixture.vm.state.value.access?.load == ChannelAccessLoad.Failed }
+        server.clearFailure("GET /channels/b/permissions")
+
+        fixture.vm.loadAccess()
+        TestResources.waitUntil { fixture.vm.state.value.access?.load is ChannelAccessLoad.Ready }
+
+        assertEquals(2, server.count("GET /channels/b/permissions"))
+    }
+
+    @Test
+    fun cancelarARemocaoNaoMandaNada() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.askRemoveEntry("r1")
+        fixture.vm.cancelRemoveEntry()
+        fixture.vm.confirmRemoveEntry()
+        settle(fixture)
+
+        assertEquals(0, server.count("DELETE /channels/b/role/r1"))
+        assertEquals(1, fixture.ready().drafts.size)
+    }
+
+    @Test
+    fun salvarComLimiteDeRequisicoesNaoRepeteEMantemOQueFoiEditado() = runTest {
+        val server = seeded().also {
+            it.restrict()
+            it.fail("PUT /channels/b/permissions/r1", HttpStatusCode.TooManyRequests)
+        }
+        val fixture = open(server)
+        openAccessOf(fixture)
+        fixture.vm.toggleFlag("r1", ChannelFlag.Delete)
+
+        fixture.vm.saveEntry("r1")
+        TestResources.waitUntil { fixture.vm.failure.value != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/b/permissions/r1"))
+        assertTrue(fixture.ready().drafts.single().dirty)
+    }
+
+    @Test
+    fun cargoQueSumiuAoSalvarRelEAsEntradasDoCanal() = runTest {
+        val server = seeded().also {
+            it.restrict()
+            it.fail("PUT /channels/b/permissions/r1", HttpStatusCode.NotFound)
+        }
+        val fixture = open(server)
+        openAccessOf(fixture)
+        val reads = server.count("GET /channels/b/permissions")
+        fixture.vm.toggleFlag("r1", ChannelFlag.Delete)
+
+        fixture.vm.saveEntry("r1")
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels/b/permissions") > reads }
+
+        assertEquals(AdminFailure.NotFound, fixture.vm.failure.value)
+    }
+
+    @Test
+    fun umaMudancaPorVezNasPermissoes() = runTest {
+        val server = seeded().also { it.restrict() }
+        val release = server.hold("PUT /channels/b/permissions/r1")
+        val fixture = open(server)
+        openAccessOf(fixture)
+        fixture.vm.toggleFlag("r1", ChannelFlag.Delete)
+
+        fixture.vm.saveEntry("r1")
+        TestResources.waitUntil { fixture.vm.busy.value && server.count("PUT /channels/b/permissions/r1") == 1 }
+        // Com um envio no ar, mexer nas opções e remover são ignorados.
+        fixture.vm.toggleFlag("r1", ChannelFlag.Voice)
+        fixture.vm.askRemoveEntry("r1")
+        release.complete(Unit)
+        TestResources.waitUntil { !fixture.ready().drafts.single().dirty }
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.access?.removing)
+        assertEquals(setOf(ChannelFlag.Read, ChannelFlag.Send, ChannelFlag.Delete), fixture.ready().drafts.single().saved)
+    }
+
+    @Test
+    fun fecharAFolhaApagaOEstado() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        openAccessOf(fixture)
+
+        fixture.vm.closeAccess()
+
+        assertNull(fixture.vm.state.value.access)
+    }
+}
