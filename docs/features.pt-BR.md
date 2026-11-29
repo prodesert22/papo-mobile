@@ -380,8 +380,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   permissões. O servidor não tem hierarquia de cargos (quem gerencia cargos dá
   qualquer cargo a qualquer pessoa) e nunca confere a permissão "banir
   membros", então o app a mostra sem deixar mudar. Quem perde um cargo só fica
-  sabendo pelo servidor na próxima ação recusada ou releitura. Webhooks, o
-  registro de auditoria e a edição do servidor ainda não estão no app.
+  sabendo pelo servidor na próxima ação recusada ou releitura. Webhooks: criar
+  um para um canal de texto ou de voz, mudar o nome de exibição e a imagem, e
+  revogar; o token aparece uma vez só, quando o webhook é criado, com botões
+  para copiar o token e o endereço de envio, e o servidor não tem como
+  mostrá-lo de novo nem como passar um webhook para outro canal. Auditoria:
+  quem fez o quê e quando, do mais novo ao mais antigo, carregada conforme
+  você rola, com filtros por ação, pessoa, tipo e período; uma ação que esta
+  versão não conhece aparece pelo código dela. A edição do servidor ainda não
+  está no app.
 - O servidor só avisa de uma mensagem apagada a quem está conectado naquele
   momento. O app tira o que perdeu quando relê as mensagens mais novas de uma
   conversa (as últimas 40); uma mensagem apagada com o app desconectado e mais

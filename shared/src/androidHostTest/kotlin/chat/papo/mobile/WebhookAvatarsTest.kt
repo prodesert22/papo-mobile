@@ -106,6 +106,32 @@ class WebhookAvatarsTest {
     }
 
     @Test
+    fun esquecerFazOProximoGetPerguntarDeNovoEPegarAImagemNova() = runTest {
+        val server = Server(red)
+        val avatars = avatars(server)
+        avatars.get("w1")
+        server.body = blue
+
+        avatars.forget("w1")
+
+        assertContentEquals(blue, avatars.get("w1"))
+        assertEquals(listOf("/webhooks/w1/avatar", "/webhooks/w1/avatar"), server.requests.toList())
+    }
+
+    @Test
+    fun esquecerUmWebhookDeixaOsOutrosComoEstavam() = runTest {
+        val server = Server(red)
+        val avatars = avatars(server)
+        avatars.get("w1")
+        avatars.get("w2")
+
+        avatars.forget("w1")
+        avatars.get("w2")
+
+        assertEquals(2, server.requests.size)
+    }
+
+    @Test
     fun webhooksDiferentesTemPedidosEAvataresProprios() = runTest {
         val server = Server(red)
         val avatars = avatars(server)

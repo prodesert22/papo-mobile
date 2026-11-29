@@ -20,7 +20,9 @@
   as the server's owner, create a single-use password reset link. You can
   create, order, move between categories and delete channels and set who has
   access to each one by role, and create, edit and delete roles with their
-  name, colour and permissions.
+  name, colour and permissions. You can create, rename and revoke webhooks,
+  copying the token when one is created, and read the audit log with filters
+  by action, person, kind and period.
 
 ## Messages
 

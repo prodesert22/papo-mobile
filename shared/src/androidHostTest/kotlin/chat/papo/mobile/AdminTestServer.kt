@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Um canal do servidor falso: [permissions] são as entradas por cargo (id do cargo para o objeto de permissões). */
 class FakeChannel(
@@ -32,8 +34,29 @@ class FakeChannel(
     val permissions = java.util.Collections.synchronizedMap(LinkedHashMap<String, JsonObject>())
 }
 
+/** Um webhook do servidor falso. [hasAvatar] só é guardado: o servidor falso não serve imagens. */
+class FakeWebhook(
+    val id: String,
+    val channelId: String,
+    @Volatile var name: String,
+    @Volatile var displayName: String? = null,
+    val createdBy: String = "boss",
+    @Volatile var hasAvatar: Boolean = false,
+)
+
+/** Uma linha da auditoria do servidor falso: [actorId] é o que `actor_id` filtra e [username] o que a linha mostra. */
+class FakeAuditEntry(
+    val id: String,
+    val action: String,
+    val entityType: String,
+    val actorId: String? = "boss",
+    val username: String = "boss",
+    val targetUserId: String? = null,
+    val metadata: String = "{}",
+)
+
 /**
- * Um servidor falso com o que as abas Emojis, Membros, Canais e Cargos pedem. O dono é "boss"; os usuários são "boss", "mod",
+ * Um servidor falso com o que as abas Emojis, Membros, Canais, Cargos, Webhooks e Auditoria pedem. O dono é "boss"; os usuários são "boss", "mod",
  * "u2" (Bia) e "u3" (Caio); os cargos, "r1" (Moderação) e "r2" (Convidados). Cada pedido é anotado como "MÉTODO caminho" em
  * [requests], e [fail] e [gates] mudam a resposta de um deles. O motor responde em outra thread: os testes esperam por um
  * estado, nunca por tempo.
@@ -76,6 +99,24 @@ class AdminTestServer {
 
     /** Os ids dos cargos que `DELETE /roles/{id}` excluiu. */
     val deletedRoles = CopyOnWriteArrayList<String>()
+
+    /** Os webhooks ativos que `GET /webhooks` lista, o mais novo primeiro como o servidor de verdade. */
+    val webhooks = CopyOnWriteArrayList<FakeWebhook>()
+
+    /** Os webhooks criados por `POST /webhooks` são "w100", "w101"...: não colidem com os que os testes já põem em [webhooks]. */
+    private val nextWebhook = AtomicInteger(100)
+
+    /** O token que `POST /webhooks` devolve: um segredo, que os testes conferem que nunca sobra no estado. */
+    val webhookToken = "tok-SEGREDO-do-webhook-0123456789"
+
+    /** As linhas da auditoria, a mais nova primeiro. */
+    val auditEntries = CopyOnWriteArrayList<FakeAuditEntry>()
+
+    /** Quantas linhas `GET /admin/audit-logs` devolve por página (no servidor de verdade, 100). */
+    @Volatile var auditPageSize = 100
+
+    /** O texto da query de cada `GET /admin/audit-logs`, na ordem em que chegou. */
+    val auditQueries = CopyOnWriteArrayList<String>()
 
     private fun roleName(id: String) = when (id) {
         "r1" -> "Moderação"
@@ -158,6 +199,58 @@ class AdminTestServer {
         return Reply(HttpStatusCode.OK, """{"channel_id":"$id","role_id":"$role","permissions":$stored}""")
     }
 
+    private fun webhookJson(webhook: FakeWebhook): String {
+        val display = webhook.displayName?.let { ""","display_name":"$it"""" }.orEmpty()
+        return """{"id":"${webhook.id}","channel_id":"${webhook.channelId}","name":"${webhook.name}"$display,""" +
+            """"created_by":"${webhook.createdBy}","created_at":"2026-01-01T00:00:00Z"}"""
+    }
+
+    /** `POST /webhooks`: 404 sem o canal, 403 em categoria; o webhook novo vai para o começo e a resposta traz o token. */
+    private fun createWebhook(body: String): Reply {
+        val request = Json.parseToJsonElement(body).jsonObject
+        val channel = channels.firstOrNull { it.id == request.getValue("channel_id").jsonPrimitive.content } ?: return Reply(HttpStatusCode.NotFound)
+        if (channel.type == "category") return Reply(HttpStatusCode.Forbidden)
+        val webhook = FakeWebhook("w${nextWebhook.getAndIncrement()}", channel.id, request.getValue("name").jsonPrimitive.content)
+        webhooks.add(0, webhook)
+        return Reply(HttpStatusCode.Created, webhookJson(webhook).dropLast(1) + ""","token":"$webhookToken"}""")
+    }
+
+    /** `PATCH /webhooks/{id}`: campo ausente mantém, `display_name` vazio tira o nome, `avatar` vazio tira a imagem; 404 se já foi revogado. */
+    private fun patchWebhook(id: String, body: String): Reply {
+        val webhook = webhooks.firstOrNull { it.id == id } ?: return Reply(HttpStatusCode.NotFound)
+        val request = Json.parseToJsonElement(body).jsonObject
+        request["display_name"]?.jsonPrimitive?.content?.let { webhook.displayName = it.ifEmpty { null } }
+        request["avatar"]?.jsonPrimitive?.content?.let { webhook.hasAvatar = it.isNotEmpty() }
+        return Reply(HttpStatusCode.OK, webhookJson(webhook))
+    }
+
+    private fun revokeWebhook(id: String): Reply =
+        if (webhooks.removeIf { it.id == id }) Reply(HttpStatusCode.NoContent) else Reply(HttpStatusCode.NotFound)
+
+    private fun auditJson(entry: FakeAuditEntry): String {
+        val target = entry.targetUserId?.let { """"$it"""" } ?: "null"
+        return """{"id":"${entry.id}","actor_username":"${entry.username}","action":"${entry.action}","entity_type":"${entry.entityType}",""" +
+            """"target_user_id":$target,"metadata":${entry.metadata},"created_at":"2026-03-01T12:00:00Z"}"""
+    }
+
+    /**
+     * `GET /admin/audit-logs`: filtra por `action`, `actor_id` e `entity_type`, corta no cursor `last_id` (um que não existe dá uma
+     * lista vazia, sem erro, como o servidor) e devolve [auditPageSize] linhas com `has_more`.
+     */
+    private fun auditLogs(params: Parameters): Reply {
+        var list = auditEntries.toList()
+        params["action"]?.let { action -> list = list.filter { it.action == action } }
+        params["actor_id"]?.let { actor -> list = list.filter { it.actorId == actor } }
+        params["entity_type"]?.let { type -> list = list.filter { it.entityType == type } }
+        params["last_id"]?.let { last ->
+            val index = list.indexOfFirst { it.id == last }
+            if (index < 0) return Reply(HttpStatusCode.OK, """{"logs":[],"has_more":false}""")
+            list = list.drop(index + 1)
+        }
+        val page = list.take(auditPageSize)
+        return Reply(HttpStatusCode.OK, """{"logs":[${page.joinToString(",") { auditJson(it) }}],"has_more":${list.size > auditPageSize}}""")
+    }
+
     private fun rolesJson(): String {
         val first = """{"id":"r1","name":"Moderação","color":"#ff0000","permissions":$r1Permissions}"""
         val second = """{"id":"r2","name":"Convidados","permissions":{}}"""
@@ -209,6 +302,7 @@ class AdminTestServer {
         val key = "${request.method.value} ${request.url.encodedPath}"
         requests += key
         if (request.method != HttpMethod.Get) bodies.getOrPut(key) { CopyOnWriteArrayList() } += request.body.toByteArray().decodeToString()
+        if (key == "GET /admin/audit-logs") auditQueries += request.url.encodedQuery
         gates[key]?.await()
         fun json(text: String, status: HttpStatusCode = HttpStatusCode.OK) =
             respond(text, status, headersOf(HttpHeaders.ContentType, "application/json"))
@@ -254,6 +348,11 @@ class AdminTestServer {
                 channels.firstOrNull { it.id == parts[1] }?.permissions?.remove(parts[3])
                 respond("", HttpStatusCode.NoContent)
             }
+            key == "GET /webhooks" -> json("""{"webhooks":[${webhooks.joinToString(",") { webhookJson(it) }}]}""")
+            key == "POST /webhooks" -> reply(createWebhook(body))
+            request.method == HttpMethod.Patch && parts.size == 2 && parts[0] == "webhooks" -> reply(patchWebhook(parts[1], body))
+            request.method == HttpMethod.Delete && parts.size == 2 && parts[0] == "webhooks" -> reply(revokeWebhook(parts[1]))
+            key == "GET /admin/audit-logs" -> reply(auditLogs(request.url.parameters))
             key == "GET /dms" -> json("""{"dms":[]}""")
             key == "GET /users" -> json(
                 """{"users":[${userJson("boss", "boss")},${userJson("mod", "mod", roles = listOf("r1"))},""" +

@@ -380,8 +380,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   hierarchy (whoever manages roles can give any role to anyone) and never
   checks the "ban members" permission, so the app shows it without letting
   you change it. Someone who loses a role is only told by the server on their
-  next refused action or reload. Webhooks, the audit log and editing the
-  server are not in the app yet.
+  next refused action or reload. Webhooks: create one for a text or voice
+  channel, change its display name and picture, and revoke it; the token is
+  shown once, when the webhook is created, with buttons to copy it and the
+  address to post to, and the server has no way to show it again or to move a
+  webhook to another channel. Audit log: who did what and when, newest first,
+  loaded as you scroll, with filters by action, person, kind and period; an
+  action this version does not know is shown by its code. Editing the server
+  is not in the app yet.
 - The server announces a deleted message only to who is connected at that
   moment. The app removes what it missed when it reloads the newest messages
   of a conversation (the last 40); a message deleted while the app was

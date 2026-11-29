@@ -69,6 +69,14 @@ class WebhookAvatars(
         }
     }
 
+    /**
+     * Esquece o que a sessão sabe do avatar de [webhookId]: o próximo [get] pergunta ao servidor de novo. É para quando este
+     * aparelho trocou ou tirou o avatar (a administração de webhooks); o servidor não avisa mudanças de avatar.
+     */
+    suspend fun forget(webhookId: String) {
+        mutex.withLock { states.remove(webhookId) }
+    }
+
     /** Chamado com [mutex] preso: assim ninguém abre um segundo pedido para o mesmo webhook. */
     private fun startLoading(webhookId: String): State.Loading =
         State.Loading(scope.async { fetch(webhookId) }).also { states[webhookId] = it }
