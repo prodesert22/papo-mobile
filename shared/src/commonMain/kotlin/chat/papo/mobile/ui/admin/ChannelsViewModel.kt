@@ -11,12 +11,19 @@ import chat.papo.mobile.admin.ChannelMove
 import chat.papo.mobile.admin.MoveDirection
 import chat.papo.mobile.admin.NewChannelForm
 import chat.papo.mobile.admin.adminBusyFor
-import chat.papo.mobile.admin.channelStep
-import chat.papo.mobile.admin.channelToParent
+import chat.papo.mobile.admin.displayedOrder
+import chat.papo.mobile.admin.draftDiffers
 import chat.papo.mobile.admin.entryDraftsOf
 import chat.papo.mobile.admin.hasRolePermissions
+import chat.papo.mobile.admin.misplacedChannels
+import chat.papo.mobile.admin.moveInOrder
 import chat.papo.mobile.admin.newEntryDraft
+import chat.papo.mobile.admin.placeNewChannel
+import chat.papo.mobile.admin.reconcileDraft
 import chat.papo.mobile.admin.reloadList
+import chat.papo.mobile.admin.savePlan
+import chat.papo.mobile.admin.stepInOrder
+import chat.papo.mobile.admin.toOrderItem
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelFlag
 import chat.papo.mobile.chat.ChannelType
@@ -54,7 +61,13 @@ data class ChannelAccessState(
 /** O andamento de uma mudança de vários pedidos: o [current]-ésimo de [total] está no ar. */
 data class MoveProgress(val current: Int, val total: Int)
 
-/** Pausa entre os pedidos de uma mudança de vários: no máximo uns 6 por segundo, abaixo do limite do servidor. */
+/**
+ * Os primeiros pedidos de um plano saem sem pausa e, daí em diante, um a cada [PLAN_PACE_MILLIS]. O `ServerRequestPacer` já
+ * segura o app a 25 de rajada e 10 por segundo, mas o servidor padrão aceita uma rajada de 20: um plano comprido, que o
+ * pacer deixaria sair de uma vez, levaria 429. Ficar nos 15 primeiros e depois em uns 6 por segundo deixa folga para as
+ * outras requisições da conta, que dividem o mesmo limite.
+ */
+private const val UNPACED_REQUESTS = 15
 private const val PLAN_PACE_MILLIS = 150L
 
 data class ChannelsState(
@@ -69,9 +82,19 @@ data class ChannelsState(
     val access: ChannelAccessState? = null,
     /** A última leitura dos canais falhou: a lista pode estar velha. */
     val loadFailed: Boolean = false,
-    /** Uma mudança de vários pedidos (mover uma categoria com canais só pela ordem) está no ar; nulo nas de um pedido só. */
+    /** O Salvar das alterações de ordem tem vários pedidos e está no ar; nulo quando é um só. */
     val moveProgress: MoveProgress? = null,
-)
+    /**
+     * O rascunho das alterações de ordem: a ordem que a lista passa a mostrar (ids, com as categorias como separadores). Subir,
+     * descer e mudar de categoria só mexem nele; nada vai ao servidor antes de [ChannelsViewModel.save]. Nulo sem alterações.
+     */
+    val draft: List<String>? = null,
+    /** O nome do canal que foi criado mas não chegou à categoria escolhida (o movimento depois do `POST` falhou). */
+    val createdElsewhere: String? = null,
+) {
+    /** Há alterações de ordem por salvar: criar, excluir, editar e as permissões esperam. */
+    val locked: Boolean get() = draft != null
+}
 
 /**
  * A aba Canais da conta de [session]: criar, reordenar, mudar de categoria, excluir e as permissões por cargo. A lista é a de
@@ -81,6 +104,9 @@ data class ChannelsState(
  * canais dela sem categoria também sem evento. Por isso toda mudança relê os canais antes de liberar a tela, e uma resposta
  * incerta ou um conflito de posição os relê para a pessoa conferir antes de repetir. Ler de novo não faz uma mudança que
  * valeu parecer falha: a falha da leitura só marca [ChannelsState.loadFailed].
+ *
+ * Subir, descer e mudar de categoria só mexem num rascunho da ordem ([ChannelsState.draft]); [save] o envia, [discard] o joga
+ * fora. Criar, excluir, editar e as permissões continuam imediatas, mas esperam o rascunho ser salvo ou descartado.
  */
 class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     private val adminBusy = adminBusyFor(session)
@@ -99,7 +125,22 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     init {
         // Não há como saber o que outro administrador mudou: a lista se relê ao abrir a aba.
         reload()
-        viewModelScope.launch { session.chat.channels.collect(::dropMissingParent) }
+        viewModelScope.launch {
+            session.chat.channels.collect { channels ->
+                dropMissingParent(channels)
+                reconcileDraftWith(channels)
+            }
+        }
+    }
+
+    /**
+     * O servidor mudou por baixo (releitura, evento, outra pessoa): canal que sumiu sai do rascunho, canal novo entra onde a lista
+     * o mostra e o resto fica como a pessoa deixou ([reconcileDraft]). Se o rascunho passa a ser igual ao servidor, ele some.
+     */
+    private fun reconcileDraftWith(channels: List<Channel>) = _state.update { state ->
+        val draft = state.draft ?: return@update state
+        val reconciled = reconcileDraft(channels, draft)
+        state.copy(draft = reconciled.takeIf { draftDiffers(channels, it) })
     }
 
     private fun channels(): List<Channel> = session.chat.channels.value
@@ -128,9 +169,11 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
 
     // Novo canal
 
+    /** Abre o formulário de novo canal; com alterações de ordem por salvar, não (elas e o canal novo não se misturam). */
     fun openForm() {
+        if (_state.value.locked) return
         adminBusy.clearFailure()
-        _state.update { it.copy(form = NewChannelForm()) }
+        _state.update { it.copy(form = NewChannelForm(), createdElsewhere = null) }
         if (_state.value.roles.needsLoad) loadRoles()
     }
 
@@ -170,24 +213,32 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     }
 
     /**
-     * Cria o canal do formulário. Dando certo, a lista é relida e a janela fecha; senão ela fica aberta com o motivo em
-     * [failure]. Um 404 (a categoria ou um cargo escolhido já não existe) relê os canais e os cargos e tira do formulário o que
-     * sumiu, para a pessoa poder tentar de novo.
+     * Cria o canal do formulário em dois tempos, sem soltar a vez entre eles. O `POST` não leva `parent_id`: o servidor põe o canal
+     * no fim da lista, e [placeNewChannel] o leva em seguida para o fim do bloco da categoria escolhida pela ordem das posições
+     * (nenhum pedido a mais se ela é a última). Se o `POST` falha, a janela fica aberta com o motivo em [failure]; um 404 (a
+     * categoria ou um cargo escolhido já não existe) relê os canais e os cargos e tira do formulário o que sumiu. Se o `POST`
+     * dá certo e o movimento falha, o canal existe: a janela fecha, a lista é relida e [ChannelsState.createdElsewhere] diz que
+     * ele não chegou à categoria escolhida.
      */
     fun create() {
         val form = _state.value.form ?: return
-        if (!form.canCreate) return
+        if (!form.canCreate || _state.value.locked) return
         viewModelScope.launch {
-            val result = adminBusy.run {
-                val created = session.admin.createChannel(form.nameToSend, form.type, form.topicToSend, form.parentToSend, form.accessRolesToSend)
-                reloadNow()
-                created
+            val posted = adminBusy.run {
+                session.admin.createChannel(form.nameToSend, form.type, form.topicToSend, null, form.accessRolesToSend)
             } ?: return@launch
-            when {
-                result is AdminResult.Done -> _state.update { it.copy(form = null) }
-                result is AdminResult.Failed && result.failure == AdminFailure.NotFound -> dropMissingFromForm()
-                result is AdminResult.Failed && result.failure.reloadList -> reloadNow()
+            if (posted is AdminResult.Failed) {
+                if (posted.failure == AdminFailure.NotFound) dropMissingFromForm() else if (posted.failure.reloadList) reloadNow()
+                return@launch
             }
+            val created = (posted as AdminResult.Done).value.toOrderItem()
+            val plan = placeNewChannel(channels(), created, form.parentId)
+            val placed = adminBusy.run(badRequest = AdminFailure.InvalidMove) {
+                runPlan(plan)
+                reloadNow()
+            }
+            _state.update { it.copy(form = null, createdElsewhere = if (placed is AdminResult.Failed) form.nameToSend else null) }
+            if (placed == null || (placed is AdminResult.Failed && placed.failure.worthReloading(severalRequests = true))) reloadNow()
         }
     }
 
@@ -216,10 +267,33 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     // Reordenar e mudar de categoria
 
     /**
-     * Troca o canal com o vizinho de cima ou de baixo (ver [channelStep]); sem vizinho, nada. Subir ou descer uma categoria que
-     * tem canais só pela ordem custa um pedido a mais por canal desses, antes do pedido que move o cabeçalho.
+     * A ordem em que as edições de ordem partem: o rascunho, ou a ordem que a lista mostra hoje. Edição nenhuma vai ao servidor:
+     * [setDraft] só muda o rascunho, e [save] manda o plano. Com um Salvar no ar, a lista não muda.
      */
-    fun move(channelId: String, direction: MoveDirection) = send(channelStep(channels(), channelId, direction))
+    private fun draftBase(): List<String> = _state.value.draft ?: displayedOrder(channels())
+
+    private fun setDraft(order: List<String>?) {
+        if (order == null || busy.value) return
+        val channels = channels()
+        _state.update { it.copy(draft = order.takeIf { o -> draftDiffers(channels, o) }, createdElsewhere = null) }
+    }
+
+    /** Troca o canal com o vizinho de cima ou de baixo no rascunho (ver [stepInOrder]); sem vizinho, nada. */
+    fun move(channelId: String, direction: MoveDirection) = setDraft(stepInOrder(channels(), draftBase(), channelId, direction))
+
+    /**
+     * Prepara o rascunho que alinha as posições do servidor à lista mostrada (canais que só o `parent_id` põe numa categoria).
+     * Quem envia é [save].
+     */
+    fun align() {
+        if (misplacedChannels(channels()) > 0) setDraft(displayedOrder(channels()))
+    }
+
+    /** Descarta o rascunho: a lista volta à ordem do servidor, sem nenhum pedido. */
+    fun discard() {
+        if (busy.value) return
+        _state.update { it.copy(draft = null) }
+    }
 
     /** Abre a janela que pergunta a que categoria levar [channel]; categoria não muda de categoria. */
     fun askMoveToCategory(channel: Channel) {
@@ -230,39 +304,46 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
 
     fun cancelMoveToCategory() = _state.update { it.copy(moving = null) }
 
-    /** Leva o canal da janela para [target] ([ChannelParent.Root] tira da categoria), no fim dos canais de lá. */
+    /** Leva o canal da janela para [target] ([ChannelParent.Root] tira da categoria), no fim dos canais de lá, no rascunho. */
     fun moveToCategory(target: ChannelParent) {
         val channel = _state.value.moving ?: return
         _state.update { it.copy(moving = null) }
-        send(listOfNotNull(channelToParent(channels(), channel.id, target)))
+        setDraft(moveInOrder(channels(), draftBase(), channel.id, target))
     }
 
     /**
-     * Manda os `change_position` de [plan], um depois do outro, como uma mudança só (uma por vez, do começo ao fim). Para no
-     * primeiro erro e não repete nenhum pedido (um 429 muito menos). Um 400 vale como [AdminFailure.InvalidMove] (a posição passa
-     * do total, porque excluir não compacta as posições). Os pedidos seguidos saem espaçados: o servidor aceita uma rajada menor
-     * que a do app. A lista é relida no fim, com sucesso ou com falha, menos quando a falha foi o limite de requisições (ler de
-     * novo agora só pioraria) ou a falta de conexão ou de sessão (a leitura não chegaria).
+     * Salva o rascunho: manda o plano de [savePlan] (da ordem das posições do servidor até a do rascunho, com a política do
+     * `parent_id`) como uma mudança só, uma por vez do começo ao fim. Com sucesso o rascunho some. Com falha o servidor é relido e
+     * o rascunho fica, com o motivo em [failure]: tentar de novo recalcula o plano do estado relido.
      */
-    private fun send(plan: List<ChannelMove>) {
-        if (plan.isEmpty()) return
+    fun save() {
+        val order = _state.value.draft ?: return
+        val plan = savePlan(channels(), order)
         viewModelScope.launch {
-            // Uma chamada ignorada por haver outra mudança no ar não pode apagar o andamento dessa.
-            var started = false
-            try {
-                val result = adminBusy.run(badRequest = AdminFailure.InvalidMove) {
-                    started = true
-                    plan.forEachIndexed { index, move ->
-                        if (index > 0) delay(PLAN_PACE_MILLIS)
-                        if (plan.size > 1) _state.update { it.copy(moveProgress = MoveProgress(index + 1, plan.size)) }
-                        session.admin.changeChannelPosition(move.channelId, move.oldPosition, move.newPosition, move.parent)
-                    }
-                    reloadNow()
-                } ?: return@launch
-                if (result is AdminResult.Failed && result.failure.worthReloading(plan.size > 1)) reloadNow()
-            } finally {
-                if (started) _state.update { it.copy(moveProgress = null) }
+            val result = adminBusy.run(badRequest = AdminFailure.InvalidMove) {
+                runPlan(plan)
+                reloadNow()
+            } ?: return@launch
+            when (result) {
+                is AdminResult.Done -> _state.update { it.copy(draft = null) }
+                is AdminResult.Failed -> if (result.failure.worthReloading(severalRequests = true)) reloadNow()
             }
+        }
+    }
+
+    /**
+     * Manda os `change_position` de [plan], um depois do outro, mostrando o andamento. Para no primeiro erro e não repete nenhum
+     * pedido (um 429 muito menos). Só os primeiros [UNPACED_REQUESTS] saem sem pausa. Roda dentro de uma mudança do [adminBusy].
+     */
+    private suspend fun runPlan(plan: List<ChannelMove>) {
+        try {
+            plan.forEachIndexed { index, move ->
+                if (index >= UNPACED_REQUESTS) delay(PLAN_PACE_MILLIS)
+                if (plan.size > 1) _state.update { it.copy(moveProgress = MoveProgress(index + 1, plan.size)) }
+                session.admin.changeChannelPosition(move.channelId, move.oldPosition, move.newPosition, move.parent)
+            }
+        } finally {
+            if (plan.size > 1) _state.update { it.copy(moveProgress = null) }
         }
     }
 
@@ -274,7 +355,9 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
 
     // Excluir
 
+    /** Pede a confirmação para excluir [channel]; com alterações de ordem por salvar, não. */
     fun askDelete(channel: Channel) {
+        if (_state.value.locked) return
         adminBusy.clearFailure()
         _state.update { it.copy(deleting = channel) }
     }
@@ -304,7 +387,7 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
 
     /** Abre a folha de permissões de [channel] (texto ou voz) e lê as entradas dele. */
     fun openAccess(channel: Channel) {
-        if (!channel.type.hasRolePermissions) return
+        if (!channel.type.hasRolePermissions || _state.value.locked) return
         adminBusy.clearFailure()
         _state.update { it.copy(access = ChannelAccessState(channel.id, channel.name, channel.type, ChannelAccessLoad.Loading)) }
         loadAccess()
@@ -413,6 +496,8 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     }
 
     fun dismissFailure() = adminBusy.clearFailure()
+
+    fun dismissCreatedElsewhere() = _state.update { it.copy(createdElsewhere = null) }
 
     private fun updateForm(change: (NewChannelForm) -> NewChannelForm) = _state.update { state ->
         state.form?.let { state.copy(form = change(it)) } ?: state

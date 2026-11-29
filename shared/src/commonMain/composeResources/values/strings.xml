@@ -989,7 +989,17 @@
     <string name="admin_channels_new">Novo canal</string>
     <string name="admin_channels_load_failed">Não foi possível ler os canais do servidor. A lista pode estar desatualizada.</string>
     <string name="admin_channels_section_root">Sem categoria</string>
-    <string name="admin_channels_moving">Movendo… pedido %1$d de %2$d</string>
+    <string name="admin_channels_moving">Salvando… pedido %1$d de %2$d</string>
+    <string name="admin_channels_unsaved">Alterações não salvas</string>
+    <string name="admin_channels_unsaved_hint">Salve ou descarte as alterações de ordem primeiro para criar, excluir ou editar canais.</string>
+    <string name="admin_channels_discard">Descartar</string>
+    <string name="admin_channels_save">Salvar</string>
+    <string name="admin_channels_align">Alinhar</string>
+    <plurals name="admin_channels_misplaced">
+        <item quantity="one">%1$d canal aparece em outro lugar nos apps que seguem só a ordem dos canais. Alinhar prepara a correção e Salvar a envia; salvar qualquer alteração de ordem também alinha.</item>
+        <item quantity="other">%1$d canais aparecem em outro lugar nos apps que seguem só a ordem dos canais. Alinhar prepara a correção e Salvar a envia; salvar qualquer alteração de ordem também alinha.</item>
+    </plurals>
+    <string name="admin_channels_created_elsewhere">O canal %1$s foi criado, mas não chegou à categoria escolhida. Veja onde ele aparece e use “Mover para outra categoria” se precisar.</string>
     <string name="admin_channels_category_empty">Nenhum canal nesta categoria</string>
     <string name="admin_channel_type_text">Texto</string>
     <string name="admin_channel_type_voice">Voz</string>
@@ -1015,7 +1025,7 @@
     <string name="admin_channel_delete_category_body">A categoria é excluída, mas os canais dela não. Eles perdem a categoria gravada e passam a aparecer sob a categoria que vem antes deles na ordem, ou em “Sem categoria” se não houver nenhuma; por isso podem mudar de lugar na lista. Não dá para desfazer.</string>
     <string name="admin_channel_delete_confirm">Excluir</string>
     <string name="admin_channel_move_title">Mover %1$s para</string>
-    <string name="admin_channel_move_help">O canal vai para o fim da categoria escolhida. Depois, use as setas para ordenar.</string>
+    <string name="admin_channel_move_help">O canal vai para o fim da categoria escolhida. Depois, use as setas para ordenar. A mudança só vai ao servidor quando você tocar em Salvar.</string>
     <string name="admin_access_title">Permissões de %1$s</string>
     <string name="admin_access_open">Este canal está aberto: sem nenhuma entrada, todos leem, enviam mensagens e entram na voz. Ao salvar a primeira entrada, só o dono e os cargos da lista passam a ter acesso.</string>
     <string name="admin_access_restricted">Só o dono e quem tem algum dos cargos abaixo têm acesso, e cada um só faz o que está marcado na entrada dele. Cada entrada é salva de uma vez, com as quatro opções.</string>

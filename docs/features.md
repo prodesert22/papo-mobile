@@ -363,10 +363,15 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation list. Create a text channel, a voice channel or a category,
   order them with up and down buttons, move a channel to another category,
   delete, and set per role who reads, sends, deletes others' messages and
-  joins the voice; a channel with no role set is open to everyone. Moving a
-  category takes its channels along: on a server whose channels only follow
-  their category by order, the app first records the category on each of
-  them, one request per channel, and shows the progress.
+  joins the voice; a channel with no role set is open to everyone. Ordering
+  and moving are a draft: nothing is sent until you tap **Salvar**, and
+  **Descartar** undoes it; creating, deleting and editing wait while a draft
+  is pending. Saving puts each channel inside its category's block in the
+  server's order, so apps that follow only that order show the same tree, and
+  moving a category takes its channels along. It can take several requests,
+  with the progress shown; if one fails, the app reloads and keeps your draft.
+  A channel that another app would show elsewhere is pointed out, with
+  **Alinhar** to fix it.
 - **Roles:** create, edit and delete, with name, colour and permissions.
 - **Webhooks:** create one for a text or voice channel, change its display
   name and picture, and revoke it. The token is shown once, when the webhook

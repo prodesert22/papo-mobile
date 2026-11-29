@@ -5,6 +5,10 @@ import chat.papo.mobile.admin.AdminConflict
 import chat.papo.mobile.admin.AdminFailure
 import chat.papo.mobile.admin.AdminRolesLoad
 import chat.papo.mobile.admin.MoveDirection
+import chat.papo.mobile.admin.displayedOrder
+import chat.papo.mobile.admin.groupsOfOrder
+import chat.papo.mobile.admin.physicalOrder
+import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelFlag
 import chat.papo.mobile.chat.ChannelType
 import chat.papo.mobile.chat.groupChannels
@@ -45,7 +49,29 @@ class ChannelsViewModelTest {
     private class Fixture(val server: AdminTestServer, val session: AccountSession, val vm: ChannelsViewModel) {
         fun channel(id: String) = session.chat.channels.value.first { it.id == id }
         fun fake(id: String) = server.channels.first { it.id == id }
+
+        /** Os grupos que o app mostra (categoria e canais), como a lista de conversas e a aba os leem. */
+        fun groups() = groupChannels(session.chat.channels.value).map { g -> g.category?.id to g.channels.map { it.id } }
+
+        /**
+         * Os grupos que um cliente que só lê as posições (a TUI) veria no servidor falso: ordena só pela posição e trata a
+         * categoria como separador, sem olhar o `parent_id`.
+         */
+        fun tui(): List<Pair<String?, List<String>>> {
+            val channels = server.channels.map {
+                Channel(it.id, it.name, ChannelType.from(it.type), it.position, null, null, null, null, null, null, null, null)
+            }
+            return groupsOfOrder(channels, physicalOrder(channels)).map { g -> g.category?.id to g.channels.map { it.id } }
+        }
     }
+
+    /** Depois de uma ação concluída, o que o app mostra é o que a TUI leria nas posições do servidor. */
+    private suspend fun assertAligned(fixture: Fixture) {
+        TestResources.waitUntil { fixture.groups() == fixture.tui() }
+        assertEquals(fixture.tui(), fixture.groups())
+    }
+
+    private fun AdminTestServer.nonReads() = requests.filter { !it.startsWith("GET") }
 
     private fun AdminTestServer.seed() {
         channels += FakeChannel("a", "geral", position = 1)
@@ -115,7 +141,7 @@ class ChannelsViewModelTest {
     // Criar
 
     @Test
-    fun criarCanalDeTextoMandaTudoRelEFechaOFormulario() = runTest {
+    fun criarCanalNaCategoriaDoMeioMandaOPostSemPaiEDepoisLevaOCanalParaOFimDoBloco() = runTest {
         val fixture = open(seeded())
         fixture.vm.openForm()
         TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
@@ -128,13 +154,90 @@ class ChannelsViewModelTest {
         fixture.vm.create()
         TestResources.waitUntil { fixture.vm.state.value.form == null }
 
+        // O servidor põe o canal no fim (posição 7, sem categoria gravada); a aba o leva para depois de "sala", dentro de "Texto".
         assertEquals(
-            json("""{"name":"novo","type":"text","topic":"Uma descrição","parent_id":"cat1","access_roles":["r1"]}"""),
+            json("""{"name":"novo","type":"text","topic":"Uma descrição","access_roles":["r1"]}"""),
             fixture.server.lastBody("POST /channels"),
         )
+        assertEquals(listOf("PUT /channels/n7/change_position"), fixture.server.puts())
+        assertEquals(json("""{"old_position":7,"new_position":5}"""), fixture.server.lastBody("PUT /channels/n7/change_position"))
         assertTrue(fixture.server.count("GET /channels") > reads)
-        TestResources.waitUntil { fixture.session.chat.channels.value.any { it.name == "novo" && it.parentId == "cat1" } }
+        assertEquals("n7", fixture.groups().first { it.first == "cat1" }.second.last())
+        assertNull(fixture.fake("n7").parentId)
         assertNull(fixture.vm.failure.value)
+        assertNull(fixture.vm.state.value.createdElsewhere)
+        assertAligned(fixture)
+    }
+
+    @Test
+    fun criarNaUltimaCategoriaSoMandaOPost() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+        fixture.vm.setParent("cat2")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.form == null }
+
+        assertEquals(1, fixture.server.count("POST /channels"))
+        assertEquals(emptyList(), fixture.server.puts())
+        assertEquals("n7", fixture.groups().first { it.first == "cat2" }.second.last())
+        assertAligned(fixture)
+    }
+
+    @Test
+    fun criarSemCategoriaLevaOCanalParaAntesDaPrimeiraCategoria() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.openForm()
+        fixture.vm.setName("solto")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.form == null }
+
+        assertEquals(json("""{"old_position":7,"new_position":2}"""), fixture.server.lastBody("PUT /channels/n7/change_position"))
+        assertEquals(listOf("a", "n7"), fixture.groups().first { it.first == null }.second)
+        assertAligned(fixture)
+    }
+
+    @Test
+    fun seOPostDaCertoEOMovimentoFalhaOCanalExisteEAAbaAvisaOndeEle() = runTest {
+        val server = seeded().also { it.fail("PUT /channels/n7/change_position", HttpStatusCode.InternalServerError) }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+        fixture.vm.setParent("cat1")
+        val reads = server.count("GET /channels")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.createdElsewhere != null && server.count("GET /channels") > reads }
+
+        assertEquals("novo", fixture.vm.state.value.createdElsewhere)
+        assertEquals(AdminFailure.Uncertain, fixture.vm.failure.value)
+        assertNull(fixture.vm.state.value.form)
+        assertEquals(1, server.count("POST /channels"))
+        assertEquals(1, server.count("PUT /channels/n7/change_position"))
+        // O canal existe e a lista o mostra, no fim, onde o servidor o deixou.
+        TestResources.waitUntil { fixture.session.chat.channels.value.any { it.id == "n7" } }
+        fixture.vm.dismissCreatedElsewhere()
+        assertNull(fixture.vm.state.value.createdElsewhere)
+    }
+
+    @Test
+    fun seOMovimentoDepoisDoPostTomaLimiteDeRequisicoesNaoRepeteNemRele() = runTest {
+        val server = seeded().also { it.fail("PUT /channels/n7/change_position", HttpStatusCode.TooManyRequests) }
+        val fixture = open(server)
+        fixture.vm.openForm()
+        fixture.vm.setName("novo")
+        fixture.vm.setParent("cat1")
+        val reads = server.count("GET /channels")
+
+        fixture.vm.create()
+        TestResources.waitUntil { fixture.vm.state.value.createdElsewhere != null }
+        settle(fixture)
+
+        assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/n7/change_position"))
+        assertEquals(reads, server.count("GET /channels"))
     }
 
     @Test
@@ -163,6 +266,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.vm.state.value.form == null }
 
         assertEquals(json("""{"name":"sala 2","type":"voice"}"""), fixture.server.lastBody("POST /channels"))
+        assertAligned(fixture)
     }
 
     @Test
@@ -209,20 +313,19 @@ class ChannelsViewModelTest {
     }
 
     @Test
-    fun categoriaQueSumiuRelEATiraDoFormulario() = runTest {
+    fun categoriaQueSumiuDaListaSaiDoFormulario() = runTest {
         val server = seeded()
         val fixture = open(server)
         fixture.vm.openForm()
         TestResources.waitUntil { fixture.vm.state.value.roles is AdminRolesLoad.Ready }
         fixture.vm.setName("novo")
         fixture.vm.setParent("cat2")
-        // Outro administrador excluiu a categoria depois de o formulário abrir.
+        // Outro administrador excluiu a categoria depois de o formulário abrir; a releitura tira a categoria da lista.
         server.channels.removeAll { it.id == "z" || it.id == "cat2" }
 
-        fixture.vm.create()
-        TestResources.waitUntil { fixture.vm.failure.value != null && fixture.vm.state.value.form?.parentId == null }
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.vm.state.value.form?.parentId == null }
 
-        assertEquals(AdminFailure.NotFound, fixture.vm.failure.value)
         assertTrue(fixture.vm.state.value.form != null)
         assertTrue(fixture.session.chat.channels.value.none { it.id == "cat2" })
     }
@@ -306,48 +409,103 @@ class ChannelsViewModelTest {
     // Subir e descer
 
     @Test
-    fun descerMandaOCanalDeBaixoParaAPosicaoDoDeCimaERelEALista() = runTest {
+    fun descerSoMudaORascunhoEOSalvarMandaUmPedido() = runTest {
         val fixture = open(seeded())
         val reads = fixture.server.count("GET /channels")
 
         fixture.vm.move("b", MoveDirection.Down)
-        TestResources.waitUntil { fixture.channel("v").position == 3 && fixture.channel("b").position == 4 }
+        settle(fixture)
 
-        assertEquals(json("""{"old_position":4,"new_position":3}"""), fixture.server.lastBody("PUT /channels/v/change_position"))
+        // Nenhum pedido antes do Salvar: a lista mostra o rascunho e o servidor segue como estava.
+        assertEquals(emptyList(), fixture.server.nonReads())
+        assertEquals(listOf("a", "cat1", "v", "b", "cat2", "z"), fixture.vm.state.value.draft)
+        assertTrue(fixture.vm.state.value.locked)
+        assertEquals(3, fixture.channel("b").position)
+
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("v").position == 3 }
+
+        // Descer "dev" é subir "sala": um pedido, que limpa o pai gravado, e a ordem das posições passa a dizer a categoria.
+        assertEquals(listOf("PUT /channels/v/change_position"), fixture.server.puts())
+        assertEquals(json("""{"old_position":4,"new_position":3,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/v/change_position"))
         assertTrue(fixture.server.count("GET /channels") > reads)
         assertNull(fixture.vm.failure.value)
+        assertAligned(fixture)
     }
 
     @Test
-    fun subirMandaOPropriCanal() = runTest {
+    fun subirTambemSoMudaORascunho() = runTest {
         val fixture = open(seeded())
 
         fixture.vm.move("v", MoveDirection.Up)
-        TestResources.waitUntil { fixture.channel("v").position == 3 }
+        settle(fixture)
 
-        assertEquals(json("""{"old_position":4,"new_position":3}"""), fixture.server.lastBody("PUT /channels/v/change_position"))
+        assertEquals(emptyList(), fixture.server.nonReads())
+        assertEquals(listOf("a", "cat1", "v", "b", "cat2", "z"), fixture.vm.state.value.draft)
     }
 
     @Test
-    fun oPrimeiroDaCategoriaNaoSobeENadaVaiAoServidor() = runTest {
+    fun oPrimeiroDaCategoriaNaoSobeENaoHaRascunho() = runTest {
         val fixture = open(seeded())
 
         fixture.vm.move("b", MoveDirection.Up)
         settle(fixture)
 
-        assertTrue(fixture.server.requests.none { it.startsWith("PUT /channels") })
+        assertNull(fixture.vm.state.value.draft)
+        assertEquals(emptyList(), fixture.server.nonReads())
     }
 
     @Test
-    fun categoriaSobeEntreCategoriasELevaOsCanaisDela() = runTest {
+    fun variasEdicoesSeguidasSomamNoRascunhoENenhumaVaiAoServidor() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.move("b", MoveDirection.Down)
+        fixture.vm.move("cat1", MoveDirection.Down)
+        fixture.vm.askMoveToCategory(fixture.channel("a"))
+        fixture.vm.moveToCategory(ChannelParent.Category("cat2"))
+        settle(fixture)
+
+        assertEquals(listOf("cat2", "z", "a", "cat1", "v", "b"), fixture.vm.state.value.draft)
+        assertEquals(emptyList(), fixture.server.nonReads())
+    }
+
+    @Test
+    fun voltarAoEstadoDoServidorFazARascunhoDesaparecer() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.move("b", MoveDirection.Down)
+        fixture.vm.move("b", MoveDirection.Up)
+
+        assertNull(fixture.vm.state.value.draft)
+    }
+
+    @Test
+    fun descartarVoltaAOrdemDoServidorSemPedido() = runTest {
+        val fixture = open(seeded())
+        fixture.vm.move("b", MoveDirection.Down)
+
+        fixture.vm.discard()
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.draft)
+        assertFalse(fixture.vm.state.value.locked)
+        assertEquals(emptyList(), fixture.server.nonReads())
+    }
+
+    @Test
+    fun categoriaSobeNoRascunhoESalvarMandaOCabecalhoEOFilhoGravado() = runTest {
         val fixture = open(seeded())
 
         fixture.vm.move("cat1", MoveDirection.Down)
-        // "Outros" (5) vai para a posição de "Texto" (2): "Texto" e os canais dela descem um lugar.
-        TestResources.waitUntil { fixture.channel("cat2").position == 2 && fixture.channel("cat1").position == 3 }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("cat2").position == 2 }
 
+        // "Outros" sobe para a posição 2; "livre" estava gravado nela e é levado logo atrás, com o `parent_id` limpo.
+        assertEquals(listOf("PUT /channels/cat2/change_position", "PUT /channels/z/change_position"), fixture.server.puts())
         assertEquals(json("""{"old_position":5,"new_position":2}"""), fixture.server.lastBody("PUT /channels/cat2/change_position"))
-        assertEquals("cat1", fixture.channel("b").parentId)
+        assertEquals(json("""{"old_position":6,"new_position":3,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/z/change_position"))
+        assertEquals(listOf(null to listOf("a"), "cat2" to listOf("z"), "cat1" to listOf("b", "v")), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
@@ -362,55 +520,65 @@ class ChannelsViewModelTest {
         val fixture = open(server)
 
         fixture.vm.move("p4", MoveDirection.Down)
-        TestResources.waitUntil { fixture.channel("p5").position == 4 && fixture.channel("p4").position == 5 }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("p5").position == 3 }
 
-        assertEquals(json("""{"old_position":5,"new_position":4}"""), server.lastBody("PUT /channels/p5/change_position"))
+        // Descer "p4" é subir "p5" para logo depois de "p2" (a 3, que cabe no total, 4); mandar "p4" para a 5 não caberia.
+        assertEquals(json("""{"old_position":5,"new_position":3}"""), server.lastBody("PUT /channels/p5/change_position"))
         assertNull(fixture.vm.failure.value)
+        assertAligned(fixture)
     }
 
     @Test
-    fun posicaoAlemDoTotalVaiComoMovimentoInvalidoERelEALista() = runTest {
-        // Posições 4 e 5 com só dois canais: nenhuma troca cabe, e o servidor responde 400.
+    fun posicaoAlemDoTotalVaiComoMovimentoInvalidoERelEMantemORascunho() = runTest {
+        // Posições 1, 2 e 9 com três canais: levar "catA" para depois de "z" pede a 9, acima do total, e o servidor responde 400.
         val server = AdminTestServer().also {
-            it.channels += FakeChannel("q4", "quatro", position = 4)
-            it.channels += FakeChannel("q5", "cinco", position = 5)
+            it.channels += FakeChannel("catA", "Texto", "category", position = 1)
+            it.channels += FakeChannel("catB", "Outros", "category", position = 2)
+            it.channels += FakeChannel("z", "livre", position = 9)
         }
         val fixture = open(server)
         val reads = server.count("GET /channels")
+        fixture.vm.move("catB", MoveDirection.Up)
 
-        fixture.vm.move("q5", MoveDirection.Up)
-        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads && !fixture.vm.busy.value }
 
         assertEquals(AdminFailure.InvalidMove, fixture.vm.failure.value)
-        assertEquals(1, server.count("PUT /channels/q5/change_position"))
+        assertEquals(listOf("PUT /channels/catA/change_position"), server.puts())
+        assertTrue(fixture.vm.state.value.draft != null)
     }
 
     @Test
-    fun conflitoDePosicaoRelEAListaEAvisa() = runTest {
+    fun conflitoDePosicaoRelEAvisaEMantemORascunho() = runTest {
         val server = seeded().also { it.fail("PUT /channels/v/change_position", HttpStatusCode.Conflict, "channel-position-conflict") }
         val fixture = open(server)
         val reads = server.count("GET /channels")
-
         fixture.vm.move("b", MoveDirection.Down)
-        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads }
+
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads && !fixture.vm.busy.value }
 
         assertEquals(AdminFailure.Conflict(AdminConflict.ChannelPositionConflict), fixture.vm.failure.value)
         assertEquals(1, server.count("PUT /channels/v/change_position"))
+        assertEquals(listOf("a", "cat1", "v", "b", "cat2", "z"), fixture.vm.state.value.draft)
     }
 
     @Test
-    fun movimentoComLimiteDeRequisicoesNaoRepeteENaoRele() = runTest {
+    fun salvarComLimiteDeRequisicoesNaoRepeteNemReleEMantemORascunho() = runTest {
         val server = seeded().also { it.fail("PUT /channels/v/change_position", HttpStatusCode.TooManyRequests) }
         val fixture = open(server)
         val reads = server.count("GET /channels")
-
         fixture.vm.move("b", MoveDirection.Down)
-        TestResources.waitUntil { fixture.vm.failure.value != null }
+
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.failure.value != null && !fixture.vm.busy.value }
         settle(fixture)
 
         assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
         assertEquals(1, server.count("PUT /channels/v/change_position"))
         assertEquals(reads, server.count("GET /channels"))
+        assertTrue(fixture.vm.state.value.draft != null)
     }
 
     @Test
@@ -418,47 +586,87 @@ class ChannelsViewModelTest {
         val server = seeded()
         val release = server.hold("PUT /channels/v/change_position")
         val fixture = open(server)
+        fixture.vm.move("b", MoveDirection.Down)
 
-        fixture.vm.move("b", MoveDirection.Down)
+        fixture.vm.save()
         TestResources.waitUntil { fixture.vm.busy.value && server.count("PUT /channels/v/change_position") == 1 }
-        fixture.vm.move("b", MoveDirection.Down)
+        // Com o Salvar no ar, salvar de novo, editar, descartar e as ações imediatas são ignorados.
+        fixture.vm.save()
         fixture.vm.move("v", MoveDirection.Up)
+        fixture.vm.discard()
         fixture.vm.askDelete(fixture.channel("z"))
         fixture.vm.confirmDelete()
         release.complete(Unit)
-        TestResources.waitUntil { fixture.channel("v").position == 3 }
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("v").position == 3 }
         settle(fixture)
 
-        assertEquals(1, server.requests.count { it.startsWith("PUT /channels") })
+        assertEquals(1, server.puts().size)
         assertEquals(0, server.count("DELETE /channels/z"))
+    }
+
+    @Test
+    fun comRascunhoPendenteCriarExcluirEPermissoesFicamBloqueados() = runTest {
+        val server = seeded().also { it.restrict() }
+        val fixture = open(server)
+        fixture.vm.move("b", MoveDirection.Down)
+
+        fixture.vm.openForm()
+        fixture.vm.askDelete(fixture.channel("z"))
+        fixture.vm.confirmDelete()
+        fixture.vm.openAccess(fixture.channel("v"))
+        settle(fixture)
+
+        assertNull(fixture.vm.state.value.form)
+        assertNull(fixture.vm.state.value.deleting)
+        assertNull(fixture.vm.state.value.access)
+        assertEquals(emptyList(), server.nonReads())
+        assertEquals(0, server.count("GET /channels/v/permissions"))
+
+        // Descartado o rascunho, as ações voltam.
+        fixture.vm.discard()
+        fixture.vm.openForm()
+        assertTrue(fixture.vm.state.value.form != null)
     }
 
     // Mudar de categoria
 
     @Test
-    fun levarUmCanalParaOutraCategoriaMandaOParentIdEOFimDela() = runTest {
+    fun levarUmCanalParaOutraCategoriaSoMudaORascunhoESalvarLevaOCanalParaOFimDela() = runTest {
         val fixture = open(seeded())
 
         fixture.vm.askMoveToCategory(fixture.channel("a"))
         assertEquals("a", fixture.vm.state.value.moving?.id)
         fixture.vm.moveToCategory(ChannelParent.Category("cat2"))
-        TestResources.waitUntil { fixture.channel("a").parentId == "cat2" }
+        settle(fixture)
 
-        assertEquals(json("""{"old_position":1,"new_position":6,"parent_id":"cat2"}"""), fixture.server.lastBody("PUT /channels/a/change_position"))
         assertNull(fixture.vm.state.value.moving)
-        // Os canais que estavam entre as duas posições andaram um lugar para trás, sem evento: a lista foi relida.
-        TestResources.waitUntil { fixture.channel("z").position == 5 }
+        assertEquals(listOf("cat1", "b", "v", "cat2", "z", "a"), fixture.vm.state.value.draft)
+        assertEquals(emptyList(), fixture.server.nonReads())
+
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("a").position == 6 }
+
+        // O canal vai para depois de "livre" pela posição, sem `parent_id` novo: um cliente que só lê as posições o vê em "Outros".
+        assertEquals(listOf("PUT /channels/a/change_position"), fixture.server.puts())
+        assertEquals(json("""{"old_position":1,"new_position":6}"""), fixture.server.lastBody("PUT /channels/a/change_position"))
+        assertNull(fixture.fake("a").parentId)
+        assertEquals(listOf("cat1" to listOf("b", "v"), "cat2" to listOf("z", "a")), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
-    fun tirarDaCategoriaMandaOParentIdVazio() = runTest {
+    fun tirarDaCategoriaSalvaOCanalAntesDaPrimeiraCategoriaComOPaiLimpo() = runTest {
         val fixture = open(seeded())
 
         fixture.vm.askMoveToCategory(fixture.channel("b"))
         fixture.vm.moveToCategory(ChannelParent.Root)
-        TestResources.waitUntil { fixture.channel("b").parentId == null }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("b").parentId == null }
 
+        // "dev" fica logo depois de "geral" e antes de "Texto": sem categoria também para quem lê só as posições.
         assertEquals(json("""{"old_position":3,"new_position":2,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/b/change_position"))
+        assertEquals(listOf("a", "b"), fixture.groups().first { it.first == null }.second)
+        assertAligned(fixture)
     }
 
     @Test
@@ -511,31 +719,32 @@ class ChannelsViewModelTest {
 
     private fun legacy() = AdminTestServer().also { it.seedLegacy() }
 
-    /** Os grupos que o app mostra (categoria e canais), como a lista de conversas e a aba os leem. */
-    private fun Fixture.groups() = groupChannels(session.chat.channels.value).map { g -> g.category?.id to g.channels.map { it.id } }
-
     private fun AdminTestServer.puts() = requests.filter { it.startsWith("PUT /channels") }
 
     @Test
-    fun trocarCategoriasComFilhosPelaOrdemGravaOPaiNelesAntesDeMoverOCabecalho() = runTest {
+    fun trocarCategoriasDeServidorAntigoMoveOBlocoMenorEMantemATuiIgualAoApp() = runTest {
         val server = legacy()
         val fixture = open(server)
         assertEquals(listOf(null to listOf("a"), "catA" to listOf("b", "v"), "catB" to listOf("z", "z2")), fixture.groups())
 
         fixture.vm.move("catB", MoveDirection.Up)
-        TestResources.waitUntil { fixture.channel("catB").position == 2 && !fixture.vm.busy.value }
+        settle(fixture)
+        assertEquals(emptyList(), server.nonReads())
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("catB").position == 2 }
 
+        // Os dois blocos têm 3 itens: o plano move o de baixo (a categoria e os dois canais dela, 1 + 2 pedidos), sempre para cima.
         assertEquals(
-            listOf("PUT /channels/z/change_position", "PUT /channels/z2/change_position", "PUT /channels/catB/change_position"),
+            listOf("PUT /channels/catB/change_position", "PUT /channels/z/change_position", "PUT /channels/z2/change_position"),
             server.puts(),
         )
-        assertEquals(json("""{"old_position":6,"new_position":6,"parent_id":"catB"}"""), server.lastBody("PUT /channels/z/change_position"))
-        assertEquals(json("""{"old_position":7,"new_position":7,"parent_id":"catB"}"""), server.lastBody("PUT /channels/z2/change_position"))
         assertEquals(json("""{"old_position":5,"new_position":2}"""), server.lastBody("PUT /channels/catB/change_position"))
-        // A lista só trocou as categorias: cada canal continua na categoria em que estava.
+        assertEquals(json("""{"old_position":6,"new_position":3}"""), server.lastBody("PUT /channels/z/change_position"))
+        assertEquals(json("""{"old_position":7,"new_position":4}"""), server.lastBody("PUT /channels/z2/change_position"))
         assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
         assertNull(fixture.vm.failure.value)
         assertNull(fixture.vm.state.value.moveProgress)
+        assertAligned(fixture)
     }
 
     @Test
@@ -544,109 +753,117 @@ class ChannelsViewModelTest {
         val fixture = open(server)
 
         fixture.vm.move("catA", MoveDirection.Down)
-        TestResources.waitUntil { fixture.channel("catB").position == 2 && !fixture.vm.busy.value }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("catB").position == 2 }
 
         assertEquals(3, server.puts().size)
         assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
-    fun trocarCategoriasComFilhosJaGravadosEUmPedidoSo() = runTest {
-        val server = seeded()
+    fun trocarCategoriasQuandoOBlocoDeBaixoEMenorMoveSoOCabecalhoDele() = runTest {
+        // "Outros" não tem canais: subi-la é um pedido só, que a leva para antes de "Texto".
+        val server = AdminTestServer().also {
+            it.channels += FakeChannel("catA", "Texto", "category", position = 1)
+            it.channels += FakeChannel("b", "dev", position = 2)
+            it.channels += FakeChannel("v", "sala", position = 3)
+            it.channels += FakeChannel("catB", "Outros", "category", position = 4)
+        }
         val fixture = open(server)
-
-        fixture.vm.move("cat2", MoveDirection.Up)
-        TestResources.waitUntil { fixture.channel("cat2").position == 2 && !fixture.vm.busy.value }
-
-        assertEquals(listOf("PUT /channels/cat2/change_position"), server.puts())
-    }
-
-    @Test
-    fun falhaNoMeioDaTrocaParaERelEAListaIntacta() = runTest {
-        val server = legacy().also { it.fail("PUT /channels/z2/change_position", HttpStatusCode.InternalServerError) }
-        val fixture = open(server)
-        val before = fixture.groups()
-        val reads = server.count("GET /channels")
 
         fixture.vm.move("catB", MoveDirection.Up)
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("catB").position == 1 }
+
+        assertEquals(listOf("PUT /channels/catB/change_position"), server.puts())
+        assertEquals(json("""{"old_position":4,"new_position":1}"""), server.lastBody("PUT /channels/catB/change_position"))
+        assertAligned(fixture)
+    }
+
+    @Test
+    fun falhaNoMeioDoSalvarParaRelEMantemORascunhoETentarDeNovoRecalculaOPlano() = runTest {
+        val server = legacy().also { it.fail("PUT /channels/z/change_position", HttpStatusCode.InternalServerError) }
+        val fixture = open(server)
+        val reads = server.count("GET /channels")
+        fixture.vm.move("catB", MoveDirection.Up)
+
+        fixture.vm.save()
         TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads && !fixture.vm.busy.value }
         settle(fixture)
 
         assertEquals(AdminFailure.Uncertain, fixture.vm.failure.value)
-        // Fixou "z", falhou em "z2" e nunca moveu o cabeçalho: a ordem é a de antes e nada aparece em outra categoria.
-        assertEquals(listOf("PUT /channels/z/change_position", "PUT /channels/z2/change_position"), server.puts())
-        assertEquals(5, fixture.channel("catB").position)
-        assertEquals(before, fixture.groups())
+        // Moveu "Outros" e falhou em "livre": a lista foi relida, o rascunho continua e "livre2" nunca foi tentado.
+        assertEquals(listOf("PUT /channels/catB/change_position", "PUT /channels/z/change_position"), server.puts())
+        assertEquals(listOf("a", "catB", "z", "z2", "catA", "b", "v"), fixture.vm.state.value.draft)
         assertNull(fixture.vm.state.value.moveProgress)
+
+        // Tentar de novo parte do que o servidor tem agora: só faltam "livre" e "livre2".
+        server.clearFailure("PUT /channels/z/change_position")
+        TestResources.waitUntil { fixture.channel("catB").position == 2 }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("z2").position == 4 }
+
+        assertEquals(
+            listOf("PUT /channels/catB/change_position", "PUT /channels/z/change_position", "PUT /channels/z/change_position", "PUT /channels/z2/change_position"),
+            server.puts(),
+        )
+        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
-    fun limiteDeRequisicoesNoMeioDaTrocaParaSemRepetirNemReler() = runTest {
-        val server = legacy().also { it.fail("PUT /channels/z2/change_position", HttpStatusCode.TooManyRequests) }
+    fun limiteDeRequisicoesNoMeioDoSalvarParaSemRepetirNemReler() = runTest {
+        val server = legacy().also { it.fail("PUT /channels/z/change_position", HttpStatusCode.TooManyRequests) }
         val fixture = open(server)
         val reads = server.count("GET /channels")
-
         fixture.vm.move("catB", MoveDirection.Up)
+
+        fixture.vm.save()
         TestResources.waitUntil { fixture.vm.failure.value != null && !fixture.vm.busy.value }
         settle(fixture)
 
         assertEquals(AdminFailure.RateLimited, fixture.vm.failure.value)
+        assertEquals(1, server.count("PUT /channels/catB/change_position"))
         assertEquals(1, server.count("PUT /channels/z/change_position"))
-        assertEquals(1, server.count("PUT /channels/z2/change_position"))
-        assertEquals(0, server.count("PUT /channels/catB/change_position"))
+        assertEquals(0, server.count("PUT /channels/z2/change_position"))
         assertEquals(reads, server.count("GET /channels"))
+        assertTrue(fixture.vm.state.value.draft != null)
     }
 
     @Test
-    fun posicaoForaDoTetoAoFixarParaERelEAvisaSemTentarDeNovo() = runTest {
-        // Três canais com as posições 1, 2 e 9 (houve exclusões): fixar "z" em 9 passa do total e o servidor responde 400.
-        val server = AdminTestServer().also {
-            it.channels += FakeChannel("catA", "Texto", "category", position = 1)
-            it.channels += FakeChannel("catB", "Outros", "category", position = 2)
-            it.channels += FakeChannel("z", "livre", position = 9)
-        }
-        val fixture = open(server)
-        val reads = server.count("GET /channels")
-
-        fixture.vm.move("catB", MoveDirection.Up)
-        TestResources.waitUntil { fixture.vm.failure.value != null && server.count("GET /channels") > reads && !fixture.vm.busy.value }
-
-        assertEquals(AdminFailure.InvalidMove, fixture.vm.failure.value)
-        assertEquals(listOf("PUT /channels/z/change_position"), server.puts())
-        assertEquals(2, fixture.channel("catB").position)
-    }
-
-    @Test
-    fun trocaDeVariosPedidosTambemEUmaMudancaPorVezEMostraOAndamento() = runTest {
+    fun salvarComVariosPedidosMostraOAndamentoEEUmaMudancaPorVez() = runTest {
         val server = legacy()
-        val release = server.hold("PUT /channels/z2/change_position")
+        val release = server.hold("PUT /channels/z/change_position")
         val fixture = open(server)
-
         fixture.vm.move("catB", MoveDirection.Up)
-        TestResources.waitUntil { server.count("PUT /channels/z2/change_position") == 1 }
+
+        fixture.vm.save()
+        TestResources.waitUntil { server.count("PUT /channels/z/change_position") == 1 }
         assertEquals(MoveProgress(2, 3), fixture.vm.state.value.moveProgress)
         assertTrue(fixture.vm.busy.value)
         fixture.vm.move("catA", MoveDirection.Down)
-        fixture.vm.move("b", MoveDirection.Down)
+        fixture.vm.save()
         release.complete(Unit)
-        TestResources.waitUntil { fixture.channel("catB").position == 2 && !fixture.vm.busy.value }
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("z2").position == 4 }
         settle(fixture)
 
         assertEquals(3, server.puts().size)
     }
 
     @Test
-    fun levarParaSemCategoriaPoeOCanalDepoisDoUltimoSolto() = runTest {
+    fun levarParaSemCategoriaDeServidorAntigoSalvaOCanalDepoisDoUltimoSolto() = runTest {
         val server = legacy()
         val fixture = open(server)
 
-        // "b" aparece em "Texto" só pela ordem; "geral" (1) é o único solto, então "b" vai para a 2 e "Texto" desce.
+        // "dev" aparece em "Texto" só pela ordem; "geral" (1) é o único solto. O plano mínimo sobe "dev" por cima de "Texto".
         fixture.vm.askMoveToCategory(fixture.channel("b"))
         fixture.vm.moveToCategory(ChannelParent.Root)
-        TestResources.waitUntil { fixture.channel("b").position == 2 && !fixture.vm.busy.value }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("b").position == 2 }
 
-        assertEquals(json("""{"old_position":3,"new_position":2,"parent_id":""}"""), server.lastBody("PUT /channels/b/change_position"))
         assertEquals(listOf(null to listOf("a", "b"), "catA" to listOf("v"), "catB" to listOf("z", "z2")), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
@@ -661,10 +878,12 @@ class ChannelsViewModelTest {
 
         fixture.vm.askMoveToCategory(fixture.channel("y"))
         fixture.vm.moveToCategory(ChannelParent.Root)
-        TestResources.waitUntil { fixture.channel("y").position == 1 && !fixture.vm.busy.value }
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("y").position == 1 }
 
         assertEquals(json("""{"old_position":4,"new_position":1,"parent_id":""}"""), server.lastBody("PUT /channels/y/change_position"))
         assertEquals(listOf(null to listOf("y"), "catA" to listOf("x"), "catB" to emptyList<String>()), fixture.groups())
+        assertAligned(fixture)
     }
 
     @Test
@@ -689,6 +908,112 @@ class ChannelsViewModelTest {
 
         // "dev" e "sala" não têm pai e já não há categoria antes deles: passam a aparecer sem categoria.
         assertEquals(listOf(null to listOf("a", "b", "v"), "catB" to listOf("z", "z2")), fixture.groups())
+    }
+
+    // O servidor muda por baixo do rascunho
+
+    @Test
+    fun canalExcluidoPorOutraPessoaSaiDoRascunho() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        fixture.vm.move("b", MoveDirection.Down)
+
+        server.channels.removeAll { it.id == "z" }
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.vm.state.value.draft?.contains("z") == false }
+
+        assertEquals(listOf("a", "cat1", "v", "b", "cat2"), fixture.vm.state.value.draft)
+    }
+
+    @Test
+    fun canalNovoCriadoPorOutraPessoaEntraNoRascunhoOndeOServidorOMostra() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        fixture.vm.move("b", MoveDirection.Down)
+
+        server.channels += FakeChannel("n", "novo", position = 7)
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.vm.state.value.draft?.contains("n") == true }
+
+        assertEquals(listOf("a", "cat1", "v", "b", "cat2", "z", "n"), fixture.vm.state.value.draft)
+    }
+
+    @Test
+    fun seOServidorPassaASerOQueORascunhoPropunhaABarraSome() = runTest {
+        val server = seeded()
+        val fixture = open(server)
+        fixture.vm.move("b", MoveDirection.Down)
+        assertTrue(fixture.vm.state.value.locked)
+
+        // Outra pessoa fez a mesma troca.
+        server.fake("b").position = 4
+        server.fake("v").position = 3
+        fixture.vm.reload()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null }
+
+        assertFalse(fixture.vm.state.value.locked)
+        assertEquals(emptyList(), server.nonReads())
+    }
+
+    private fun AdminTestServer.fake(id: String) = channels.first { it.id == id }
+
+    // Canais que só o `parent_id` põe numa categoria (o defeito que o app antigo deixou)
+
+    /** "canal2" e "papo-tui" gravados em "cat-teste", mas fisicamente antes de "Audio". */
+    private fun brokenServer() = AdminTestServer().also {
+        it.channels += FakeChannel("c1a", "canal1a", position = 1)
+        it.channels += FakeChannel("c2", "canal2", position = 2, parentId = "ct")
+        it.channels += FakeChannel("tui", "papo-tui", position = 3, parentId = "ct")
+        it.channels += FakeChannel("au", "Audio", "category", position = 4)
+        it.channels += FakeChannel("v1", "voz1", "voice", position = 5)
+        it.channels += FakeChannel("ct", "cat-teste", "category", position = 6)
+    }
+
+    @Test
+    fun alinharSoPreparaORascunhoESalvarEnviaOPlanoQueLimpaOPai() = runTest {
+        val server = brokenServer()
+        val fixture = open(server)
+        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.groups())
+        assertTrue(fixture.groups() != fixture.tui())
+
+        fixture.vm.align()
+        settle(fixture)
+
+        assertEquals(emptyList(), server.nonReads())
+        assertEquals(listOf("c1a", "au", "v1", "ct", "c2", "tui"), fixture.vm.state.value.draft)
+
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("tui").parentId == null }
+
+        assertEquals(listOf("PUT /channels/c2/change_position", "PUT /channels/tui/change_position"), server.puts())
+        assertEquals(json("""{"old_position":2,"new_position":6,"parent_id":""}"""), server.lastBody("PUT /channels/c2/change_position"))
+        assertEquals(json("""{"old_position":2,"new_position":6,"parent_id":""}"""), server.lastBody("PUT /channels/tui/change_position"))
+        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.groups())
+        assertAligned(fixture)
+    }
+
+    @Test
+    fun alinharSemCanalForaDoLugarNaoFazNada() = runTest {
+        val fixture = open(seeded())
+
+        fixture.vm.align()
+
+        assertNull(fixture.vm.state.value.draft)
+    }
+
+    @Test
+    fun salvarQualquerAlteracaoDeOrdemTambemAlinhaOQueEstavaForaDoLugar() = runTest {
+        val server = brokenServer()
+        val fixture = open(server)
+
+        // A pessoa só desce a categoria "Audio"; o plano leva a ordem toda ao que a lista mostra.
+        fixture.vm.move("au", MoveDirection.Down)
+        fixture.vm.save()
+        TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("ct").position == 2 }
+
+        assertEquals(listOf("PUT /channels/ct/change_position"), server.puts())
+        assertEquals(listOf(null to listOf("c1a"), "ct" to listOf("c2", "tui"), "au" to listOf("v1")), fixture.groups())
+        assertAligned(fixture)
     }
 
     // Excluir

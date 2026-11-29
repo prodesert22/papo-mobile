@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -49,6 +50,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -71,6 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.admin.AdminChannelListing
@@ -79,9 +84,13 @@ import chat.papo.mobile.admin.ChannelEntryDraft
 import chat.papo.mobile.admin.MoveDirection
 import chat.papo.mobile.admin.NewChannelForm
 import chat.papo.mobile.admin.adminChannelListing
-import chat.papo.mobile.admin.channelToParent
+import chat.papo.mobile.admin.displayedOrder
+import chat.papo.mobile.admin.draftChangedIds
+import chat.papo.mobile.admin.groupsOfOrder
 import chat.papo.mobile.admin.hasRolePermissions
 import chat.papo.mobile.admin.isOpenChannel
+import chat.papo.mobile.admin.misplacedChannels
+import chat.papo.mobile.admin.moveInOrder
 import chat.papo.mobile.admin.rolesWithoutEntry
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelFlag
@@ -140,7 +149,15 @@ import chat.papo.mobile.resources.admin_channel_type_voice
 import chat.papo.mobile.resources.admin_channels_category_empty
 import chat.papo.mobile.resources.admin_channels_load_failed
 import chat.papo.mobile.resources.admin_channels_new
+import chat.papo.mobile.resources.action_close
+import chat.papo.mobile.resources.admin_channels_align
+import chat.papo.mobile.resources.admin_channels_created_elsewhere
+import chat.papo.mobile.resources.admin_channels_discard
+import chat.papo.mobile.resources.admin_channels_misplaced
 import chat.papo.mobile.resources.admin_channels_moving
+import chat.papo.mobile.resources.admin_channels_save
+import chat.papo.mobile.resources.admin_channels_unsaved
+import chat.papo.mobile.resources.admin_channels_unsaved_hint
 import chat.papo.mobile.resources.admin_channels_section_root
 import chat.papo.mobile.resources.admin_member_roles_failed
 import chat.papo.mobile.resources.channel_edit_counter
@@ -165,14 +182,30 @@ internal fun ChannelsTab(session: AccountSession, onOpenChannelSettings: (channe
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val channels by session.chat.channels.collectAsStateWithLifecycle()
-    val listing = remember(channels) { adminChannelListing(channels) }
+    // A lista mostra o rascunho, se há um, e senão a ordem do servidor.
+    val draft = state.draft
+    val listing = remember(channels, draft) {
+        if (draft == null) adminChannelListing(channels) else AdminChannelListing(groupsOfOrder(channels, draft), channels.size)
+    }
+    val changed = remember(channels, draft) { draft?.let { draftChangedIds(channels, it) }.orEmpty() }
+    val misplaced = remember(channels) { misplacedChannels(channels) }
+
+    // Salvar com vários pedidos não se interrompe pelo voltar do sistema: sair no meio deixaria o servidor pela metade.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = state.moveProgress != null,
+        onBackCompleted = {},
+    )
 
     Column(Modifier.fillMaxSize()) {
         // Com uma janela aberta, o motivo aparece nela.
         AdminFailureNotice(failure.takeIf { state.form == null && state.access == null }, viewModel::dismissFailure)
+        state.createdElsewhere?.let { name ->
+            AdminNotice(stringResource(Res.string.admin_channels_created_elsewhere, name), viewModel::dismissCreatedElsewhere)
+        }
         FilledTonalButton(
             onClick = viewModel::openForm,
-            enabled = !busy,
+            enabled = !busy && !state.locked,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)
@@ -190,17 +223,35 @@ internal fun ChannelsTab(session: AccountSession, onOpenChannelSettings: (channe
                 TextButton(onClick = viewModel::reload) { Text(stringResource(Res.string.action_retry)) }
             }
         }
+        if (misplaced > 0 && draft == null) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(Res.plurals.admin_channels_misplaced, misplaced, misplaced),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = viewModel::align, enabled = !busy) { Text(stringResource(Res.string.admin_channels_align)) }
+            }
+        }
         state.moveProgress?.let { progress ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(stringResource(Res.string.admin_channels_moving, progress.current, progress.total), style = MaterialTheme.typography.bodySmall)
                 LinearProgressIndicator(progress = { progress.current.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
             }
         }
-        if (listing.isEmpty) AdminEmptyState() else ChannelList(listing, viewModel, enabled = !busy, onEdit = onOpenChannelSettings)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (listing.isEmpty) {
+                AdminEmptyState()
+            } else {
+                ChannelList(listing, viewModel, enabled = !busy, locked = state.locked, changed = changed, onEdit = onOpenChannelSettings)
+            }
+        }
+        if (draft != null) DraftBar(busy = busy, onDiscard = viewModel::discard, onSave = viewModel::save)
     }
 
     state.form?.let { form -> NewChannelDialog(viewModel, form, state.roles, listing, busy) }
-    state.moving?.let { channel -> MoveToCategoryDialog(viewModel, channel, channels, listing) }
+    state.moving?.let { channel -> MoveToCategoryDialog(viewModel, channel, channels, draft ?: displayedOrder(channels), listing) }
     state.deleting?.let { channel ->
         ConfirmDialog(
             title = stringResource(Res.string.admin_channel_delete_title, channel.name),
@@ -214,7 +265,14 @@ internal fun ChannelsTab(session: AccountSession, onOpenChannelSettings: (channe
 }
 
 @Composable
-private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewModel, enabled: Boolean, onEdit: (String) -> Unit) {
+private fun ChannelList(
+    listing: AdminChannelListing,
+    viewModel: ChannelsViewModel,
+    enabled: Boolean,
+    locked: Boolean,
+    changed: Set<String>,
+    onEdit: (String) -> Unit,
+) {
     val categoryIds = remember(listing) { listing.sections.mapNotNull { it.category?.id } }
     LazyColumn(Modifier.fillMaxSize()) {
         listing.sections.forEach { section ->
@@ -230,6 +288,8 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
                         canUp = index > 0,
                         canDown = index < categoryIds.lastIndex,
                         enabled = enabled,
+                        locked = locked,
+                        changed = category.id in changed,
                         viewModel = viewModel,
                         onEdit = onEdit,
                     )
@@ -252,10 +312,54 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
                     canUp = index > 0,
                     canDown = index < section.channels.lastIndex,
                     enabled = enabled,
+                    locked = locked,
+                    changed = section.channels[index].id in changed,
                     viewModel = viewModel,
                     onEdit = onEdit,
                 )
             }
+        }
+    }
+}
+
+/**
+ * A barra fixa de alterações de ordem, no rodapé da aba: elas só vão ao servidor no Salvar, e Descartar volta à ordem dele sem
+ * pedido nenhum. Enquanto ela está aí, criar, excluir, editar e as permissões esperam; o texto diz isso.
+ */
+@Composable
+private fun DraftBar(busy: Boolean, onDiscard: () -> Unit, onSave: () -> Unit) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.admin_channels_unsaved), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(Res.string.admin_channels_unsaved_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onDiscard, enabled = !busy) { Text(stringResource(Res.string.admin_channels_discard)) }
+            Button(onClick = onSave, enabled = !busy) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(Res.string.admin_channels_save))
+            }
+        }
+    }
+}
+
+/** Um aviso que não é falha de pedido (como um canal criado fora da categoria escolhida), com a opção de fechá-lo. */
+@Composable
+private fun AdminNotice(text: String, onDismiss: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+        IconButton(onClick = onDismiss) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.action_close), tint = MaterialTheme.colorScheme.onErrorContainer)
         }
     }
 }
@@ -295,16 +399,20 @@ private fun ChannelItem(
     canUp: Boolean,
     canDown: Boolean,
     enabled: Boolean,
+    locked: Boolean,
+    changed: Boolean,
     viewModel: ChannelsViewModel,
     onEdit: (String) -> Unit,
 ) {
     val isCategory = channel.type == ChannelType.Category
     var menu by remember { mutableStateOf(false) }
+    // [changed]: o rascunho mexeu nesta linha; fica com um tom do tema. [locked]: com alterações por salvar, só a ordem se mexe.
+    val tint = MaterialTheme.colorScheme.secondaryContainer
     Row(
         if (isCategory) {
-            Modifier.fillMaxWidth().padding(top = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp)
+            Modifier.fillMaxWidth().padding(top = 8.dp).background(if (changed) tint else MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp)
         } else {
-            Modifier.fillMaxWidth().padding(start = ChannelIndent, end = 4.dp)
+            Modifier.fillMaxWidth().then(if (changed) Modifier.background(tint.copy(alpha = 0.6f)) else Modifier).padding(start = ChannelIndent, end = 4.dp)
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -344,6 +452,7 @@ private fun ChannelItem(
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(if (isCategory) Res.string.admin_channel_action_edit_category else Res.string.admin_channel_action_edit)) },
+                    enabled = !locked,
                     onClick = {
                         menu = false
                         onEdit(channel.id)
@@ -361,6 +470,7 @@ private fun ChannelItem(
                 if (channel.type.hasRolePermissions) {
                     DropdownMenuItem(
                         text = { Text(stringResource(Res.string.admin_channel_action_access)) },
+                        enabled = !locked,
                         onClick = {
                             menu = false
                             viewModel.openAccess(channel)
@@ -369,6 +479,7 @@ private fun ChannelItem(
                 }
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.admin_channel_action_delete), color = MaterialTheme.colorScheme.error) },
+                    enabled = !locked,
                     onClick = {
                         menu = false
                         viewModel.askDelete(channel)
@@ -530,14 +641,17 @@ private fun RoleCheckRow(role: AdminRoleDto, checked: Boolean, enabled: Boolean,
 
 // Mover para outra categoria
 
-/** As categorias (e "Sem categoria") para onde [channel] pode ir: só as que mudam alguma coisa, como [channelToParent] decide. */
+/**
+ * As categorias (e "Sem categoria") para onde [channel] pode ir a partir de [order], a ordem que a lista mostra agora (o
+ * rascunho, se há): só as que mudam alguma coisa, como [moveInOrder] decide. A em que ele está some da lista.
+ */
 @Composable
-private fun MoveToCategoryDialog(viewModel: ChannelsViewModel, channel: Channel, channels: List<Channel>, listing: AdminChannelListing) {
-    val targets = remember(channels, listing, channel.id) {
+private fun MoveToCategoryDialog(viewModel: ChannelsViewModel, channel: Channel, channels: List<Channel>, order: List<String>, listing: AdminChannelListing) {
+    val targets = remember(channels, order, listing, channel.id) {
         buildList<Pair<ChannelParent, String?>> {
             add(ChannelParent.Root to null)
             listing.sections.mapNotNull { it.category }.forEach { add(ChannelParent.Category(it.id) to it.name) }
-        }.filter { (target, _) -> channelToParent(channels, channel.id, target) != null }
+        }.filter { (target, _) -> moveInOrder(channels, order, channel.id, target) != null }
     }
     AlertDialog(
         onDismissRequest = viewModel::cancelMoveToCategory,

@@ -363,10 +363,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversas. Criar canal de texto, canal de voz ou categoria, ordenar com os
   botões de subir e descer, mover um canal para outra categoria, excluir, e
   definir por cargo quem lê, envia, exclui mensagens dos outros e entra na
-  voz; um canal sem nenhum cargo definido fica aberto a todos. Mover uma
-  categoria leva os canais dela junto: num servidor em que os canais só
-  seguem a categoria pela ordem, o app antes grava a categoria em cada um,
-  um pedido por canal, e mostra o andamento.
+  voz; um canal sem nenhum cargo definido fica aberto a todos. Ordenar e mover
+  são um rascunho: nada é enviado até você tocar em **Salvar**, e
+  **Descartar** desfaz; criar, excluir e editar esperam enquanto há rascunho
+  pendente. Salvar põe cada canal dentro do bloco da categoria dele na ordem
+  do servidor, então os apps que seguem só essa ordem mostram a mesma árvore,
+  e mover uma categoria leva os canais dela junto. Pode levar vários pedidos,
+  com o andamento na tela; se um falhar, o app relê e mantém o seu rascunho.
+  Um canal que outro app mostraria em outro lugar é apontado, com **Alinhar**
+  para corrigir.
 - **Cargos:** criar, editar e excluir, com nome, cor e permissões.
 - **Webhooks:** criar um para um canal de texto ou de voz, mudar o nome de
   exibição e a imagem, e revogar. O token aparece uma vez só, quando o
