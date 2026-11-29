@@ -351,6 +351,21 @@ class ChatApiTest {
     }
 
     @Test
+    fun emojisLemQuemOCriouEAceitamAutorNulo() = runTest {
+        val api = api(mutableListOf()) {
+            json(
+                """{"emojis":[{"id":"e1","name":"a","format":"PNG","created_by":"u1","created_at":"2026-01-01T00:00:00Z"},""" +
+                    """{"id":"e2","name":"b","format":"GIF","created_by":null,"created_at":"2026-01-01T00:00:01Z"},""" +
+                    """{"id":"e3","name":"c"}],"has_more":false}""",
+            )
+        }
+
+        val page = api.emojis()
+
+        assertEquals(listOf("u1", null, null), page.emojis.map { it.createdBy })
+    }
+
+    @Test
     fun removerReacaoMandaOEmojiNoCorpoDoDelete() = runTest {
         val seen = mutableListOf<Recorded>()
         val api = api(seen) { respond("", HttpStatusCode.NoContent) }

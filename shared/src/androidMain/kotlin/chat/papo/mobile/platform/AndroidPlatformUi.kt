@@ -2,13 +2,18 @@ package chat.papo.mobile.platform
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Size
@@ -65,6 +70,17 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
     private val glyphPaint = Paint()
 
     override fun supportsEmoji(emoji: String): Boolean = synchronized(glyphPaint) { glyphPaint.hasGlyph(emoji) }
+
+    override fun copySecret(text: String): Boolean {
+        val clipboard = app.getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = ClipData.newPlainText(null, text)
+        // A marca de sensível existe a partir do Android 13; antes, a cópia é comum.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        clipboard.setPrimaryClip(clip)
+        return true
+    }
 
     override fun openExternalUrl(url: String): Boolean {
         val safe = safeExternalUrl(url) ?: return false

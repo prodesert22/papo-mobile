@@ -34,9 +34,12 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/** Emoji próprio do servidor. A imagem não fica aqui: está no cache de mídia cifrado, em [EmojiCatalog.mediaKey]. */
+/**
+ * Emoji próprio do servidor. A imagem não fica aqui: está no cache de mídia cifrado, em [EmojiCatalog.mediaKey].
+ * [createdBy] é quem o criou (nulo se a conta sumiu, ou se a lista guardada é anterior a este campo).
+ */
 @Serializable
-data class ServerEmoji(val id: String, val name: String, val format: String? = null)
+data class ServerEmoji(val id: String, val name: String, val format: String? = null, val createdBy: String? = null)
 
 /** O que se sabe dos emojis do servidor até agora. */
 class ServerEmojis(
@@ -161,7 +164,7 @@ class EmojiCatalog(
                     for (dto in response.emojis) {
                         launch {
                             imageWork.withPermit { prime(dto) }
-                            readyLock.withLock { ready[dto.id] = ServerEmoji(dto.id, dto.name, dto.format) }
+                            readyLock.withLock { ready[dto.id] = ServerEmoji(dto.id, dto.name, dto.format, dto.createdBy) }
                         }
                     }
                     if (progressive && published.let { it == null || it.elapsedNow() >= PUBLISH_EVERY }) {

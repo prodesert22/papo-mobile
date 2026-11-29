@@ -25,6 +25,7 @@ import chat.papo.mobile.chat.WebhookAvatars
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.chat.profileStamp
 import chat.papo.mobile.core.DiagnosticLog
+import chat.papo.mobile.data.api.AdminApi
 import chat.papo.mobile.data.api.AuthApi
 import chat.papo.mobile.data.api.ChatApi
 import chat.papo.mobile.data.api.PapoClient
@@ -71,6 +72,8 @@ class AccountSession(
     val media: MediaCache = resources.media
     val auth = AuthApi(client)
     val api = ChatApi(client)
+    /** As rotas de administração do servidor desta conta; quem as mostra confere as permissões (`adminAreas`). */
+    val admin = AdminApi(client, userId)
     /** Fila das capas de vídeo desta conta: uma extração por vez, pelo cliente dela. */
     val videoPosters = VideoPosters(client, posterExtractor)
     private val db = AccountDb(driver)

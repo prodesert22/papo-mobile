@@ -5,16 +5,30 @@ import kotlin.math.roundToInt
 /** O maior tamanho que o servidor aceita para um avatar ou um banner (2 MiB, já decodificado do base64). */
 const val PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
+/** O maior tamanho que o servidor aceita para um emoji (256 KiB, já decodificado do base64). */
+const val EMOJI_IMAGE_MAX_BYTES = 256 * 1024
+
 /**
- * As imagens do perfil. O recorte é sempre central e na proporção [aspectWidth]:[aspectHeight]; a imagem final tem no
- * máximo [outWidth] x [outHeight] (nunca é ampliada). [maxSide] é o maior lado que o servidor aceita: só vale para uma
- * animação, que vai como está porque recodificá-la perderia os quadros.
+ * As imagens que o app prepara antes de enviar: as do perfil e o emoji do servidor. O recorte é sempre central e na
+ * proporção [aspectWidth]:[aspectHeight]; a imagem final tem no máximo [outWidth] x [outHeight] (nunca é ampliada) e
+ * [maxBytes] bytes. [maxSide] é o maior lado que o servidor aceita: só vale para uma animação, que vai como está porque
+ * recodificá-la perderia os quadros.
  */
-enum class ProfileImageKind(val aspectWidth: Int, val aspectHeight: Int, val outWidth: Int, val outHeight: Int, val maxSide: Int) {
-    Avatar(aspectWidth = 1, aspectHeight = 1, outWidth = 512, outHeight = 512, maxSide = 512),
+enum class ProfileImageKind(
+    val aspectWidth: Int,
+    val aspectHeight: Int,
+    val outWidth: Int,
+    val outHeight: Int,
+    val maxSide: Int,
+    val maxBytes: Int,
+) {
+    Avatar(aspectWidth = 1, aspectHeight = 1, outWidth = 512, outHeight = 512, maxSide = 512, maxBytes = PROFILE_IMAGE_MAX_BYTES),
 
     /** O servidor documenta 2048 no corpo e 512 no resumo da rota; 1536 x 512 cabe nas duas leituras de altura e é o que o web envia. */
-    Banner(aspectWidth = 3, aspectHeight = 1, outWidth = 1536, outHeight = 512, maxSide = 2048),
+    Banner(aspectWidth = 3, aspectHeight = 1, outWidth = 1536, outHeight = 512, maxSide = 2048, maxBytes = PROFILE_IMAGE_MAX_BYTES),
+
+    /** O emoji do servidor (`POST /emojis`): quadrado, até 512 px e 256 KiB. A OpenAPI cita 2 MB e 2048 px no schema, mas o código e o resumo da rota dizem isto. */
+    Emoji(aspectWidth = 1, aspectHeight = 1, outWidth = 512, outHeight = 512, maxSide = 512, maxBytes = EMOJI_IMAGE_MAX_BYTES),
 }
 
 /** O retângulo da imagem de origem que vira o perfil ([left], [top], [width], [height]) e o tamanho final dele. */
@@ -56,10 +70,10 @@ fun scaleForDecoder(plan: CropPlan, width: Int, height: Int): ScaledCrop {
 
 /** [bytes] bytes e [width] x [height] pixels cabem no que o servidor aceita para [kind]? */
 fun fitsLimits(bytes: Int, width: Int, height: Int, kind: ProfileImageKind): Boolean =
-    bytes in 1..PROFILE_IMAGE_MAX_BYTES && width in 1..kind.maxSide && height in 1..kind.maxSide
+    bytes in 1..kind.maxBytes && width in 1..kind.maxSide && height in 1..kind.maxSide
 
 /**
- * O valor de `avatar_format` e `banner_format` para um tipo MIME, ou null se o servidor não aceita o formato
+ * O valor de `avatar_format`, `banner_format` e `format` (emoji) para um tipo MIME, ou null se o servidor não aceita o formato
  * (GIF, JPEG, PNG e WEBP). Ignora maiúsculas e parâmetros (`image/png; charset=...`).
  */
 fun formatFor(mimeType: String): String? = when (mimeType.substringBefore(';').trim().lowercase()) {

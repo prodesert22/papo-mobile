@@ -136,6 +136,16 @@ interface PlatformUi {
      * nenhum app para abri-lo.
      */
     fun openExternalUrl(url: String): Boolean
+
+    // 0.11.0 · administração (segredos)
+
+    /**
+     * Copia [text], um segredo (token de webhook, link de redefinição de senha), para a área de transferência marcado como
+     * sensível: o Android 13 em diante não mostra o conteúdo na prévia da cópia nem o guarda no histórico do teclado; antes
+     * disso é uma cópia comum. Quem chama não guarda [text] além do diálogo que o mostra. Devolve false se a plataforma não
+     * tem área de transferência.
+     */
+    fun copySecret(text: String): Boolean
 }
 
 /** Tamanho máximo de cada imagem ou vídeo recebido pelo teclado ou colado: ele fica na memória até ser enviado ou tirado. */

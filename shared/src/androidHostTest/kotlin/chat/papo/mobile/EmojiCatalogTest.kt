@@ -70,7 +70,7 @@ class EmojiCatalogTest {
                 val last = minOf(page * perPage, total)
                 val items = (first..last).joinToString(",") { n ->
                     val image = blob(n)?.let { ""","image_blob":"$it"""" }.orEmpty()
-                    """{"id":"e$n","name":"n${total - n}","format":"PNG","created_at":"2026-01-01T00:%02d:%02dZ"$image}""".format(n / 60, n % 60)
+                    """{"id":"e$n","name":"n${total - n}","format":"PNG","created_by":"u$n","created_at":"2026-01-01T00:%02d:%02dZ"$image}""".format(n / 60, n % 60)
                 }
                 respond(
                     """{"emojis":[$items],"has_more":${last < total}}""",
@@ -112,6 +112,16 @@ class EmojiCatalogTest {
         // A lista fica em ordem alfabética de nome, não na da carga.
         assertEquals(done.list.map { it.name }.sorted(), done.list.map { it.name })
         assertEquals("e20", done.idByName["n0"])
+    }
+
+    @Test
+    fun guardaQuemCriouCadaEmoji() = runBlocking {
+        val (catalog, _) = catalog(api(total = 3))
+        catalog.start()
+        val done = catalog.await { it.complete }
+
+        assertEquals(setOf("u1", "u2", "u3"), done.list.map { it.createdBy }.toSet())
+        assertEquals("u2", done.byId["e2"]?.createdBy)
     }
 
     @Test
