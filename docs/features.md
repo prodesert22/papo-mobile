@@ -375,6 +375,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   you change it. Someone who loses a role is only told by the server on their
   next refused action or reload. Webhooks, the audit log and editing the
   server are not in the app yet.
+- The server announces a deleted message only to who is connected at that
+  moment. The app removes what it missed when it reloads the newest messages
+  of a conversation (the last 40); a message deleted while the app was
+  disconnected and older than those may stay in the stored history until that
+  history is trimmed.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
 - A server's own theme stays on this phone.

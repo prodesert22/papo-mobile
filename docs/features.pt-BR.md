@@ -375,6 +375,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   membros", então o app a mostra sem deixar mudar. Quem perde um cargo só fica
   sabendo pelo servidor na próxima ação recusada ou releitura. Webhooks, o
   registro de auditoria e a edição do servidor ainda não estão no app.
+- O servidor só avisa de uma mensagem apagada a quem está conectado naquele
+  momento. O app tira o que perdeu quando relê as mensagens mais novas de uma
+  conversa (as últimas 40); uma mensagem apagada com o app desconectado e mais
+  antiga que essas pode continuar no histórico guardado até ele ser podado.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
 - O tema próprio de um servidor fica só neste celular.

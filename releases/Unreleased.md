@@ -63,3 +63,11 @@
   with its conversation; on older servers nothing changes.
 - An empty notification group with the account's name no longer stays in the
   shade after its last conversation is read or its message is deleted.
+- Messages deleted on the server while the app could not hear it (off the
+  screen, without network, locked) no longer stay in the conversation
+  history. When the app reloads the newest messages of a conversation,
+  anything it had stored in the range that page covers and the server no
+  longer has is removed, along with its notification, its entry in the
+  notification inbox, its place in the pinned list and the last-message
+  preview. A deleted message older than that newest page may still show until
+  the app's stored history is trimmed.

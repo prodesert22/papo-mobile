@@ -191,6 +191,8 @@ class ChatViewModel(
         viewModelScope.launch {
             session.ws.events.collect { if (it is WsEvent.MessageDeleted) onMessageDeleted(it) }
         }
+        // O que se apagou com o tempo real fora do ar e uma leitura do histórico provou chega como se fosse o evento.
+        viewModelScope.launch { chat.reconciledDeletions.collect(::onMessageDeleted) }
     }
 
     private suspend fun locate(target: MessageTarget) {

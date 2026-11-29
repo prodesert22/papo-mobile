@@ -38,6 +38,7 @@ import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.api.PushApi
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.ws.WsClient
+import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.media.MediaCache
 import chat.papo.mobile.media.VideoPosterExtractor
 import chat.papo.mobile.media.VideoPosters
@@ -48,10 +49,12 @@ import chat.papo.mobile.voice.VoiceVolumes
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 /** Banco e cache de mídia de uma conta, já abertos com as chaves dela. */
 class AccountResources(val driver: SqlDriver, val media: MediaCache)
@@ -102,12 +105,17 @@ class AccountSession(
     /** Dono do servidor, cargos e entradas por canal desta conta; o `ChatStore` o lê e o atualiza. */
     val permissions = AccessStore(db.metaQueries, api, scope, io, server = auth::server)
     val chat = ChatStore(userId, db, api, ws, scope, io, permissions, retention = MessageRetention(db, io, media))
+    /**
+     * Os eventos do tempo real mais os `message_delete` que o servidor não repetiu e uma leitura do histórico provou
+     * ([ChatStore.reconciledDeletions]): quem guarda cópia de uma mensagem a tira dos dois do mesmo jeito.
+     */
+    private val messageEvents: Flow<WsEvent> = merge(ws.events, chat.reconciledDeletions)
     /** O nível de notificação que o servidor guarda por canal; é o que vale nos canais sincronizados. */
     private val channelLevels = ChannelNotificationLevels(api, db.chatQueries, userId, chat.channels, chat::reloadChannels, scope, io, chat::requestRefresh)
     /** Silêncio, supressão e nível das notificações desta conta; ficam no banco cifrado dela (o nível sincronizado, no servidor). */
     val notificationPrefs = NotificationPrefs(db.metaQueries, scope, io, channelLevels)
     /** Caixa de notificações desta conta, só em memória; as contagens de menção saem dela. */
-    val inbox = NotificationInbox(userId, api, ws.events, ws.connections, chat.readMarks, chat::storedPositions, scope)
+    val inbox = NotificationInbox(userId, api, messageEvents, ws.connections, chat.readMarks, chat::storedPositions, scope)
     /** O número de menções por canal, por conversa direta e no total, já com a supressão aplicada. */
     val mentions = MentionBadges(
         userId, inbox.state, chat.dms, combine(chat.channels, chat.access) { list, access -> readableChannels(list, access, userId) },
@@ -138,7 +146,7 @@ class AccountSession(
             accountLabel = accountLabel,
             account = accountInfo,
             actions = conversationActions,
-            events = ws.events,
+            events = messageEvents,
             readMarks = chat.readMarks,
             inbox = inbox,
             prefs = notificationPrefs,

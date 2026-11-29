@@ -207,6 +207,13 @@ SELECT COUNT(*) FROM message WHERE id IN ?;
 selectMessagePositions:
 SELECT id, created_us FROM message WHERE id IN ?;
 
+-- Os ids guardados do canal entre duas posições (instante, id), com os dois extremos incluídos; é a ordem de selectMessages.
+selectMessageIdsBetween:
+SELECT id FROM message
+WHERE channel_id = :channel_id
+  AND (created_us > :from_us OR (created_us = :from_us AND id >= :from_id))
+  AND (created_us < :to_us OR (created_us = :to_us AND id <= :to_id));
+
 oldestMessage:
 SELECT * FROM message WHERE channel_id = ? ORDER BY created_us ASC, id ASC LIMIT 1;
 

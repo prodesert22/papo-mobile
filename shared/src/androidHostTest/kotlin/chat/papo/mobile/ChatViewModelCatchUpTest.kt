@@ -63,6 +63,9 @@ class ChatViewModelCatchUpTest {
     /** Quantas mensagens o servidor tem em cada canal: `<canal>-m1` a `<canal>-m<total>`. */
     @Volatile private var onServer = 2
 
+    /** Os ids que o servidor já apagou: somem das páginas, e o `message_delete` é do que o app não viu. */
+    @Volatile private var deletedOnServer = emptySet<String>()
+
     @Volatile private var messagesStatus = HttpStatusCode.OK
 
     @Volatile private var channelsBody = channels(channel("c1"), channel("c2"))
@@ -91,7 +94,7 @@ class ChatViewModelCatchUpTest {
             path.endsWith("/messages") && request.method == HttpMethod.Get -> {
                 messagesGate?.await()
                 if (messagesStatus.isSuccess()) {
-                    json(history(path.substringAfter("/channels/").substringBefore("/"), onServer))
+                    json(history(path.substringAfter("/channels/").substringBefore("/"), onServer, deletedOnServer))
                 } else {
                     json("""{"type":"t","title":"Erro","status":${messagesStatus.value}}""", messagesStatus)
                 }
@@ -208,6 +211,23 @@ class ChatViewModelCatchUpTest {
         assertEquals(2, account.chat.connections.value)
         assertEquals(2, fetches("c1"))
         assertEquals(setOf("c1-m1", "c1-m2", "c1-m3"), vm.ids())
+    }
+
+    @Test
+    fun umaMensagemApagadaComOTempoRealForaSomeDaTelaNaConexaoNovaEQuemARespondiaSabe() = runTest {
+        onServer = 3
+        val account = account()
+        connect(account)
+        val vm = open(account, "c1")
+        assertEquals(setOf("c1-m1", "c1-m2", "c1-m3"), vm.ids())
+
+        deletedOnServer = setOf("c1-m2") // apagada enquanto o tempo real estava fora do ar: o evento não chegou
+        reconnect(account)
+        vm.messages.first { list -> list.none { it.id == "c1-m2" } }
+        vm.state.first { "c1-m2" in it.missingReplies }
+        flush(account)
+
+        assertEquals(setOf("c1-m1", "c1-m3"), vm.ids())
     }
 
     @Test
@@ -488,8 +508,8 @@ class ChatViewModelCatchUpTest {
         fun message(channelId: String, n: Int) =
             """{"id":"$channelId-m$n","channel_id":"$channelId","author_id":"u2","content":"msg $n","created_at":"2026-01-01T00:00:%02dZ"}""".format(n)
 
-        fun history(channelId: String, total: Int) =
-            """{"messages":[${(total downTo 1).joinToString(",") { message(channelId, it) }}],"has_more":false}"""
+        fun history(channelId: String, total: Int, deleted: Set<String> = emptySet()) =
+            """{"messages":[${(total downTo 1).filter { "$channelId-m$it" !in deleted }.joinToString(",") { message(channelId, it) }}],"has_more":false}"""
 
         fun entries(role: String, read: Boolean = false) =
             """[{"role_id":"$role","role_name":"$role","permissions":{"read_channel":$read}}]"""
