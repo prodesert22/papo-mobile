@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.service.notification.StatusBarNotification
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationChannelCompat
@@ -16,11 +17,15 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.ConversationNotification
+import chat.papo.mobile.chat.NotificationActionSpec
 import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationLine
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.actionSpec
 import chat.papo.mobile.chat.offersReply
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.resources.Res
@@ -40,8 +45,9 @@ import org.jetbrains.compose.resources.getString
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * O canal dos pushes que o Android mostra sozinho (`default_notification_channel_id` no manifesto do app, que repete este
- * valor). É um canal do app, não de uma conta: o push não diz de que conta veio.
+ * O canal dos pushes (`default_notification_channel_id` no manifesto do app, que repete este valor): o dos que o app mostra
+ * ([AndroidSystemNotifier.postPush]) e o dos que o Android mostrar sozinho se o app não puder. É um canal do app, não de uma
+ * conta: o push não diz de que conta veio.
  */
 const val PUSH_CHANNEL_ID = "papo.push"
 
@@ -61,15 +67,18 @@ const val PUSH_CHANNEL_ID = "papo.push"
  *
  * [content] diz o que a notificação mostra da mensagem, e é lido a cada uma: "ocultar na tela de bloqueio" deixa a versão
  * pública (a que aparece com o aparelho bloqueado) genérica, e "ocultar sempre" faz da notificação inteira um aviso
- * genérico, sem autor, texto nem foto.
+ * genérico, sem autor, texto nem foto. Vale também para o push que o app mostra ([postPush]): a escolha mora nas preferências
+ * do app, que se leem sem sessão.
  *
  * Só monta: o título, o texto pequeno, o ícone, se toca e se oferece "Responder" já vêm decididos em
  * [ConversationNotification]. As ações ("Marcar como lida" e "Responder") exigem o aparelho desbloqueado e vão ao
- * [NotificationActionReceiver] por [NotificationIntents].
+ * [NotificationActionReceiver] (ou, com o app bloqueado, à [NotificationActionActivity]) por [NotificationIntents].
+ * [pushColor] é a cor do push, a mesma que o manifesto dá ao Android (`default_notification_color`).
  */
 class AndroidSystemNotifier(
     context: Context,
     @param:DrawableRes private val smallIcon: Int,
+    @param:ColorRes private val pushColor: Int,
     private val content: () -> NotificationContent = { NotificationContent.Show },
 ) : SystemNotifier {
     private val app = context.applicationContext
@@ -132,25 +141,104 @@ class AndroidSystemNotifier(
         }
     }
 
-    override fun lockActions() {
+    /**
+     * Mostra o push como uma notificação do app, equivalente à que o Android mostrava sozinho (o mesmo canal, ícone, cor,
+     * título, texto, cancelar ao tocar, e o toque que leva à mensagem) e com "Marcar como lida" e "Responder". O `id` é 0 e
+     * a marca é a de [PushNotification.tag], como no Firebase: o mesmo push de novo troca a notificação em vez de repeti-la.
+     * Nada é lido do disco cifrado nem vai para registro (regra 5).
+     */
+    override suspend fun postPush(push: PushNotification, variant: ActionVariant) {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!manager.areNotificationsEnabled()) return
+        // Com o app morto o canal pode não existir ainda; criar de novo um que existe não muda nada.
+        ensurePushChannel()
+        val visible = content()
+        val spec = push.actionSpec(System.currentTimeMillis())
+        val title = if (visible.genericAlways) getString(Res.string.app_name) else push.title
+        val text = if (visible.genericAlways) getString(Res.string.notif_hidden_text) else push.body
+        val builder = NotificationCompat.Builder(app, PUSH_CHANNEL_ID)
+            .setSmallIcon(smallIcon)
+            .setColor(ContextCompat.getColor(app, pushColor))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(NotificationIntents.openPush(app, push))
+            .addExtras(NotificationIntents.specExtras(spec, variant))
+            .addAction(markReadAction(spec, variant, getString(Res.string.notif_action_mark_read)))
+        if (offersReply(spec.canReply, visible)) builder.addAction(replyAction(spec, variant, getString(Res.string.notif_action_reply)))
+        if (visible.genericOnLockScreen) builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(PUSH_CHANNEL_ID))
+        manager.notify(push.tag, PUSH_NOTIFICATION_ID, builder.build())
+    }
+
+    override fun moveActionsToUnlock() {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         for (active in manager.activeNotifications) {
             val tag = active.tag ?: continue
-            // Só as notificações de conversa que o app montou têm ações; o resumo do grupo e os pushes do sistema, não.
-            if (active.packageName != app.packageName || !tag.startsWith(TAG_PREFIX) || active.notification.actions.isNullOrEmpty()) continue
-            val stripped = try {
-                // `setActions()` vazio não basta: o `build()` só troca a lista quando há ação nova, e as antigas ficariam.
+            if (active.packageName != app.packageName || !(tag.startsWith(TAG_PREFIX) || tag.startsWith(PUSH_TAG_PREFIX))) continue
+            // Só as notificações que o app montou guardam o que as ações precisam; o resumo do grupo, não.
+            val extras = active.notification.extras
+            val spec = NotificationIntents.specOf(extras) ?: continue
+            if (NotificationIntents.variantOf(extras) == ActionVariant.Activity) continue
+            val old = active.notification.actions.orEmpty()
+            if (old.isEmpty()) continue
+            val moved = try {
+                val actions = unlockActions(old, spec, active.notification.channelId)
+                if (actions.isEmpty()) continue
+                // Aqui `setActions` sempre leva ao menos uma ação, e então troca a lista: com uma lista vazia o `build()` deixaria as antigas.
                 android.app.Notification.Builder.recoverBuilder(app, active.notification)
-                    .setActions()
+                    .setActions(*actions)
+                    .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Activity))
                     .setOnlyAlertOnce(true)
                     .build()
-                    .apply { actions = null }
             } catch (_: RuntimeException) {
                 // A notificação não pôde ser refeita (o sistema a mudou): sai da barra em vez de ficar com botões que não agem.
                 manager.cancel(tag, active.id)
                 continue
             }
-            manager.notify(tag, active.id, stripped)
+            manager.notify(tag, active.id, moved)
+        }
+    }
+
+    /** Os botões de [old] pelo caminho da [NotificationActionActivity], com os mesmos rótulos (a notificação já os tem). */
+    private fun unlockActions(
+        old: Array<out android.app.Notification.Action>,
+        spec: NotificationActionSpec,
+        channel: String,
+    ): Array<out android.app.Notification.Action> {
+        val rebuilt = NotificationCompat.Builder(app, channel)
+        for (action in old) {
+            when (action.semanticAction) {
+                android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ ->
+                    rebuilt.addAction(markReadAction(spec, ActionVariant.Activity, action.title.toString()))
+                android.app.Notification.Action.SEMANTIC_ACTION_REPLY ->
+                    rebuilt.addAction(replyAction(spec, ActionVariant.Activity, action.title.toString()))
+            }
+        }
+        // Só para ler as ações já no formato do sistema; esta notificação nunca é mostrada.
+        return rebuilt.build().actions.orEmpty()
+    }
+
+    override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val own = accountId?.let { tag(it, conversationId) }
+        val pushPrefix = pushTagPrefix(conversationId)
+        for (active in manager.activeNotifications) {
+            val tag = active.tag ?: continue
+            val isPush = tag.startsWith(pushPrefix)
+            if (active.packageName != app.packageName || !(isPush || tag == own)) continue
+            val restored = try {
+                android.app.Notification.Builder.recoverBuilder(app, active.notification)
+                    .setOnlyAlertOnce(true)
+                    .apply {
+                        if (isPush && failure != null) setContentText(failure).setStyle(android.app.Notification.BigTextStyle().bigText(failure))
+                    }
+                    .build()
+            } catch (_: RuntimeException) {
+                continue
+            }
+            manager.notify(tag, active.id, restored)
         }
     }
 
@@ -209,6 +297,7 @@ class AndroidSystemNotifier(
             style.addMessage(line.text, line.at?.toEpochMilliseconds() ?: now, if (line.fromMe) me else people.getValue(personKey(line)))
         }
         val last = n.messages.last()
+        val spec = n.actionSpec()
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(smallIcon)
             .setLargeIcon(largeIcon)
@@ -225,35 +314,40 @@ class AndroidSystemNotifier(
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
-            .addAction(markReadAction(n))
-        if (offersReply(n.canReply, visible)) builder.addAction(replyAction(n))
+            .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Receiver))
+            .addAction(markReadAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_mark_read)))
+        if (offersReply(n.canReply, visible)) builder.addAction(replyAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_reply)))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
         if (visible.genericOnLockScreen) builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(channel))
         return builder.build()
     }
 
-    /** "Marcar como lida". Com o aparelho bloqueado o sistema pede o desbloqueio antes de enviar a ação ao app. */
-    private suspend fun markReadAction(n: ConversationNotification): NotificationCompat.Action =
-        NotificationCompat.Action.Builder(0, getString(Res.string.notif_action_mark_read), NotificationIntents.markRead(app, n))
+    /**
+     * "Marcar como lida". Com o aparelho bloqueado o sistema pede o desbloqueio antes de enviar a ação ao app. Quem a recebe é
+     * o receptor ([ActionVariant.Receiver]) ou, quando só a digital abre a sessão, a activity que a pede ([ActionVariant.Activity],
+     * que mostra uma tela e por isso avisa o sistema).
+     */
+    private fun markReadAction(spec: NotificationActionSpec, variant: ActionVariant, label: String): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, label, NotificationIntents.markRead(app, spec, variant))
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
-            .setShowsUserInterface(false)
+            .setShowsUserInterface(variant == ActionVariant.Activity)
             .setAuthenticationRequired(true)
             .build()
 
-    /** "Responder", com o campo de texto na própria notificação. Mesma exigência de desbloqueio de [markReadAction]. */
-    private suspend fun replyAction(n: ConversationNotification): NotificationCompat.Action {
-        val label = getString(Res.string.notif_action_reply)
+    /** "Responder", com o campo de texto na própria notificação. Mesma exigência de desbloqueio e mesmos caminhos de [markReadAction]. */
+    private fun replyAction(spec: NotificationActionSpec, variant: ActionVariant, label: String): NotificationCompat.Action {
         val input = RemoteInput.Builder(NotificationIntents.REPLY_KEY).setLabel(label).build()
-        return NotificationCompat.Action.Builder(0, label, NotificationIntents.reply(app, n))
+        return NotificationCompat.Action.Builder(0, label, NotificationIntents.reply(app, spec, variant))
             .addRemoteInput(input)
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
-            .setShowsUserInterface(false)
+            .setShowsUserInterface(variant == ActionVariant.Activity)
             .setAuthenticationRequired(true)
             .build()
     }
 
     /** A notificação de uma conversa sem nada dela: nem autor, nem texto, nem foto, nem o nome do canal ou da conta. */
     private suspend fun genericConversation(n: ConversationNotification, channel: String, now: Long): android.app.Notification {
+        val spec = n.actionSpec()
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(smallIcon)
             .setContentTitle(getString(Res.string.app_name))
@@ -266,7 +360,8 @@ class AndroidSystemNotifier(
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
-            .addAction(markReadAction(n))
+            .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Receiver))
+            .addAction(markReadAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_mark_read)))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
         return builder.build()
     }
@@ -352,6 +447,12 @@ class AndroidSystemNotifier(
 
         /** Uma notificação por etiqueta: a etiqueta já distingue a conversa, então o número é fixo. */
         const val NOTIFICATION_ID = 1
+
+        /** O número das notificações de push: 0, como o do Firebase, e a etiqueta de [PushNotification.tag] as distingue. */
+        const val PUSH_NOTIFICATION_ID = 0
+
+        /** O começo da etiqueta de todo push (`papo:<canal>:<mensagem>`), de qualquer conversa. */
+        const val PUSH_TAG_PREFIX = "papo:"
 
         /** A chave do "eu" do estilo, para o sistema reconhecer as respostas do próprio usuário. */
         const val SELF_KEY = "papo.self"

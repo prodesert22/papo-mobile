@@ -51,9 +51,9 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Lock right away or 1, 5 or 15 minutes or an hour after you leave the app.
 - Allow or block screenshots and screen recording, which also hides the
   conversations in the recent apps list, with or without the app lock.
-- Choose what the app's own notifications show: everything, nothing on the
-  phone's lock screen, or only "Nova mensagem" everywhere. Push notifications
-  shown by Android follow the server's preview instead.
+- Choose what notifications show: everything, nothing on the phone's lock
+  screen, or only "Nova mensagem" everywhere. Push notifications follow the
+  same choice, on top of the server's preview setting.
 - The phone keeps only the 120 newest messages of the 3 conversations, channels
   or direct messages, you opened last on each account, with their images, GIFs
   and video posters. Videos are never stored. The rest of the history is
@@ -298,12 +298,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation read and removes the notification, and "Responder" sends a
   message from the notification itself, when you may write in that channel and
   the notification content is not hidden. Both ask for the phone to be
-  unlocked. When the app lock closes the app, the two buttons leave the
-  notifications already in the shade, because a locked app cannot act; tapping
-  the notification opens the app to unlock. This applies to
-  the notifications the app builds, with the app open; a push shown with the
-  app closed comes ready from the server, without picture or actions. Tapping
-  one opens the message, after the unlock when the app lock is on. Each
+  unlocked. With the app lock on and the app locked, the two buttons stay and
+  ask for your fingerprint before acting; the app does not open and locks
+  again afterwards. A push shown with the app closed or in the background has
+  the same two buttons, with the text the server sent and no pictures. Tapping
+  a notification opens the message, after the unlock when the app lock is on.
+  Each
   account has its own
   Android notification channels (mentions and replies, direct messages,
   messages), where you can change the sound and vibration. All three put a
@@ -333,9 +333,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   has push turned on and has the push credential of the Firebase project the app
   was built with: the app tells the server which project it belongs to when it
   registers, and a server without that credential refuses the registration.
-  Android shows them by itself, so mute, the notification level and hiding
-  `@everyone` or mentions do not apply to them, and the text follows the
-  server's preview setting. Tapping one opens the app, after the
+  The app shows them from what the server sends, without opening the account,
+  so mute, the notification level and hiding `@everyone` or mentions do not
+  apply to them, and the text follows the server's preview setting. Reading
+  the conversation clears its pushes. Tapping one opens the app, after the
   unlock when the app lock is on, and then the conversation at that message.
   They have no author
   picture: that would need the server to send it. The push does not

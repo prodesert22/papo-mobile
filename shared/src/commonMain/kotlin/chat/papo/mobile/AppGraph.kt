@@ -5,19 +5,27 @@ import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
+import chat.papo.mobile.chat.AccountNotificationActions
+import chat.papo.mobile.chat.ActionAccounts
+import chat.papo.mobile.chat.ActionEnvironment
 import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.chat.BackgroundService
 import chat.papo.mobile.chat.BackgroundSession
 import chat.papo.mobile.chat.BatteryExemption
+import chat.papo.mobile.chat.NotificationAction
+import chat.papo.mobile.chat.NotificationActionRunner
 import chat.papo.mobile.chat.NotificationActionSink
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermission
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.actionVariant
+import chat.papo.mobile.chat.hasOutgoing
 import chat.papo.mobile.chat.pausesRealtimeInBackground
-import chat.papo.mobile.chat.routeNotificationAction
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.core.crypto.Crypto
@@ -56,6 +64,7 @@ import chat.papo.mobile.resources.notif_system_unknown_user
 import chat.papo.mobile.resources.notif_you
 import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.AppPrefs
+import chat.papo.mobile.security.AuthPrompt
 import chat.papo.mobile.security.LockState
 import chat.papo.mobile.security.MasterKeyStore
 import chat.papo.mobile.security.NotificationPrivacy
@@ -77,11 +86,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.compose.resources.getString
 
 /** O que cada plataforma precisa fornecer ao código comum. */
@@ -150,6 +162,9 @@ private suspend fun callNoticeTexts() = CallNoticeTexts(
 )
 
 private val NotInPip: StateFlow<Boolean> = MutableStateFlow(false)
+
+/** Quanto uma resposta pela notificação espera a conta ler do banco a conversa e as permissões, numa sessão recém-aberta. */
+private val ACTION_READY_LIMIT = 5.seconds
 
 /** O registro de push nunca fica suspenso onde a plataforma não tem as notificações em segundo plano. */
 private val NeverSuspended: StateFlow<Boolean> = MutableStateFlow(false)
@@ -250,10 +265,10 @@ class AppGraph(private val platform: PlatformDeps) {
             try {
                 platform.webPlayerData?.wipe()
             } finally {
-                // Sem sessão as ações das notificações não têm como agir: saem da barra junto com o bloqueio. Com o serviço do
-                // segundo plano de pé a sessão continua viva atrás da tela trancada e as ações seguem valendo (ver
-                // [notificationActions]); elas saem quando o serviço para e a sessão mantida fecha.
-                if (background?.running?.value != true) platform.notifier?.lockActions()
+                // Sem sessão os botões das notificações não agem sozinhos: passam a pedir a digital e só então agir. Com o
+                // serviço do segundo plano de pé a sessão continua viva atrás da tela trancada e os botões seguem valendo
+                // (ver [notificationActions]); eles mudam quando o serviço para e a sessão mantida fecha.
+                if (background?.running?.value != true) platform.notifier?.moveActionsToUnlock()
             }
         },
         // Com o serviço do segundo plano de pé o bloqueio tranca só a tela (exceção à regra 7, ver `AppLock`).
@@ -340,7 +355,8 @@ class AppGraph(private val platform: PlatformDeps) {
         currentSession()
             ?.takeIf { pausesRealtimeInBackground(it.busy.value, serviceRunning = background?.running?.value == true) }
             ?.accounts?.setForeground(false)
-        lock.onBackground()
+        // Uma ação de notificação que a digital abriu ainda termina o que faz (a resposta na fila): o bloqueio conta quando ela soltar.
+        if (lockHolds == 0) lock.onBackground()
     }
 
     /** Encerra o que este grafo abriu fora das sessões: a consulta de versão e o escopo. O app Android o deixa viver até o processo acabar. */
@@ -353,15 +369,97 @@ class AppGraph(private val platform: PlatformDeps) {
     /** Sessão atual, se o app está desbloqueado. */
     fun currentSession(): AppSession? = (lock.state.value as? LockState.Unlocked)?.session as? AppSession
 
+    /** Quantas ações de notificação seguram o bloqueio automático agora ([ActionEnvironment.holdLock]); só a thread do grafo mexe. */
+    private var lockHolds = 0
+
+    /** A sessão que atende as ações de notificação: a da tela, ou a que ficou viva atrás da tela trancada com o serviço do segundo plano (exceção à regra 7, ver `AppLock`). */
+    private fun servingSession(): AppSession? =
+        currentSession() ?: (lock.liveSession.value as? AppSession).takeIf { background?.running?.value == true }
+
+    private fun AppSession.asActionAccounts(): ActionAccounts = object : ActionAccounts {
+        override suspend fun accountsWith(conversationId: String): List<String> = accounts.conversationHolders(conversationId)
+
+        override fun actionsOf(accountId: String): AccountNotificationActions? = accounts.session(accountId)?.notificationActions
+
+        override suspend fun awaitSent(accountId: String, conversationId: String) {
+            accounts.session(accountId)?.chat?.outbox?.first { !hasOutgoing(it, conversationId) }
+        }
+
+        override suspend fun awaitReady(accountId: String, conversationId: String) {
+            val chat = accounts.session(accountId)?.chat ?: return
+            // Os canais, as diretas e as permissões guardadas saem do banco da conta logo depois de a sessão abrir, sem rede.
+            withTimeoutOrNull(ACTION_READY_LIMIT) {
+                combine(chat.channels, chat.dms, chat.access) { channels, dms, access ->
+                    access != PermissionSnapshot.EMPTY && (channels.any { it.id == conversationId } || dms.any { it.id == conversationId })
+                }.first { it }
+            }
+        }
+    }
+
+    private val actionEnvironment = object : ActionEnvironment {
+        override val lockEnabled: Boolean get() = lock.lockEnabled.value
+
+        override fun serving(): ActionAccounts? = servingSession()?.asActionAccounts()
+
+        override suspend fun openWithoutUser(): ActionAccounts? {
+            // O mesmo caminho do receptor de boot: só com o bloqueio desligado, sem biometria.
+            if (!backgroundSession.openWithoutUser()) return null
+            val session = servingSession() ?: return null
+            // Sem tela nem serviço, ninguém precisa do tempo real desta sessão: ele ligou ao abrir, e sem desligar duplicaria, no
+            // app, o aviso que o push já deu. O pedido da ação segue pelo cliente da conta, que não usa o tempo real.
+            if (!visible && background?.running?.value != true) session.accounts.setForeground(false)
+            return session.asActionAccounts()
+        }
+
+        override suspend fun unlock(prompt: AuthPrompt): ActionAccounts? {
+            lock.start()
+            lock.unlock(prompt)
+            return currentSession()?.asActionAccounts()
+        }
+
+        override fun holdLock(): () -> Unit {
+            lockHolds++
+            var released = false
+            return {
+                if (!released) {
+                    released = true
+                    lockHolds--
+                    // O app saiu da tela enquanto a ação rodava e o bloqueio não contou: conta agora, como se tivesse saído agora.
+                    if (lockHolds == 0 && !visible) lock.onBackground()
+                }
+            }
+        }
+
+        override fun abandoned(action: NotificationAction) {
+            platform.notifier?.restoreConversation(action.accountId, action.conversationId)
+        }
+    }
+
     /**
-     * Quem recebe "Marcar como lida" e "Responder" das notificações: leva a ação à conta dela, ou, com o app bloqueado
-     * (sem sessão), não faz nada e pede para abrir o app ([NotificationActionOutcome.OpenApp]). Com o serviço do segundo
-     * plano de pé a sessão continua viva atrás da tela trancada (exceção à regra 7, ver `AppLock`), e é ela que atende:
-     * as ações já exigem o aparelho desbloqueado. Chame no escopo do grafo, a mesma thread das sessões.
+     * Faz "Marcar como lida" e "Responder" das notificações, escolhendo como chegar a uma sessão: aberta, ou aberta sem a pessoa
+     * (bloqueio desligado), ou, onde há tela para pedir a digital, desbloqueando. Nunca abre uma sessão com o bloqueio ligado
+     * sem a digital. O receptor usa [notificationActions] (sem tela); a activity das ações passa o pedido de digital.
      */
-    val notificationActions = NotificationActionSink { action ->
-        val session = currentSession() ?: (lock.liveSession.value as? AppSession).takeIf { background?.running?.value == true }
-        routeNotificationAction(action, session?.accounts?.let { manager -> { id: String -> manager.session(id)?.notificationActions } })
+    val notificationActionRunner = NotificationActionRunner(actionEnvironment, scope)
+
+    /**
+     * Quem recebe "Marcar como lida" e "Responder" das notificações, quando não há tela para a digital (o receptor): leva a
+     * ação à conta dela, abrindo a sessão sem a pessoa se o bloqueio está desligado, ou, com o app bloqueado, não faz nada e
+     * pede para abrir o app ([chat.papo.mobile.chat.NotificationActionOutcome.OpenApp]). Com o serviço do segundo plano de pé a sessão
+     * continua viva atrás da tela trancada (exceção à regra 7, ver `AppLock`), e é ela que atende: as ações já exigem o
+     * aparelho desbloqueado.
+     */
+    val notificationActions = NotificationActionSink { action -> notificationActionRunner.run(action) }
+
+    /**
+     * Mostra o push de uma mensagem como notificação do app, com "Marcar como lida" e "Responder". Roda sem sessão: os botões
+     * vão para o receptor se uma sessão (ou o app sem bloqueio) os atende sem tela, e para a activity que pede a digital se
+     * só ela abre a sessão. Falso se a plataforma não notifica, e então o Android mostra o push sozinho.
+     */
+    suspend fun showPush(push: PushNotification): Boolean {
+        val notifier = platform.notifier ?: return false
+        notifier.postPush(push, actionVariant(sessionOpen = servingSession() != null, lockEnabled = lock.lockEnabled.value))
+        return true
     }
 
     private suspend fun openSession(keys: KeyRing): UnlockedSession = withContext(platform.dispatchers.io) {

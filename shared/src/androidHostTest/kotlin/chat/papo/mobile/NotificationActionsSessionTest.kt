@@ -2,11 +2,13 @@ package chat.papo.mobile
 
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.ServerUrl
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationActionOutcome
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.chat.routeNotificationAction
@@ -76,7 +78,9 @@ class NotificationActionsSessionTest {
         override suspend fun post(notification: ConversationNotification) = Unit
         override fun cancelConversation(accountId: String, conversationId: String) = Unit
         override fun cancelPushes(accountId: String, conversationId: String) = Unit
-        override fun lockActions() = Unit
+        override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+        override fun moveActionsToUnlock() = Unit
+        override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) = Unit
         override fun cancelAccount(accountId: String) = Unit
         override fun removeAccount(accountId: String) = Unit
     }

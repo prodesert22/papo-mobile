@@ -50,9 +50,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Bloqueio na hora ou 1, 5 ou 15 minutos ou uma hora depois de sair do app.
 - Permita ou bloqueie capturas e gravação de tela, o que também esconde as
   conversas na lista de apps recentes, com ou sem o bloqueio do app.
-- Escolha o que as notificações do próprio app mostram: tudo, nada na tela de
-  bloqueio do celular, ou só "Nova mensagem" em todo lugar. As notificações
-  push que o Android mostra seguem a prévia do servidor.
+- Escolha o que as notificações mostram: tudo, nada na tela de bloqueio do
+  celular, ou só "Nova mensagem" em todo lugar. As notificações push seguem a
+  mesma escolha, além da configuração de prévia do servidor.
 - O celular guarda só as 120 mensagens mais novas das 3 conversas, canais ou
   mensagens diretas, que você abriu por último em cada conta, com as imagens,
   os GIFs e as capas de vídeo delas. Vídeos nunca são guardados. O resto do
@@ -298,13 +298,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   a da pessoa. "Marcar como lida" marca a conversa como lida e tira a
   notificação, e "Responder" envia uma mensagem pela própria notificação, quando
   você pode escrever naquele canal e o conteúdo das notificações não está
-  oculto. As duas pedem o celular desbloqueado. Quando o bloqueio do app fecha o
-  app, os dois botões saem das notificações que já estão na barra, porque o app
-  bloqueado não tem como agir; tocar na notificação abre o app para
-  desbloquear. Isso vale para as notificações que o app monta, com o app aberto; o
-  push mostrado com o app fechado vem pronto do servidor, sem imagem nem ações.
-  Tocar numa delas abre a mensagem, depois do desbloqueio quando o bloqueio do
-  app está ligado. Cada conta tem os próprios
+  oculto. As duas pedem o celular desbloqueado. Com o bloqueio do app ligado e o
+  app bloqueado, os dois botões continuam e pedem a sua digital antes de agir;
+  o app não abre e volta a ficar bloqueado depois. O push mostrado com o app
+  fechado ou em segundo plano tem os mesmos dois botões, com o texto que o
+  servidor mandou e sem imagens. Tocar numa notificação abre a mensagem, depois
+  do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
   do app; se ele é um ponto ou um número é configuração do aparelho, e com número
@@ -333,9 +332,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Notificações push com o app fechado ou em segundo plano, quando o servidor tem
   o push ligado e tem a credencial de push do projeto Firebase com que o app foi
   compilado: o app diz ao servidor a que projeto pertence ao se registrar, e um
-  servidor sem essa credencial recusa o registro. O Android as mostra sozinho,
-  então silenciar, o nível de notificação e suprimir `@everyone` ou as menções
-  não valem para elas, e o texto segue a configuração de prévia do servidor.
+  servidor sem essa credencial recusa o registro. O app as mostra a partir do
+  que o servidor manda, sem abrir a conta, então silenciar, o nível de
+  notificação e suprimir `@everyone` ou as menções não valem para elas, e o
+  texto segue a configuração de prévia do servidor. Ler a conversa tira os
+  pushes dela.
   Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app
   está ligado, e então a conversa, na mensagem.
   Elas não têm a foto do autor: seria preciso o servidor enviá-la.

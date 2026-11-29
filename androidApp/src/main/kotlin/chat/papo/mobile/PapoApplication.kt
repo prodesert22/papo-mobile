@@ -12,7 +12,7 @@ import chat.papo.mobile.platform.NotificationActionHost
 import chat.papo.mobile.platform.createAndroidGraph
 
 class PapoApplication : Application(), NotificationActionHost {
-    val activities = ActivityHolder()
+    override val activities = ActivityHolder()
 
     /** A janela flutuante e a notificação da chamada; a `MainActivity` se liga a ela. Só existe depois de [onCreate] (precisa do contexto). */
     lateinit var callPresentation: AndroidCallPresentation
@@ -29,7 +29,9 @@ class PapoApplication : Application(), NotificationActionHost {
         super.onCreate()
         pushTokens = AndroidPushTokens(this)
         callPresentation = AndroidCallPresentation(this, activities)
-        graph = createAndroidGraph(this, activities, R.drawable.ic_stat_notification, R.raw.aboutlibraries, pushTokens, callPresentation)
+        graph = createAndroidGraph(
+            this, activities, R.drawable.ic_stat_notification, R.color.push_notification_color, R.raw.aboutlibraries, pushTokens, callPresentation,
+        )
         CallService.hangupHandler = { graph.currentSession()?.calls?.leave() }
         CallService.muteHandler = { graph.currentSession()?.calls?.toggleMute() }
 

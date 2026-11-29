@@ -60,10 +60,12 @@
         </activity>
 
         <!--
-            Push (FCM). Com o app em segundo plano ou fechado o Android mostra sozinho a notificação que o servidor manda,
-            e para isso usa os valores abaixo no lugar dos do app: o canal global (criado ao abrir o app, em
-            AndroidSystemNotifier.ensurePushChannel; o id repete PUSH_CHANNEL_ID), o ícone e a cor. O toque abre a MainActivity
-            com os dados da mensagem como extras. Sem o google-services.json o serviço nunca é chamado.
+            Push (FCM). Com o app em segundo plano ou fechado quem mostra a notificação que o servidor manda é o próprio app
+            (PapoMessagingService.handleIntent), com "Marcar como lida" e "Responder"; se ele não puder, o Android a mostra
+            sozinho. Nos dois casos valem os valores abaixo: o canal global (criado ao abrir o app, em
+            AndroidSystemNotifier.ensurePushChannel; o id repete PUSH_CHANNEL_ID), o ícone e a cor (o app lê a cor daqui
+            pelo mesmo recurso). O toque abre a MainActivity com os dados da mensagem como extras. Sem o google-services.json o
+            serviço nunca é chamado.
         -->
         <service
             android:name=".PapoMessagingService"
@@ -89,6 +91,19 @@
         <receiver
             android:name="chat.papo.mobile.platform.NotificationActionReceiver"
             android:exported="false" />
+
+        <!--
+            Faz "Marcar como lida" e "Responder" quando só a digital abre a sessão (o app bloqueado, sem sessão): transparente,
+            sem conteúdo, fora dos recentes, sem histórico e numa tarefa própria, para não trazer o app à frente nem ficar na
+            pilha dele. Não é exportada: só os PendingIntent do próprio app chegam aqui.
+        -->
+        <activity
+            android:name="chat.papo.mobile.platform.NotificationActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="chat.papo.mobile.notification_action"
+            android:theme="@style/Theme.Papo.Invisible" />
 
         <!-- Mantém a chamada com o app fora da tela; cada uso só é ativado quando começa. -->
         <service

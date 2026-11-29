@@ -698,7 +698,7 @@
     <string name="settings_notif_content_show">Mostrar</string>
     <string name="settings_notif_content_lock_screen">Ocultar na tela de bloqueio do aparelho</string>
     <string name="settings_notif_content_always">Ocultar sempre</string>
-    <string name="settings_notif_content_note">Vale para as notificações que o próprio Papo monta. As notificações push, que o Android mostra sozinho, seguem a prévia que o servidor envia e não mudam com esta opção.</string>
+    <string name="settings_notif_content_note">Vale para as notificações que o próprio Papo monta, inclusive as de push. Quando o Papo não consegue montar um push, o Android o mostra sozinho, com a prévia que o servidor envia, e esta opção não muda isso.</string>
     <string name="notif_hidden_text">Nova mensagem</string>
     <string name="about_name">Papo Mobile</string>
     <string name="about_version">Versão %1$s</string>
@@ -1248,4 +1248,7 @@
     <string name="admin_server_confirm_title">Encerrar todas as sessões?</string>
     <string name="admin_server_confirm_body">Mudar a senha ou a visibilidade do servidor encerra as sessões de todas as pessoas, a sua inclusive. Cada uma vai entrar de novo, com a senha do servidor se ele for fechado.</string>
     <string name="admin_server_confirm_action">Salvar e sair</string>
+
+    <!-- 0.11.0 · ações nas notificações push -->
+    <string name="notif_action_unlock_subtitle">Confirme que é você para continuar</string>
 </resources>

@@ -51,8 +51,11 @@
   name and picture, and two actions: "Marcar como lida", which marks the
   conversation read, and "Responder", which sends a message from the
   notification itself. A sender's picture that arrives late is added without
-  ringing again. A push shown with the app closed still comes ready from the
-  server, without picture or actions.
+  ringing again. Push notifications, with the app closed or in the
+  background, have the same two actions, and they follow the choice of what
+  notifications show. With the app lock on and the app locked, an action asks
+  for your fingerprint, acts without opening the app, and the app locks again.
+  Reading a conversation clears its push notifications on any server.
 - New option "Notificações em segundo plano", in the app settings, off by
   default: it keeps the connection open while the app is off the screen, so
   messages notify without push, with the server's name, pictures and the two
@@ -72,8 +75,7 @@
   push with the app closed stayed off until Android changed the phone's push
   token.
 - Reading a conversation now clears its older push notifications from the
-  shade, not only the one you tapped. It needs a server that tags each push
-  with its conversation; on older servers nothing changes.
+  shade, not only the one you tapped.
 - An empty notification group with the account's name no longer stays in the
   shade after its last conversation is read or its message is deleted.
 - Messages deleted on the server while the app could not hear it (off the

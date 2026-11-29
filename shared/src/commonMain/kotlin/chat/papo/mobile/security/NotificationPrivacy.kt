@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * O que as notificações que o app monta mostram de uma mensagem. Os ids são o que fica gravado.
  *
- * Não vale para o push que o Android mostra sozinho: esse segue a prévia que o servidor manda.
+ * Vale também para o push que o app mostra ele mesmo (lê-se esta escolha, que fica nas preferências do app, sem sessão). Não
+ * vale para o push que o Android mostra sozinho (quando o app não consegue montá-lo): esse segue a prévia que o servidor manda.
  */
 enum class NotificationContent(val id: String) {
     /** Autor, texto e foto, também na tela de bloqueio do aparelho. */

@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelType
@@ -22,6 +23,7 @@ import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.ReadMark
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.chat.pushTagPrefix
@@ -91,7 +93,16 @@ class NotificationDispatcherTest {
             pushCancels += accountId to conversationId
         }
 
-        override fun lockActions() = Unit
+        /** As conversas repostas depois de uma resposta que não saiu, com o texto de falha que os pushes passam a mostrar. */
+        val restores = ArrayList<Triple<String?, String, String?>>()
+
+        override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+        override fun moveActionsToUnlock() = Unit
+
+        override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {
+            restores += Triple(accountId, conversationId, failure)
+        }
+
         override fun cancelAccount(accountId: String) = Unit
         override fun removeAccount(accountId: String) = Unit
     }
@@ -1771,6 +1782,96 @@ class NotificationDispatcherTest {
         assertEquals(NotificationActionOutcome.Done, outcome)
         assertEquals(listOf("c1" to "oi"), f.actions.replies)
         assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    // O push que o app mostrou não é uma conversa que o despachante acompanha: ele só o tira ou o repõe com a falha.
+
+    @Test
+    fun respostaQueSaiTiraOsPushesDaConversaQueElaRespondeu() = runTest {
+        val f = fixture()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        assertTrue(f.notifier.pushCancels.isEmpty(), "enquanto sai, o push fica na barra com o campo 'enviando'")
+
+        f.actions.finish("local-1", delivered = true)
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+        assertTrue(f.notifier.restores.isEmpty(), "uma resposta que saiu não mostra falha")
+    }
+
+    @Test
+    fun respostaQueNaoSaiRepoeOsPushesComOTextoDeFalhaSemRepetirOEnvio() = runTest {
+        val f = fixture()
+        f.dispatcher.perform(reply("segredo"))
+        runCurrent()
+
+        f.actions.finish("local-1", delivered = false)
+        runCurrent()
+
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "c1", "Não saiu")), f.notifier.restores)
+        assertTrue(f.notifier.pushCancels.isEmpty(), "o push fica, para a pessoa ver que não saiu")
+        assertEquals(1, f.actions.replies.size, "nada é reenviado sozinho")
+        assertFalse(f.notifier.restores.any { it.third?.contains("segredo") == true }, "o aviso não repete o que a pessoa escreveu")
+    }
+
+    @Test
+    fun respostaSemPermissaoDeEnviarRepoeOsPushesComOTextoDeFalha() = runTest {
+        val f = fixture()
+        f.actions.replyable.remove("c1")
+
+        val outcome = f.dispatcher.perform(reply("oi"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Rejected, outcome)
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "c1", "Não saiu")), f.notifier.restores)
+    }
+
+    @Test
+    fun respostaAConversaQueAContaNaoConheceRepoeOsPushesComOTextoDeFalha() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(reply("oi", conversation = "zz"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "zz", "Não saiu")), f.notifier.restores)
+    }
+
+    @Test
+    fun marcarComoLidaDeUmPushTiraOsPushesDaConversaSemPassarOInstanteAproximado() = runTest {
+        val f = fixture()
+        val target = NotificationTarget("m9", "2026-01-01T09:00:01Z", approximate = true)
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead(null, "c1", target).forAccount("conta-a"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf(read("c1", "m9", null)), f.actions.reads)
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun marcarComoLidaQueFalhaDeixaOPushNaBarra() = runTest {
+        val f = fixture()
+        f.actions.readFailure = IllegalStateException("sem rede de mentira")
+        val target = NotificationTarget("m9", "2026-01-01T09:00:01Z", approximate = true)
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead("conta-a", "c1", target))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Failed, outcome)
+        assertTrue(f.notifier.pushCancels.isEmpty(), "só uma leitura aceita pelo servidor tira o push")
+    }
+
+    @Test
+    fun acaoSemContaNaoEDeContaNenhumaParaODespachante() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead(null, "c1", null))
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertTrue(f.actions.reads.isEmpty())
     }
 
     @Test

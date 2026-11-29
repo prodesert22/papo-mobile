@@ -481,10 +481,12 @@ class NotificationDispatcher(
         val kind = conversation?.kind ?: conversationKind(id)
         if (kind == null) {
             cancel(id)
+            failPushes(id)
             return NotificationActionOutcome.Ignored
         }
         if (!actions.canReply(id, kind) || !fitsMessage(action.text)) {
             addOwnLine(id, conversation, texts.replyFailed, "reply:rejected:${clock().toEpochMilliseconds()}")
+            failPushes(id)
             return NotificationActionOutcome.Rejected
         }
         val localId = actions.reply(id, action.text)
@@ -542,10 +544,24 @@ class NotificationDispatcher(
         } catch (_: Exception) {
             false
         }
-        if (delivered) return
+        if (delivered) {
+            // A resposta saiu: os pushes da conversa, que ela respondeu, já não dizem nada.
+            cancelPushes(conversationId)
+            return
+        }
+        failPushes(conversationId)
         val item = conversations[conversationId]?.tracked?.firstOrNull { it.messageId == ownId } ?: return
         item.line = item.line.copy(text = texts.replyFailed)
         schedulePost(conversationId)
+    }
+
+    /**
+     * Uma resposta dada pelo botão de um push não saiu: o push fica na barra, agora com o texto de falha e o campo de
+     * resposta de novo livre. O push não é uma conversa que o despachante acompanha (não há linha a trocar), então quem
+     * o repõe é o [notifier].
+     */
+    private fun failPushes(conversationId: String) {
+        outbox.trySend { notifier.restoreConversation(accountId, conversationId, texts.replyFailed) }
     }
 
     /** Uma falha do sistema ao mostrar ou tirar uma notificação não derruba a fila; nada do conteúdo vai para o registro. */

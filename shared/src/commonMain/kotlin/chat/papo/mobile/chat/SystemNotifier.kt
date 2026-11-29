@@ -123,18 +123,32 @@ interface SystemNotifier {
     fun cancelConversation(accountId: String, conversationId: String)
 
     /**
-     * Tira as notificações de push da conversa [conversationId] que o sistema mostrou sozinho (as que o servidor marcou
-     * com [pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o mesmo id em outra conta
-     * só existiria no mesmo servidor, onde é a mesma conversa. Push de servidor que não marca as notificações não é tirado.
+     * Tira as notificações de push da conversa [conversationId] que o app mostrou ([postPush], sempre marcadas com
+     * [pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o mesmo id em outra conta
+     * só existiria no mesmo servidor, onde é a mesma conversa.
      */
     fun cancelPushes(accountId: String, conversationId: String)
 
     /**
-     * O app bloqueou e a sessão vai fechar: tira "Marcar como lida" e "Responder" das notificações que estão na barra,
-     * sem tocar de novo. Bloqueado, o app não tem a sessão nem as chaves para agir, e um botão que só abre o app
-     * parece quebrado; tocar no corpo da notificação continua abrindo o app para desbloquear.
+     * Mostra a notificação de um push de mensagem, no lugar do aviso que o Android mostraria sozinho, com "Marcar como
+     * lida" e "Responder". Roda sem sessão e até com o app bloqueado: só lê o que o push traz e as escolhas de privacidade
+     * que não são dados de conta. [variant] diz por onde os botões chegam ao app. Sem permissão, não faz nada.
      */
-    fun lockActions()
+    suspend fun postPush(push: PushNotification, variant: ActionVariant)
+
+    /**
+     * O app bloqueou e a sessão vai fechar: troca, nas notificações que estão na barra, o caminho de "Marcar como lida" e
+     * de "Responder" para [ActionVariant.Activity], sem tocar de novo. Sem sessão o botão não age sozinho: ele pede a
+     * digital e só então age. As notificações que já usam esse caminho ficam como estão.
+     */
+    fun moveActionsToUnlock()
+
+    /**
+     * Repõe, sem tocar, as notificações da conversa [conversationId] (a do app da conta [accountId], se informada, e as de
+     * push) como estão: depois de uma resposta que não saiu o campo de resposta do Android fica "enviando" até a
+     * notificação ser trocada. Com [failure], as notificações de push passam a mostrar esse texto no lugar da mensagem.
+     */
+    fun restoreConversation(accountId: String?, conversationId: String, failure: String? = null)
 
     /** Tira todas as notificações da conta [accountId]; os canais dela continuam. */
     fun cancelAccount(accountId: String)
@@ -210,7 +224,25 @@ data class NotificationOpen(
             createdAt: String?,
             approximate: Boolean,
         ): NotificationOpen? {
-            if (accountId == null || conversationId == null || !isSafeId(accountId) || !isSafeId(conversationId)) return null
+            if (accountId == null || !isSafeId(accountId)) return null
+            return parseConversation(accountId, conversationId, messageId, createdAt, approximate)
+        }
+
+        /**
+         * Como [parse], para o que o botão de um push traz: sem conta (o push não diz de que servidor nem de que usuário é),
+         * que se escolhe quando a ação roda. Os ids e o instante passam pela mesma conferência.
+         */
+        fun parseOfPush(conversationId: String?, messageId: String?, createdAt: String?, approximate: Boolean): NotificationOpen? =
+            parseConversation(null, conversationId, messageId, createdAt, approximate)
+
+        private fun parseConversation(
+            accountId: String?,
+            conversationId: String?,
+            messageId: String?,
+            createdAt: String?,
+            approximate: Boolean,
+        ): NotificationOpen? {
+            if (conversationId == null || !isSafeId(conversationId)) return null
             val instant = createdAt?.takeIf { it.length <= MAX_INSTANT && parseInstant(it) != null }
             val target = if (messageId != null && isSafeId(messageId) && instant != null) {
                 NotificationTarget(messageId, instant, approximate)
@@ -254,8 +286,9 @@ data class NotificationOpen(
         /** Quanto uma hora de envio pode estar à frente do relógio do aparelho (relógios diferentes) sem deixar de valer. */
         private const val MAX_AHEAD_MILLIS = 5 * 60 * 1000L
 
-        private const val SKEW_MILLIS = 2_000L
+        internal const val SKEW_MILLIS = 2_000L
 
-        private fun isSafeId(value: String?): Boolean = value != null && value.length <= MAX_ID && safeId.matches(value)
+        /** [value] tem o formato dos ids do servidor (sem isso, nada que vem de fora vira endereço, marca ou extra). */
+        internal fun isSafeId(value: String?): Boolean = value != null && value.length <= MAX_ID && safeId.matches(value)
     }
 }

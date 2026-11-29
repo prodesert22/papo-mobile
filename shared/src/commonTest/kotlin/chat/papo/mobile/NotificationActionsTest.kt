@@ -6,6 +6,7 @@ import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationActionOutcome
+import chat.papo.mobile.chat.NotificationActionSpec
 import chat.papo.mobile.chat.NotificationAvatar
 import chat.papo.mobile.chat.NotificationHeading
 import chat.papo.mobile.chat.NotificationIcon
@@ -170,6 +171,66 @@ class NotificationActionsTest {
         assertNull(NotificationAction.reply(account, "../c", "oi"))
     }
 
+    // O que o botão de um push traz: sem conta, que o push não diz
+
+    @Test
+    fun marcarComoLidaDePushLeACoversaEAMensagemSemConta() {
+        val action = NotificationAction.markReadOfPush(conversation, "m-1", "2027-01-15T08:00:00Z", approximate = true)
+
+        assertEquals(
+            NotificationAction.MarkRead(null, conversation, NotificationTarget("m-1", "2027-01-15T08:00:00Z", approximate = true)),
+            action,
+        )
+        assertNull(action?.accountId)
+    }
+
+    @Test
+    fun marcarComoLidaDePushSemMensagemValidaVaiSemAlvo() {
+        assertNull(NotificationAction.markReadOfPush(conversation, null, null, true)?.target)
+        assertNull(NotificationAction.markReadOfPush(conversation, "m-1", "não é data", true)?.target)
+        assertNull(NotificationAction.markReadOfPush(conversation, "m 1;", "2027-01-15T08:00:00Z", true)?.target)
+    }
+
+    @Test
+    fun marcarComoLidaDePushComConversaForaDoFormatoOuAusenteNaoValeNada() {
+        assertNull(NotificationAction.markReadOfPush(null, "m-1", "2027-01-15T08:00:00Z", true))
+        assertNull(NotificationAction.markReadOfPush("../c", "m-1", "2027-01-15T08:00:00Z", true))
+        assertNull(NotificationAction.markReadOfPush("c".repeat(65), "m-1", "2027-01-15T08:00:00Z", true))
+    }
+
+    @Test
+    fun responderDePushApanhaOTextoSemConta() {
+        assertEquals(NotificationAction.Reply(null, conversation, "oi"), NotificationAction.replyOfPush(conversation, "  oi \n"))
+    }
+
+    @Test
+    fun responderDePushSemTextoOuComConversaForaDoFormatoNaoValeNada() {
+        assertNull(NotificationAction.replyOfPush(conversation, null))
+        assertNull(NotificationAction.replyOfPush(conversation, "  "))
+        assertNull(NotificationAction.replyOfPush(null, "oi"))
+        assertNull(NotificationAction.replyOfPush("a b", "oi"))
+    }
+
+    @Test
+    fun aMesmaAcaoPassaAContaQueAAtendeSemMudarOResto() {
+        val read = NotificationAction.MarkRead(null, conversation, null)
+        val reply = NotificationAction.Reply(null, conversation, "oi")
+
+        assertEquals(NotificationAction.MarkRead("conta-b", conversation, null), read.forAccount("conta-b"))
+        assertEquals(NotificationAction.Reply("conta-b", conversation, "oi"), reply.forAccount("conta-b"))
+    }
+
+    @Test
+    fun asAcoesDaNotificacaoDoAppLevamAContaEOAlvo() {
+        val target = NotificationTarget("m-1", "2026-01-01T10:00:00Z", approximate = false)
+
+        val spec = NotificationActionSpec(account, conversation, target, canReply = true)
+
+        assertEquals(account, spec.accountId)
+        assertEquals(target, spec.target)
+        assertTrue(spec.canReply)
+    }
+
     // Da notificação até a conta
 
     private class FakeAccount(val outcome: NotificationActionOutcome) : AccountNotificationActions {
@@ -208,6 +269,17 @@ class NotificationActionsTest {
         assertEquals(NotificationActionOutcome.Done, outcome)
         assertEquals(listOf<NotificationAction>(markRead), a.received)
         assertTrue(b.received.isEmpty())
+    }
+
+    @Test
+    fun acaoDePushQueAindaNaoTemContaNaoVaiParaContaNenhumaEPedeParaAbrirOApp() = runTest {
+        val a = FakeAccount(NotificationActionOutcome.Done)
+        val pushAction = NotificationAction.MarkRead(null, conversation, null)
+
+        val outcome = routeNotificationAction(pushAction, mapOf("conta-a" to a)::get)
+
+        assertEquals(NotificationActionOutcome.OpenApp, outcome)
+        assertTrue(a.received.isEmpty())
     }
 
     @Test

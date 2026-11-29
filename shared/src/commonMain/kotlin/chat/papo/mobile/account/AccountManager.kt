@@ -220,18 +220,22 @@ class AccountManager(
      * A conta que abre o toque numa notificação de push do canal ou da conversa [conversationId] (ver [accountForPush]):
      * só as contas deste aparelho que já conhecem a conversa, pelo banco delas. Nulo se nenhuma a conhece.
      */
-    suspend fun pushTargetAccount(conversationId: String): String? {
-        val holders = accounts.value.map { it.id }.filter { id ->
-            val chat = sessions.value[id]?.chat ?: return@filter false
-            try {
-                chat.hasConversation(conversationId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                false // banco de uma conta que não abriu: ela só fica de fora
-            }
+    suspend fun pushTargetAccount(conversationId: String): String? = accountForPush(conversationHolders(conversationId), activeId.value)
+
+    /**
+     * Os ids das contas deste aparelho que já conhecem a conversa [conversationId], na ordem das contas, pelo banco delas. O
+     * mesmo id em servidores diferentes é outra conversa (regra 4), mas um push não diz de que servidor veio: quem age sobre
+     * ele só o faz se for uma conta só.
+     */
+    suspend fun conversationHolders(conversationId: String): List<String> = accounts.value.map { it.id }.filter { id ->
+        val chat = sessions.value[id]?.chat ?: return@filter false
+        try {
+            chat.hasConversation(conversationId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false // banco de uma conta que não abriu: ela só fica de fora
         }
-        return accountForPush(holders, activeId.value)
     }
 
     /**

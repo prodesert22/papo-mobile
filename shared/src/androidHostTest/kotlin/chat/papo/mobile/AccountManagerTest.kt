@@ -6,8 +6,10 @@ import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
 import chat.papo.mobile.account.AddAccountResult
 import chat.papo.mobile.account.InvalidServerUrl
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.core.AppDispatchers
@@ -305,7 +307,9 @@ class AccountManagerTest {
             override suspend fun post(notification: ConversationNotification) = Unit
             override fun cancelConversation(accountId: String, conversationId: String) = Unit
             override fun cancelPushes(accountId: String, conversationId: String) = Unit
-            override fun lockActions() = Unit
+            override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+            override fun moveActionsToUnlock() = Unit
+            override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) = Unit
             override fun cancelAccount(accountId: String) = Unit
             override fun removeAccount(accountId: String) {
                 removed += accountId
@@ -524,6 +528,49 @@ class AccountManagerTest {
 
         manager.select(null)
         assertEquals(ana.account.id, manager.pushTargetAccount("canal-1"))
+    }
+
+    // Contas que têm a conversa de um push: quem age sobre ele só o faz se for uma só (regra 4)
+
+    @Test
+    fun soUmaContaTemAConversaDoPush() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        runCurrent()
+        f.addChannel(bia.account.id, "canal-1")
+
+        assertEquals(listOf(bia.account.id), manager.conversationHolders("canal-1"))
+        assertEquals(emptyList(), manager.conversationHolders("canal-outro"))
+        assertEquals(listOf(ana.account.id, bia.account.id), manager.accounts.value.map { it.id }, "as duas contas seguem no aparelho")
+    }
+
+    @Test
+    fun oMesmoIdEmVariasContasListaTodasNaOrdemDasContas() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        val caio = manager.begin(manager.probe("outro.test")).login("ana", "Senha@123")
+        runCurrent()
+        for (account in listOf(ana, bia, caio)) f.addChannel(account.account.id, "canal-1")
+        f.addDm(caio.account.id, "dm-1")
+
+        assertEquals(listOf(ana.account.id, bia.account.id, caio.account.id), manager.conversationHolders("canal-1"))
+        assertEquals(listOf(caio.account.id), manager.conversationHolders("dm-1"))
+    }
+
+    @Test
+    fun contaSemSessaoNaoEntraEntreQuemTemAConversa() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        runCurrent()
+        f.addChannel(ana.account.id, "canal-1")
+        manager.close()
+
+        assertEquals(emptyList(), manager.conversationHolders("canal-1"))
     }
 
     @Test
