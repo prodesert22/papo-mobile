@@ -936,6 +936,8 @@
     <string name="admin_emojis_delete_title">Excluir :%1$s:?</string>
     <string name="admin_emojis_delete_body">O emoji sai do seletor e deixa de aparecer como imagem nas mensagens, para todo mundo no servidor. Não dá para desfazer.</string>
     <string name="admin_emojis_delete_confirm">Excluir</string>
+    <string name="admin_emojis_search">Buscar emoji</string>
+    <string name="admin_emojis_search_none">Nenhum emoji com esse nome.</string>
 
     <!-- 0.11.0 · administração: membros -->
     <string name="admin_members_section_active">Membros — %1$d</string>

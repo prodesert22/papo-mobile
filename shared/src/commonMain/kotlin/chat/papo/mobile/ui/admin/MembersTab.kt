@@ -117,7 +117,7 @@ internal fun MembersTab(session: AccountSession) {
     DisposableEffect(viewModel) { onDispose { viewModel.dismissResetLink() } }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        SearchField(state.query, viewModel::setQuery)
+        AdminSearchField(state.query, stringResource(Res.string.members_search), viewModel::setQuery)
         if (listing.isEmpty) {
             Text(
                 stringResource(Res.string.members_none),
@@ -150,14 +150,15 @@ internal fun MembersTab(session: AccountSession) {
     }
 }
 
+/** O campo de busca das abas da administração: filtra a lista enquanto se digita. [label] diz o que se busca. */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+internal fun AdminSearchField(query: String, label: String, onChange: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
-        label = { Text(stringResource(Res.string.members_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {

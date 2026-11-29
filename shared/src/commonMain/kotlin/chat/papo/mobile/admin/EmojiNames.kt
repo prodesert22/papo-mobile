@@ -23,3 +23,12 @@ fun emojiNameProblem(name: String): EmojiNameProblem? = when {
     !name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' } -> EmojiNameProblem.InvalidCharacters
     else -> null
 }
+
+/**
+ * Se o emoji de nome [name] aparece na busca por [query]: o texto em qualquer parte do nome, sem diferenciar maiúsculas. Os
+ * dois-pontos em volta não contam (quem busca `:gato:` procura `gato`), e uma busca vazia mostra todos.
+ */
+fun emojiNameMatches(name: String, query: String): Boolean {
+    val wanted = query.trim().trim(':').trim()
+    return wanted.isEmpty() || name.contains(wanted, ignoreCase = true)
+}

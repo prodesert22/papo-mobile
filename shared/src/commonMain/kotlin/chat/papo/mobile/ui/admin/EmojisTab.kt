@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,7 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -43,6 +48,7 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.admin.EMOJI_NAME_MAX
 import chat.papo.mobile.admin.EmojiNameProblem
 import chat.papo.mobile.admin.canDeleteEmoji
+import chat.papo.mobile.admin.emojiNameMatches
 import chat.papo.mobile.chat.ServerEmoji
 import chat.papo.mobile.media.ImageRefusal
 import chat.papo.mobile.media.ReducedImage
@@ -68,6 +74,8 @@ import chat.papo.mobile.resources.admin_emojis_preparing
 import chat.papo.mobile.resources.admin_emojis_preview_description
 import chat.papo.mobile.resources.admin_emojis_refused_animation
 import chat.papo.mobile.resources.admin_emojis_refused_too_heavy
+import chat.papo.mobile.resources.admin_emojis_search
+import chat.papo.mobile.resources.admin_emojis_search_none
 import chat.papo.mobile.ui.chat.EmojiImage
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.profile.text
@@ -94,8 +102,11 @@ internal fun EmojisTab(session: AccountSession) {
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val emojis by session.emojis.state.collectAsStateWithLifecycle()
     val snapshot by session.permissions.snapshot.collectAsStateWithLifecycle()
+    // A busca é só da tela: filtra a lista que já está no aparelho, sem pedir nada ao servidor.
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(emojis.list, query) { emojis.list.filter { emojiNameMatches(it.name, query) } }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         // Com a janela de novo emoji aberta, o motivo aparece nela.
         AdminFailureNotice(failure.takeIf { state.form == null }, viewModel::dismissFailure)
         FilledTonalButton(
@@ -112,8 +123,21 @@ internal fun EmojisTab(session: AccountSession) {
             emojis.list.isEmpty() && !emojis.complete -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             emojis.list.isEmpty() -> AdminEmptyState()
             else -> LazyColumn(Modifier.fillMaxSize()) {
+                item(key = "search", contentType = "search") {
+                    AdminSearchField(query, stringResource(Res.string.admin_emojis_search)) { query = it }
+                }
                 if (emojis.failed) item(key = "failed", contentType = "failed") { LoadFailed(viewModel::reload, Modifier.fillMaxWidth()) }
-                items(emojis.list, key = { it.id }, contentType = { "emoji" }) { emoji ->
+                if (shown.isEmpty()) {
+                    item(key = "none", contentType = "none") {
+                        Text(
+                            stringResource(Res.string.admin_emojis_search_none),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        )
+                    }
+                }
+                items(shown, key = { it.id }, contentType = { "emoji" }) { emoji ->
                     EmojiRow(
                         session,
                         emoji,
