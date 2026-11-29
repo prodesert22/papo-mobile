@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -51,7 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -247,7 +251,17 @@ private fun RoleEditorDialog(session: AccountSession, viewModel: RolesViewModel,
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = viewModel::closeEditor, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // A janela do diálogo vai até atrás da barra de status e mantém os ícones claros: uma faixa escura atrás deles os
+        // deixa legíveis também no tema claro.
+        val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+        val scrim = Color.Black.copy(alpha = 0.35f)
+        Surface(
+            Modifier.fillMaxSize().drawWithContent {
+                drawContent()
+                drawRect(scrim, size = Size(size.width, statusBar))
+            },
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = viewModel::closeEditor, enabled = !busy) {
