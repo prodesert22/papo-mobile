@@ -240,6 +240,14 @@ fun conversationAccess(snapshot: PermissionSnapshot, me: String, channelId: Stri
 }
 
 /**
+ * Se [me] pode enviar em [channelId] com certeza: só com `send_messages` [Decision.Allowed], dono incluso. Ao contrário de
+ * [ConversationAccess.send], o desconhecido não vale, para o que não deixa a pessoa ver a recusa (a resposta de uma
+ * notificação). Em DM (a regra é ser membro e não estar bloqueado; o bloqueio não é conhecido) vale sempre.
+ */
+fun sendAllowed(snapshot: PermissionSnapshot, me: String, channelId: String, isDm: Boolean): Boolean =
+    isDm || snapshot.channel(me, channelId, ChannelFlag.Send) == Decision.Allowed
+
+/**
  * Se [me] vê as configurações de um canal (editar nome e descrição): só com `manage_channels` [Decision.Allowed], dono
  * incluso. Ao contrário do resto da conversa, o desconhecido esconde: o que é de administração só aparece para quem tem
  * a permissão, nunca como uma tentativa que volta 403.

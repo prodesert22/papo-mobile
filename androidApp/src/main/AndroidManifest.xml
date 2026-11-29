@@ -66,6 +66,14 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/push_notification_color" />
 
+        <!--
+            Recebe "Marcar como lida" e "Responder" das notificações que o app monta. Não é exportado: só os PendingIntent
+            do próprio app chegam aqui, e o que vem no Intent é conferido antes de qualquer uso.
+        -->
+        <receiver
+            android:name="chat.papo.mobile.platform.NotificationActionReceiver"
+            android:exported="false" />
+
         <!-- Mantém a chamada com o app fora da tela; cada uso só é ativado quando começa. -->
         <service
             android:name="chat.papo.mobile.platform.CallService"

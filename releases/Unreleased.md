@@ -25,6 +25,15 @@
   message of a direct conversation show the server's emojis as images instead
   of `:name:`.
 
+## Notifications
+
+- The notifications the app shows while it is open now carry the server's
+  name and picture, and two actions: "Marcar como lida", which marks the
+  conversation read, and "Responder", which sends a message from the
+  notification itself. A sender's picture that arrives late is added without
+  ringing again. A push shown with the app closed still comes ready from the
+  server, without picture or actions.
+
 ## Fixes
 
 - Turning the phone sideways in a conversation no longer opens the member

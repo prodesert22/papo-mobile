@@ -6,7 +6,12 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Typeface
+import androidx.compose.ui.graphics.toArgb
 import chat.papo.mobile.media.fitWithin
+import chat.papo.mobile.ui.components.colorFor
+import chat.papo.mobile.ui.components.initials
+import chat.papo.mobile.ui.components.readableOn
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -17,6 +22,9 @@ import java.nio.ByteBuffer
 internal object NotificationAvatarIcon {
     /** O maior lado do ícone; o das notificações do sistema é de dezenas de dp, então isto basta com folga. */
     const val SIZE_PX = 128
+
+    /** O corpo das iniciais em relação ao lado do ícone. */
+    private const val INITIALS_SIZE = 0.42f
 
     fun circle(bytes: ByteArray): Bitmap? {
         val decoded = try {
@@ -34,6 +42,26 @@ internal object NotificationAvatarIcon {
         } finally {
             decoded.recycle()
         }
+    }
+
+    /**
+     * O ícone de quem não tem imagem: um círculo na cor de [colorSeed] (a mesma que o resto do app dá a esse id) com as
+     * iniciais de [text], como o avatar sem imagem das telas. Desenhado na memória, como [circle].
+     */
+    fun initialsCircle(text: String, colorSeed: String): Bitmap {
+        val background = colorFor(colorSeed)
+        val result = Bitmap.createBitmap(SIZE_PX, SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background.toArgb() }
+        canvas.drawCircle(SIZE_PX / 2f, SIZE_PX / 2f, SIZE_PX / 2f, paint)
+        paint.color = background.readableOn().toArgb()
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textSize = SIZE_PX * INITIALS_SIZE
+        // A linha de base fica abaixo do centro pelo meio da altura das letras, para elas ficarem no meio do círculo.
+        val baseline = SIZE_PX / 2f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(initials(text), SIZE_PX / 2f, baseline, paint)
+        return result
     }
 
     /** O quadrado central de [source], só o que cabe num círculo; o resto fica transparente. */

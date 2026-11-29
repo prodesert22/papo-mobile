@@ -301,7 +301,7 @@ class AccountManagerTest {
             }
         }
         val f = Fixture(this)
-        val manager = f.manager(this, SystemNotifications(notifier, NotificationTexts("Anexo", "usuário", "Nova mensagem"))).also { it.load() }
+        val manager = f.manager(this, SystemNotifications(notifier, NotificationTexts("Anexo", "usuário", "Nova mensagem", "Você", "Não saiu"))).also { it.load() }
         val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
         val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
 

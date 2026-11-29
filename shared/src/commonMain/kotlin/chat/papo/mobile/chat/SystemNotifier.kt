@@ -31,6 +31,30 @@ data class NotificationLine(
     val authorKey: String? = null,
     /** A imagem do autor, se o app a tinha a tempo; sem ela quem mostra usa a inicial do nome. */
     val avatar: NotificationAvatar? = null,
+    /** É uma resposta do próprio usuário, dada pela notificação: quem mostra a põe como "Você", sem imagem. */
+    val fromMe: Boolean = false,
+)
+
+/**
+ * De onde vem o ícone grande da notificação (a versão recolhida): a imagem, ou, sem ela, as iniciais de [text] numa cor
+ * que só depende de [colorSeed], como no resto do app. Quem mostra decodifica e desenha; nada disso vai para o disco.
+ */
+sealed interface NotificationIcon {
+    data class Image(val avatar: NotificationAvatar) : NotificationIcon
+
+    data class Initials(val text: String, val colorSeed: String) : NotificationIcon
+}
+
+/**
+ * O que a notificação diz da conta, lido a cada troca porque o usuário pode mudar o rótulo e o servidor, o nome e o ícone.
+ * [serverName] é o nome da conta como o app a mostra (o rótulo que o usuário deu, ou o nome do servidor).
+ */
+data class NotificationAccountInfo(
+    val serverName: String,
+    val serverIcon: NotificationAvatar?,
+    val username: String,
+    /** Há mais de uma conta no aparelho: só então o `@usuário` entra na notificação. */
+    val multipleAccounts: Boolean,
 )
 
 /**
@@ -58,6 +82,21 @@ data class ConversationNotification(
     /** Menções não lidas da conversa (em conversa direta, as mensagens não lidas). Com 1 ou mais, a notificação conta no selo. */
     val mentionCount: Int,
     val target: NotificationTarget,
+    /** O título da conversa: `Servidor #canal`, ou o nome da pessoa numa conversa direta (ver [notificationHeading]). */
+    val heading: String,
+    /** O texto pequeno: o servidor (conversa direta) e/ou o `@usuário` (só com mais de uma conta); nulo se não há. */
+    val subText: String?,
+    /** O ícone grande da versão recolhida: o do servidor num canal, a foto da pessoa numa conversa direta. */
+    val largeIcon: NotificationIcon,
+    /** Como o próprio usuário aparece nas respostas dadas pela notificação ("Você"). */
+    val selfName: String,
+    /** A conta pode, com certeza, enviar nesta conversa: só então a notificação oferece "Responder" (ver [offersReply]). */
+    val canReply: Boolean,
+    /**
+     * Toca e vibra. Falso numa troca que só atualiza o que já está na barra (a foto que chegou depois, uma resposta
+     * dada ou a notificação que voltou depois de uma falha): o canal já avisou da mensagem.
+     */
+    val alert: Boolean,
 )
 
 /**
@@ -127,6 +166,10 @@ data class NotificationTexts(
     val unknownUser: String,
     /** Mensagem sem texto nem anexo (só um embed, por exemplo). */
     val emptyMessage: String,
+    /** Quem aparece como autor da resposta dada pela notificação. */
+    val you: String,
+    /** No lugar do texto de uma resposta que não saiu; não repete o que a pessoa escreveu. */
+    val replyFailed: String,
 )
 
 /**

@@ -5,12 +5,14 @@ import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
+import chat.papo.mobile.chat.NotificationActionSink
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermission
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.routeNotificationAction
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.core.crypto.Crypto
@@ -41,9 +43,11 @@ import chat.papo.mobile.resources.call_notice_sharing_screen
 import chat.papo.mobile.resources.call_notice_title_default
 import chat.papo.mobile.resources.call_notice_unmute
 import chat.papo.mobile.resources.call_reconnecting
+import chat.papo.mobile.resources.notif_reply_failed
 import chat.papo.mobile.resources.notif_system_attachment
 import chat.papo.mobile.resources.notif_system_empty
 import chat.papo.mobile.resources.notif_system_unknown_user
+import chat.papo.mobile.resources.notif_you
 import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.AppPrefs
 import chat.papo.mobile.security.LockState
@@ -245,6 +249,15 @@ class AppGraph(private val platform: PlatformDeps) {
     /** Sessão atual, se o app está desbloqueado. */
     fun currentSession(): AppSession? = (lock.state.value as? LockState.Unlocked)?.session as? AppSession
 
+    /**
+     * Quem recebe "Marcar como lida" e "Responder" das notificações: leva a ação à conta dela, ou, com o app bloqueado
+     * (sem sessão), não faz nada e pede para abrir o app ([NotificationActionOutcome.OpenApp]). Chame no escopo do grafo, a
+     * mesma thread das sessões.
+     */
+    val notificationActions = NotificationActionSink { action ->
+        routeNotificationAction(action, currentSession()?.accounts?.let { manager -> { id: String -> manager.session(id)?.notificationActions } })
+    }
+
     private suspend fun openSession(keys: KeyRing): UnlockedSession = withContext(platform.dispatchers.io) {
         val key = keys.registryDbKey()
         val driver = try {
@@ -260,6 +273,8 @@ class AppGraph(private val platform: PlatformDeps) {
                     attachment = getString(Res.string.notif_system_attachment),
                     unknownUser = getString(Res.string.notif_system_unknown_user),
                     emptyMessage = getString(Res.string.notif_system_empty),
+                    you = getString(Res.string.notif_you),
+                    replyFailed = getString(Res.string.notif_reply_failed),
                 ),
             )
         }

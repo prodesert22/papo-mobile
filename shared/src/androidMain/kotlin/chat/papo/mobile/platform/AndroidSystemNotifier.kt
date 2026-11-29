@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.service.notification.StatusBarNotification
 import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresPermission
@@ -12,15 +13,20 @@ import androidx.core.app.NotificationChannelGroupCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.ConversationNotification
+import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationLine
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.offersReply
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.app_name
+import chat.papo.mobile.resources.notif_action_mark_read
+import chat.papo.mobile.resources.notif_action_reply
 import chat.papo.mobile.resources.notif_hidden_text
 import chat.papo.mobile.resources.notif_system_channel_dms
 import chat.papo.mobile.resources.notif_system_channel_mentions
@@ -56,6 +62,10 @@ const val PUSH_CHANNEL_ID = "papo.push"
  * [content] diz o que a notificação mostra da mensagem, e é lido a cada uma: "ocultar na tela de bloqueio" deixa a versão
  * pública (a que aparece com o aparelho bloqueado) genérica, e "ocultar sempre" faz da notificação inteira um aviso
  * genérico, sem autor, texto nem foto.
+ *
+ * Só monta: o título, o texto pequeno, o ícone, se toca e se oferece "Responder" já vêm decididos em
+ * [ConversationNotification]. As ações ("Marcar como lida" e "Responder") exigem o aparelho desbloqueado e vão ao
+ * [NotificationActionReceiver] por [NotificationIntents].
  */
 class AndroidSystemNotifier(
     context: Context,
@@ -81,12 +91,16 @@ class AndroidSystemNotifier(
             else -> channelId(notification.accountId, MENTIONS)
         }
         val visible = content()
-        // Sem conteúdo a mostrar não há o que decodificar: as fotos dos autores nem chegam a ser lidas.
-        val people = if (visible.genericAlways) emptyMap() else withContext(Dispatchers.Default) { peopleOf(notification) }
+        // Sem conteúdo a mostrar não há o que decodificar: as fotos dos autores e o ícone grande nem chegam a ser lidos.
+        val (people, largeIcon) = if (visible.genericAlways) {
+            emptyMap<String, Person>() to null
+        } else {
+            withContext(Dispatchers.Default) { peopleOf(notification) to largeIconOf(notification.largeIcon) }
+        }
         manager.notify(
             tag(notification.accountId, notification.conversationId),
             NOTIFICATION_ID,
-            conversation(notification, channel, people, visible),
+            conversation(notification, channel, people, largeIcon, visible),
         )
         postSummaryIfAbsent(notification, visible)
     }
@@ -133,7 +147,8 @@ class AndroidSystemNotifier(
      */
     private fun peopleOf(n: ConversationNotification): Map<String, Person> {
         val people = HashMap<String, Person>()
-        for (line in n.messages) {
+        // A resposta do próprio usuário usa o "eu" do estilo, não uma pessoa à parte.
+        for (line in n.messages.filterNot { it.fromMe }) {
             people.getOrPut(personKey(line)) {
                 val builder = Person.Builder().setName(line.author)
                 line.authorKey?.let(builder::setKey)
@@ -144,39 +159,70 @@ class AndroidSystemNotifier(
         return people
     }
 
+    /** O ícone grande: a imagem do servidor ou da pessoa em círculo, ou as iniciais; nulo se a imagem não é legível. */
+    private fun largeIconOf(icon: NotificationIcon): Bitmap? = when (icon) {
+        is NotificationIcon.Image -> NotificationAvatarIcon.circle(icon.avatar.image)
+        is NotificationIcon.Initials -> NotificationAvatarIcon.initialsCircle(icon.text, icon.colorSeed)
+    }
+
     private suspend fun conversation(
         n: ConversationNotification,
         channel: String,
         people: Map<String, Person>,
+        largeIcon: Bitmap?,
         visible: NotificationContent,
     ): android.app.Notification {
         val now = System.currentTimeMillis()
         if (visible.genericAlways) return genericConversation(n, channel, now)
-        // O "eu" do estilo só precisa de um nome; as mensagens aqui são sempre de outras pessoas.
-        val style = NotificationCompat.MessagingStyle(Person.Builder().setName(n.accountLabel).build())
-        if (n.kind == ConversationKind.Channel) {
-            style.setConversationTitle("#" + n.title).setGroupConversation(true)
-        }
+        // O "eu" do estilo é quem aparece nas respostas dadas pela notificação ("Você"); as outras mensagens são de outras pessoas.
+        val me = Person.Builder().setName(n.selfName).setKey(SELF_KEY).build()
+        val style = NotificationCompat.MessagingStyle(me)
+        if (n.kind == ConversationKind.Channel) style.setConversationTitle(n.heading).setGroupConversation(true)
         for (line in n.messages) {
-            style.addMessage(line.text, line.at?.toEpochMilliseconds() ?: now, people.getValue(personKey(line)))
+            style.addMessage(line.text, line.at?.toEpochMilliseconds() ?: now, if (line.fromMe) me else people.getValue(personKey(line)))
         }
         val last = n.messages.last()
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(smallIcon)
+            .setLargeIcon(largeIcon)
             .setStyle(style)
-            .setContentTitle(if (n.kind == ConversationKind.Channel) "#" + n.title else last.author)
+            .setContentTitle(n.heading)
             .setContentText(last.text)
-            .setSubText(n.accountLabel)
+            .setSubText(n.subText)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setGroup(groupKey(n.accountId))
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            // Uma troca que só atualiza (foto que chegou, resposta dada, volta depois de uma falha) não toca de novo.
+            .setOnlyAlertOnce(!n.alert)
             .setWhen(last.at?.toEpochMilliseconds() ?: now)
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
+            .addAction(markReadAction(n))
+        if (offersReply(n.canReply, visible)) builder.addAction(replyAction(n))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
         if (visible.genericOnLockScreen) builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(channel))
         return builder.build()
+    }
+
+    /** "Marcar como lida". Com o aparelho bloqueado o sistema pede o desbloqueio antes de enviar a ação ao app. */
+    private suspend fun markReadAction(n: ConversationNotification): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, getString(Res.string.notif_action_mark_read), NotificationIntents.markRead(app, n))
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .setAuthenticationRequired(true)
+            .build()
+
+    /** "Responder", com o campo de texto na própria notificação. Mesma exigência de desbloqueio de [markReadAction]. */
+    private suspend fun replyAction(n: ConversationNotification): NotificationCompat.Action {
+        val label = getString(Res.string.notif_action_reply)
+        val input = RemoteInput.Builder(NotificationIntents.REPLY_KEY).setLabel(label).build()
+        return NotificationCompat.Action.Builder(0, label, NotificationIntents.reply(app, n))
+            .addRemoteInput(input)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .setAuthenticationRequired(true)
+            .build()
     }
 
     /** A notificação de uma conversa sem nada dela: nem autor, nem texto, nem foto, nem o nome do canal ou da conta. */
@@ -188,10 +234,12 @@ class AndroidSystemNotifier(
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setGroup(groupKey(n.accountId))
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(!n.alert)
             .setWhen(now)
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
+            .addAction(markReadAction(n))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
         return builder.build()
     }
@@ -274,6 +322,9 @@ class AndroidSystemNotifier(
 
         /** Uma notificação por etiqueta: a etiqueta já distingue a conversa, então o número é fixo. */
         const val NOTIFICATION_ID = 1
+
+        /** A chave do "eu" do estilo, para o sistema reconhecer as respostas do próprio usuário. */
+        const val SELF_KEY = "papo.self"
 
         fun personKey(line: NotificationLine) = line.authorKey ?: line.author
         fun groupId(accountId: String) = "papo.$accountId"

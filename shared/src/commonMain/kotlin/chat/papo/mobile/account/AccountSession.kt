@@ -2,18 +2,22 @@ package chat.papo.mobile.account
 
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
+import chat.papo.mobile.chat.AccountNotificationActions
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.BlockList
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelNotificationLevels
 import chat.papo.mobile.chat.ChatStore
+import chat.papo.mobile.chat.ConversationActions
 import chat.papo.mobile.chat.ConversationDirectory
+import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Drafts
 import chat.papo.mobile.chat.EmojiCatalog
 import chat.papo.mobile.chat.MentionBadges
 import chat.papo.mobile.chat.MessageRetention
 import chat.papo.mobile.chat.readableChannels
+import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationDispatcher
 import chat.papo.mobile.chat.NotificationInbox
 import chat.papo.mobile.chat.NotificationPrefs
@@ -24,6 +28,8 @@ import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.WebhookAvatars
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.chat.profileStamp
+import chat.papo.mobile.chat.replyDelivered
+import chat.papo.mobile.chat.sendAllowed
 import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.data.api.AdminApi
 import chat.papo.mobile.data.api.AuthApi
@@ -43,6 +49,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** Banco e cache de mídia de uma conta, já abertos com as chaves dela. */
 class AccountResources(val driver: SqlDriver, val media: MediaCache)
@@ -61,6 +70,8 @@ class AccountSession(
     notifications: SystemNotifications? = null,
     /** O nome da conta nas notificações (servidor e `@usuário`), lido a cada notificação porque o rótulo pode mudar. */
     accountLabel: () -> String = { accountId },
+    /** O que as notificações dizem da conta (servidor, ícone, `@usuário`), lido a cada troca como o rótulo. */
+    accountInfo: () -> NotificationAccountInfo = { NotificationAccountInfo(accountId, null, accountId, multipleAccounts = false) },
     /** O token de push do aparelho; nulo onde a plataforma não tem push, e então a conta não registra o aparelho. */
     pushTokens: PushTokens? = null,
     /** Diagnóstico do tempo real desta conta; nulo onde a plataforma não tem um. */
@@ -102,12 +113,29 @@ class AccountSession(
     )
     /** Avatares dos webhooks: um pedido ao servidor por sessão, depois o cache de mídia cifrado da conta. */
     val webhookAvatars = WebhookAvatars(api, media, scope)
+    /** O que as ações das notificações fazem nesta conta: a leitura e a fila de envio são do `ChatStore` dela. */
+    private val conversationActions = object : ConversationActions {
+        override fun canReply(conversationId: String, kind: ConversationKind): Boolean =
+            sendAllowed(chat.access.value, userId, conversationId, isDm = kind == ConversationKind.Dm)
+
+        override suspend fun markRead(conversationId: String, messageId: String, createdAt: String?) =
+            chat.markRead(conversationId, messageId, createdAt)
+
+        // Uma mensagem comum, sem resposta citada nem anexo: a mesma fila do compositor.
+        override fun reply(conversationId: String, content: String): String = chat.enqueue(conversationId, content, null, emptyList())
+
+        override suspend fun awaitSent(localId: String): Boolean =
+            chat.outbox.map { replyDelivered(it, localId) }.filterNotNull().first()
+    }
+
     /** Decide quais mensagens do tempo real viram notificação do sistema; só existe se a plataforma notifica. */
     private val dispatcher = notifications?.let { system ->
         NotificationDispatcher(
             accountId = accountId,
             userId = userId,
             accountLabel = accountLabel,
+            account = accountInfo,
+            actions = conversationActions,
             events = ws.events,
             readMarks = chat.readMarks,
             inbox = inbox,
@@ -133,6 +161,8 @@ class AccountSession(
             scope = scope,
         )
     }
+    /** Quem atende "Marcar como lida" e "Responder" das notificações desta conta; nulo onde a plataforma não notifica. */
+    val notificationActions: AccountNotificationActions? get() = dispatcher
     /** O registro do aparelho para push no servidor desta conta; só existe se a plataforma tem push. */
     val push: PushRegistration? = pushTokens?.let { tokens ->
         PushRegistration(PushApi(client), tokens, db.metaQueries, scope, io, hasSession = { client.cookies.get() != null })

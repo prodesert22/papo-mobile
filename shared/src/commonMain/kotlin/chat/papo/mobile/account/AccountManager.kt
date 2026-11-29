@@ -1,6 +1,8 @@
 package chat.papo.mobile.account
 
 import chat.papo.mobile.chat.MentionTotal
+import chat.papo.mobile.chat.NotificationAccountInfo
+import chat.papo.mobile.chat.NotificationAvatar
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.totalOf
 import chat.papo.mobile.core.AppDispatchers
@@ -265,7 +267,8 @@ class AccountManager(
         val client = PapoClient(engine, account.server, cookies, log = log, pacer = pacerOf(account.server))
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
-            notifications, accountLabel = { notificationLabel(account) }, pushTokens = pushTokens, realtimeLog = log,
+            notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
+            pushTokens = pushTokens, realtimeLog = log,
         )
         if (foreground) session.start()
         return session
@@ -275,6 +278,21 @@ class AccountManager(
     private fun notificationLabel(original: Account): String {
         val current = accounts.value.firstOrNull { it.id == original.id } ?: original
         return "${current.title} · @${current.username}"
+    }
+
+    /**
+     * O que as notificações da conta dizem dela: o nome e o ícone do servidor como o registro os tem agora (o ícone já está
+     * na memória, nenhum pedido), o `@usuário` e se há mais de uma conta no aparelho.
+     */
+    private fun notificationAccount(original: Account): NotificationAccountInfo {
+        val all = accounts.value
+        val current = all.firstOrNull { it.id == original.id } ?: original
+        return NotificationAccountInfo(
+            serverName = current.title,
+            serverIcon = current.serverIcon?.let(::NotificationAvatar),
+            username = current.username,
+            multipleAccounts = all.size > 1,
+        )
     }
 
     /** Com o app fora da tela o tempo real é desligado; ao voltar, religa e ressincroniza. */

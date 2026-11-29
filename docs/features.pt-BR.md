@@ -286,8 +286,16 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   clientes do Papo. Desligue "Sincronizar com o servidor" num canal ou no
   servidor inteiro para manter um nível diferente neste celular.
 - Notificações do sistema na barra do Android, uma por conversa e agrupadas por
-  conta, seguindo essas configurações. Tocar numa delas abre a mensagem, depois
-  do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
+  conta, seguindo essas configurações. A notificação de um canal tem o servidor
+  e o canal no título e leva a imagem do servidor; a de uma conversa direta leva
+  a da pessoa. "Marcar como lida" marca a conversa como lida e tira a
+  notificação, e "Responder" envia uma mensagem pela própria notificação, quando
+  você pode escrever naquele canal e o conteúdo das notificações não está
+  oculto. As duas pedem o celular desbloqueado, e com o app bloqueado elas abrem
+  o app. Isso vale para as notificações que o app monta, com o app aberto; o
+  push mostrado com o app fechado vem pronto do servidor, sem imagem nem ações.
+  Tocar numa delas abre a mensagem, depois do desbloqueio quando o bloqueio do
+  app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
   do app; se ele é um ponto ou um número é configuração do aparelho, e com número
