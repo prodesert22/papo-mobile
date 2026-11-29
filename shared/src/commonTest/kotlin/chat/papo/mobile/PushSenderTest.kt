@@ -146,6 +146,7 @@ class PushSenderTest {
     private class FakeAvatars : AuthorAvatars {
         val users = HashMap<String, ByteArray>()
         val webhooks = HashMap<String, ByteArray>()
+        val externals = HashMap<String, ByteArray>()
         val requests = ArrayList<String>()
         var failure: Exception? = null
         var wait: Duration = Duration.ZERO
@@ -158,6 +159,11 @@ class PushSenderTest {
         override suspend fun ofWebhook(webhookId: String): ByteArray? {
             requests += "webhook:$webhookId"
             return answer(webhooks[webhookId])
+        }
+
+        override suspend fun ofExternal(url: String): ByteArray? {
+            requests += "external:$url"
+            return answer(externals[url])
         }
 
         private suspend fun answer(image: ByteArray?): ByteArray? {
@@ -250,6 +256,16 @@ class PushSenderTest {
         assertContentEquals(byteArrayOf(9), account.avatar(AvatarSource.Webhook("wh-1")))
         assertEquals(listOf("user:$ana", "webhook:wh-1"), avatars.requests)
         assertContentEquals(imagem, avatars.of(AvatarSource.User(ana)))
+    }
+
+    @Test
+    fun aImagemDeUmaCdnDaListaSaiPeloPedidoExterno() = runTest {
+        val url = "https://cdn.discordapp.com/avatars/123456789012345678/0123456789abcdef.png"
+        val avatars = FakeAvatars().apply { externals[url] = imagem }
+        val account = sender(avatars = avatars)
+
+        assertContentEquals(imagem, account.avatar(AvatarSource.External(url)))
+        assertEquals(listOf("external:$url"), avatars.requests)
     }
 
     // A conversa

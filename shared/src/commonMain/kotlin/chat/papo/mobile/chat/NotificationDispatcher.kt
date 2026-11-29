@@ -39,8 +39,8 @@ interface ConversationDirectory {
 
 /**
  * De onde o despachante tira a imagem de quem escreveu: o que o app já carrega para a conversa, pelo cache de mídia
- * cifrado da conta. Nunca busca um endereço de terceiros. Devolve nulo quando o autor não tem imagem; pode demorar,
- * e quem chama não espera por ela além de [NotificationDispatcher.AVATAR_WAIT].
+ * cifrado da conta. Só busca fora do servidor da conta numa CDN da lista fixa de [externalAvatarUrl]. Devolve nulo quando o autor
+ * não tem imagem; pode demorar, e quem chama não espera por ela além de [NotificationDispatcher.AVATAR_WAIT].
  */
 interface AuthorAvatars {
     /** A imagem do usuário [userId], ou nulo se ele não tem ou o app não o conhece. */
@@ -48,6 +48,9 @@ interface AuthorAvatars {
 
     /** A imagem do webhook [webhookId] (já conferido por [webhookAvatarId]), ou nulo se ele não tem. */
     suspend fun ofWebhook(webhookId: String): ByteArray?
+
+    /** A imagem de uma CDN da lista fixa ([url] já conferido por [externalAvatarUrl]), ou nulo se não há. */
+    suspend fun ofExternal(url: String): ByteArray?
 }
 
 /**

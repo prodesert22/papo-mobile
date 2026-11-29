@@ -448,9 +448,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   capital letter and a symbol); the server may ask for more.
 - The member list shows everyone on the server, not only the people who can read
   the channel you are in.
-- A webhook's avatar is shown only when it is stored on the server. A message
-  whose author picture is an address on another site shows initials instead, so
-  that reading a conversation never contacts a third party.
+- A webhook's avatar is shown when it is stored on the server or, for a message
+  that brings its own author picture (a bridge from Discord, for instance), when
+  that picture is on Discord's image servers (`cdn.discordapp.com`,
+  `media.discordapp.net`). The phone then downloads it straight from Discord,
+  without the Papo session, so Discord sees your address when the picture
+  loads. A picture on any other site shows initials instead.
 - In calls: the phone's sound goes out mixed into your microphone, not as
   the sound of a shared screen, because the WebRTC library on Android sends a
   single recording: the others hear it at the volume they set for you, and

@@ -71,6 +71,10 @@
   same look comes from a small encrypted cache of what earlier notifications
   showed, for anyone who already appeared in one; hiding the notification
   content turns it off.
+- Webhook messages that bring their own author picture from Discord (a bridge,
+  for instance) now show it in conversations, the inbox, search and
+  notifications. The phone downloads it straight from Discord's image servers;
+  pictures on any other site still show initials.
 - New option "Notificações em segundo plano", in the app settings, off by
   default: it keeps the connection open while the app is off the screen, so
   messages notify without push, with the server's name, pictures and the two

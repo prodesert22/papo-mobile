@@ -1,5 +1,6 @@
 package chat.papo.mobile.account
 
+import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.MentionTotal
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
@@ -87,6 +88,8 @@ class AccountManager(
     private val realtimeLog: DiagnosticLog? = null,
     /** O cache das notificações, que um push sem sessão lê; cada conta o enche e, ao sair, é esquecida nele. Nulo onde a plataforma não tem. */
     private val memory: NotificationMemory? = null,
+    /** O cliente das imagens de avatar de CDNs fora do servidor, um só do app (o dono o fecha); nulo nos testes, e então essas imagens não são buscadas. */
+    private val externalAvatarClient: ExternalAvatarClient? = null,
 ) {
     private var foreground = true
 
@@ -304,6 +307,7 @@ class AccountManager(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
             notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
             pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log, memory = memory,
+            externalAvatarClient = externalAvatarClient,
         )
         if (foreground) session.start()
         return session

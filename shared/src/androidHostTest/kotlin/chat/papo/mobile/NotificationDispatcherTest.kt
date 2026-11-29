@@ -147,6 +147,7 @@ class NotificationDispatcherTest {
     private class FakeAvatars : AuthorAvatars {
         val users = HashMap<String, ByteArray>()
         val webhooks = HashMap<String, ByteArray>()
+        val externals = HashMap<String, ByteArray>()
         val requests = ArrayList<String>()
         var wait = Duration.ZERO
         var failure: Exception? = null
@@ -159,6 +160,11 @@ class NotificationDispatcherTest {
         override suspend fun ofWebhook(webhookId: String): ByteArray? {
             requests += "webhook:$webhookId"
             return answer(webhooks[webhookId])
+        }
+
+        override suspend fun ofExternal(url: String): ByteArray? {
+            requests += "external:$url"
+            return answer(externals[url])
         }
 
         private suspend fun answer(image: ByteArray?): ByteArray? {
@@ -1062,6 +1068,7 @@ class NotificationDispatcherTest {
     // Imagem de quem escreveu
 
     private val image = byteArrayOf(1, 2, 3)
+    private val discordAvatar = "https://cdn.discordapp.com/avatars/123456789012345678/0123456789abcdef0123456789abcdef.png"
 
     @Test
     fun mensagemDeUsuarioLevaAImagemDele() = runTest {
@@ -1101,6 +1108,33 @@ class NotificationDispatcherTest {
         assertEquals(NotificationAvatar(image), line.avatar)
         assertEquals("w:wh-1/Robô", line.authorKey)
         assertEquals(listOf("webhook:wh-1"), f.avatars.requests)
+    }
+
+    @Test
+    fun mensagemDeWebhookComImagemNaCdnDaListaLevaAImagemDela() = runTest {
+        val f = fixture()
+        f.avatars.externals["$discordAvatar?size=128"] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", "$discordAvatar?size=128")))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals(NotificationAvatar(image), line.avatar)
+        assertEquals("w:wh-1/Robô", line.authorKey)
+        // O pedido leva o endereço já conferido, o mesmo que dá nome à imagem no cache.
+        assertEquals(listOf("external:$discordAvatar?size=128"), f.avatars.requests)
+    }
+
+    @Test
+    fun webhookComImagemNaCdnDaListaMasSemRespostaNotificaComAInicial() = runTest {
+        val f = fixture()
+        f.avatars.failure = java.io.IOException("sem rede")
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", discordAvatar)))
+        runCurrent()
+
+        assertNull(f.notifier.posts.single().messages.single().avatar)
+        assertEquals(listOf("external:$discordAvatar"), f.avatars.requests)
     }
 
     @Test
@@ -2029,6 +2063,20 @@ class NotificationDispatcherTest {
         assertEquals("w:wh-1/Robô", author.key)
         assertEquals("Robô", author.pushName)
         assertEquals("Robô", author.displayName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun webhookComImagemNaCdnDaListaVaiParaOCacheComAMesmaChave() = runTest {
+        val f = fixture()
+        f.avatars.externals[discordAvatar] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", discordAvatar)))
+        runCurrent()
+
+        val author = f.memory.updates.single().second.authors.single()
+        assertEquals("w:wh-1/Robô", author.key)
+        assertEquals("Robô", author.pushName)
         assertTrue(image.contentEquals(author.image))
     }
 

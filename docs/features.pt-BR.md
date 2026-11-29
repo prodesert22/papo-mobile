@@ -446,9 +446,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   exigir mais.
 - A lista de membros mostra todos do servidor, não só quem pode ler o canal em
   que você está.
-- O avatar de um webhook só aparece quando está guardado no servidor. A mensagem
-  cuja imagem de autor é um endereço em outro site mostra as iniciais, para que
-  ler uma conversa nunca contate um terceiro.
+- O avatar de um webhook aparece quando está guardado no servidor ou, numa
+  mensagem que traz a própria imagem de autor (uma ponte do Discord, por
+  exemplo), quando essa imagem está nos servidores de imagens do Discord
+  (`cdn.discordapp.com`, `media.discordapp.net`). O celular então a baixa direto
+  do Discord, sem a sessão do Papo, e o Discord vê o seu endereço quando a
+  imagem carrega. Uma imagem em qualquer outro site mostra as iniciais.
 - Nas chamadas: o som do aparelho sai misturado ao seu microfone, não como o
   som de uma tela transmitida, porque a biblioteca de WebRTC no Android envia
   uma única gravação: os outros o ouvem no volume que deram para você, e,

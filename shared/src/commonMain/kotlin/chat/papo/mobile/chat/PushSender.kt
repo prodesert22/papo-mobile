@@ -12,21 +12,29 @@ import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-/** De onde vem a imagem de quem escreveu uma mensagem: o usuário, ou o webhook (pelo caminho do próprio webhook). */
+/**
+ * De onde vem a imagem de quem escreveu uma mensagem: o usuário, o webhook (pelo caminho do próprio webhook) ou uma CDN da lista
+ * fixa de [externalAvatarUrl] ([url] já conferido).
+ */
 sealed interface AvatarSource {
     data class User(val userId: String) : AvatarSource
 
     data class Webhook(val webhookId: String) : AvatarSource
+
+    data class External(val url: String) : AvatarSource
 }
 
 /**
- * A regra de quem tem imagem pedida ao servidor da conta, a mesma para a notificação que o app monta com o tempo real
- * ([NotificationDispatcher]) e para a do push ([PushSenderResolver]). Mensagem de webhook só vale com o caminho do próprio
- * webhook ([webhookAvatarId]): qualquer outro endereço em [externalAvatarUrl] não é pedido, e o autor do webhook não se
- * confunde com um usuário. As demais, com [authorId]. Sem nenhum dos dois, o autor não se identifica (nulo).
+ * A regra de quem tem imagem pedida, a mesma para a notificação que o app monta com o tempo real ([NotificationDispatcher]) e para
+ * a do push ([PushSenderResolver]). Mensagem de webhook vale com o caminho do próprio webhook ([webhookAvatarId], pedido ao servidor
+ * da conta) ou com o endereço de uma CDN da lista fixa ([externalAvatarUrl]); qualquer outro endereço não é pedido, e o autor do
+ * webhook não se confunde com um usuário. As demais, com [authorId]. Sem nenhum dos dois, o autor não se identifica (nulo).
  */
-fun avatarSourceOf(authorId: String?, webhookId: String?, externalAvatarUrl: String?): AvatarSource? {
-    if (webhookId != null) return webhookAvatarId(webhookId, externalAvatarUrl)?.let(AvatarSource::Webhook)
+fun avatarSourceOf(authorId: String?, webhookId: String?, avatarUrl: String?): AvatarSource? {
+    if (webhookId != null) {
+        webhookAvatarId(webhookId, avatarUrl)?.let { return AvatarSource.Webhook(it) }
+        return externalAvatarUrl(avatarUrl)?.let(AvatarSource::External)
+    }
     return authorId?.let(AvatarSource::User)
 }
 
@@ -44,6 +52,7 @@ fun authorKeyOf(authorId: String?, webhookId: String?, externalName: String?): S
 suspend fun AuthorAvatars.of(source: AvatarSource): ByteArray? = when (source) {
     is AvatarSource.User -> ofUser(source.userId)
     is AvatarSource.Webhook -> ofWebhook(source.webhookId)
+    is AvatarSource.External -> ofExternal(source.url)
 }
 
 /**
@@ -203,7 +212,7 @@ interface PushSenderEnvironment {
  *     deles; o push fica como chegou, ou refeito pelo [NotificationCache] (ver abaixo);
  *  2. a conta é a única do aparelho que conhece o canal (regra 4); nenhuma, ou mais de uma, e o push fica como chegou;
  *  3. a conversa é a que a conta conhece; o autor é o da linha da caixa dessa conta com `message_id` do push, e
- *     [avatarSourceOf] diz de onde vem a imagem, com a regra do despachante: nunca um endereço de terceiro. Sem a linha ou
+ *     [avatarSourceOf] diz de onde vem a imagem, com a regra do despachante: só uma CDN da lista fixa, nunca outro endereço de terceiro. Sem a linha ou
  *     sem a imagem (falha, 429, autor sem foto) o push é refeito do mesmo jeito, só sem o que faltou.
  *
  * Um push custa, no máximo, um pedido da caixa (só se o push diz que a linha existe) e um da imagem (o cache de mídia da conta

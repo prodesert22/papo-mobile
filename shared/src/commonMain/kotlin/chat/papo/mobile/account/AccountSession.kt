@@ -14,6 +14,8 @@ import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Drafts
 import chat.papo.mobile.chat.EmojiCatalog
+import chat.papo.mobile.chat.ExternalAvatarClient
+import chat.papo.mobile.chat.ExternalAvatars
 import chat.papo.mobile.chat.MentionBadges
 import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.MessageRetention
@@ -88,6 +90,11 @@ class AccountSession(
     realtimeLog: DiagnosticLog? = null,
     /** O cache das notificações, que um push sem sessão lê (ver [NotificationCache]); nulo onde a plataforma não tem. */
     memory: NotificationMemory? = null,
+    /**
+     * O cliente das imagens de avatar de CDNs fora do servidor (um só do app, de quem é o dono); nulo onde não há, e então esses
+     * autores ficam com as iniciais.
+     */
+    externalAvatarClient: ExternalAvatarClient? = null,
     /** O tempo real desta conta; os testes põem um com a conexão sob controle. */
     val ws: WsClient = WsClient(client, scope, log = realtimeLog),
 ) {
@@ -130,6 +137,8 @@ class AccountSession(
     )
     /** Avatares dos webhooks: um pedido ao servidor por sessão, depois o cache de mídia cifrado da conta. */
     val webhookAvatars = WebhookAvatars(api, media, scope)
+    /** Avatares de autores de webhook numa CDN da lista fixa, no cache de mídia cifrado desta conta; nulo sem cliente. */
+    val externalAvatars: ExternalAvatars? = externalAvatarClient?.let { ExternalAvatars(it, media) }
     /** A imagem de quem escreve: o mesmo nome e o mesmo pedido da imagem do usuário na conversa; o cache de mídia da conta a guarda cifrada. */
     private val authorAvatars = object : AuthorAvatars {
         override suspend fun ofUser(userId: String): ByteArray? {
@@ -138,6 +147,8 @@ class AccountSession(
         }
 
         override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
+
+        override suspend fun ofExternal(url: String): ByteArray? = externalAvatars?.get(url)
     }
 
     /** Onde as notificações desta conta acham as conversas e os nomes; só o que a conta pode ler. */

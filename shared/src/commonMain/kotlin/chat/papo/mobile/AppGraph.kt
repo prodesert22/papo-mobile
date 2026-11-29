@@ -13,6 +13,7 @@ import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.chat.BackgroundService
 import chat.papo.mobile.chat.BackgroundSession
 import chat.papo.mobile.chat.BatteryExemption
+import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationCache
 import chat.papo.mobile.chat.NotificationCacheStore
@@ -271,6 +272,13 @@ class AppGraph(private val platform: PlatformDeps) {
      */
     val updates = UpdateCheck(platform.httpEngine, platform.prefs, platform.build.versionName, scope, platform.dispatchers.io)
 
+    /**
+     * O cliente das imagens de avatar de CDNs fora do servidor, de uma lista fixa (ver [ExternalAvatarClient]): um só para todas as
+     * contas, porque não guarda estado de nenhuma (sem cookies nem sessão); a imagem de cada conta fica no cache de mídia dela.
+     * Este grafo é o dono e o fecha em [close].
+     */
+    private val externalAvatars = ExternalAvatarClient(platform.httpEngine)
+
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
 
@@ -410,9 +418,10 @@ class AppGraph(private val platform: PlatformDeps) {
         if (lockHolds == 0) lock.onBackground()
     }
 
-    /** Encerra o que este grafo abriu fora das sessões: a consulta de versão e o escopo. O app Android o deixa viver até o processo acabar. */
+    /** Encerra o que este grafo abriu fora das sessões: a consulta de versão, o cliente das imagens externas e o escopo. O app Android o deixa viver até o processo acabar. */
     fun close() {
         updates.close()
+        externalAvatars.close()
         platform.background?.close()
         scope.cancel()
     }
@@ -599,6 +608,7 @@ class AppGraph(private val platform: PlatformDeps) {
             pushSuspended = background?.enabled ?: NeverSuspended,
             realtimeLog = platform.realtimeLog,
             memory = notificationCache,
+            externalAvatarClient = externalAvatars,
         )
         accounts.load()
         val audio = platform.audio?.let { engines ->
