@@ -134,7 +134,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   memory until it is sent, never as a file on the phone, and may have up to
   20 MB. The app asks for the camera permission the first time. While that
   camera is in front, the app lock waits for the photo, for at most 3 minutes,
-  instead of locking the moment the app leaves the screen.
+  instead of locking the moment the app leaves the screen, and Android shows
+  an "Aguardando a foto da câmera" notification: it keeps the system from
+  closing the app to free memory, which would lose the photo.
 - Record a voice message from the clip menu: the app asks for the microphone,
   records up to 30 minutes, and after you stop you can listen, discard or send
   it. It goes out as its own message, answering the message you were replying

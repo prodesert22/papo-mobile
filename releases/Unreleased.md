@@ -37,7 +37,8 @@
 - New "Câmera" item in the clip menu: it opens the phone's camera app and the
   photo comes back as an attachment, kept only in memory until it is sent.
   While that camera is in front, the app lock waits for the photo (at most 3
-  minutes) instead of locking at once.
+  minutes) instead of locking at once, and a short "Aguardando a foto da
+  câmera" notification keeps Android from closing the app.
 - The location a JPEG photo carries is now removed when the photo is sent,
   from the gallery, a file, the keyboard or the camera. Before, the app only
   warned that the photo had it.

@@ -3,6 +3,9 @@ package chat.papo.mobile.platform
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.Resources
+import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.camera_capture_notice
+import org.jetbrains.compose.resources.getString
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
@@ -96,9 +99,20 @@ fun createAndroidGraph(
             }
         }
     }
-    // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto).
+    // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto)
+    // e um serviço curto em primeiro plano impede o sistema de matar o processo, que levaria a foto junto.
+    PhotoCaptureService.smallIcon = notificationIcon
+    graph.scope.launch { PhotoCaptureService.text = getString(Res.string.camera_capture_notice) }
     graph.scope.launch {
-        PhotoCapture.store.inFlight.collect { inFlight -> if (inFlight) graph.lock.holdForCapture() else graph.lock.releaseCapture() }
+        PhotoCapture.store.inFlight.collect { inFlight ->
+            if (inFlight) {
+                graph.lock.holdForCapture()
+                PhotoCaptureService.start(app)
+            } else {
+                graph.lock.releaseCapture()
+                PhotoCaptureService.stop(app)
+            }
+        }
     }
     // O Android mostra os pushes sozinho, no canal que o manifesto aponta: ele precisa existir antes da primeira mensagem.
     if (pushTokens.available) graph.scope.launch { notifier.ensurePushChannel() }

@@ -134,7 +134,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão
   da câmera na primeira vez. Enquanto essa câmera está na frente, o bloqueio
   do app espera pela foto, por no máximo 3 minutos, em vez de bloquear na hora
-  em que o app sai da tela.
+  em que o app sai da tela, e o Android mostra a notificação "Aguardando a
+  foto da câmera": ela impede o sistema de fechar o app para liberar memória,
+  o que perderia a foto.
 - Grave uma mensagem de voz no menu do clipe: o app pede o microfone, grava até
   30 minutos e, depois de parar, você pode ouvir, descartar ou enviar. Ela sai
   como uma mensagem só dela, respondendo à mensagem que você estava

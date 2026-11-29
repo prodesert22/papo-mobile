@@ -112,6 +112,9 @@ internal fun rememberPhotoCapture(
 
     fun start() {
         val token = PhotoCapture.store.begin()
+        // Com o app ainda na tela, que é quando o sistema deixa subir um serviço em primeiro plano: ele segura o processo
+        // enquanto a câmera está na frente. Quem o desce é quem observa a captura (ver `createAppGraph`).
+        PhotoCaptureService.start(context)
         try {
             capture.launch(PhotoCapture.uri(context, token))
         } catch (e: ActivityNotFoundException) {

@@ -120,6 +120,16 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <!--
+            Segura o processo do app enquanto a câmera do sistema tira a foto pedida pelo menu de anexos: a foto só existe na
+            memória do app, e sem isto o sistema pode matá-lo com a câmera na frente. O tipo shortService existe a partir do
+            Android 14 (cerca de três minutos); antes, o atributo é ignorado e o serviço roda sem tipo.
+        -->
+        <service
+            android:name="chat.papo.mobile.platform.PhotoCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <!-- Sobe o serviço depois de reiniciar o aparelho ou atualizar o app. Não é exportado: só o sistema o chama. -->
         <receiver
             android:name="chat.papo.mobile.platform.BootReceiver"

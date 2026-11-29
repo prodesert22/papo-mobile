@@ -1093,6 +1093,7 @@
     <string name="camera_problem_blocked">A câmera está bloqueada para o Papo. Libere a permissão nas configurações do aparelho.</string>
     <string name="camera_problem_too_large">A foto é grande demais para anexar direto da câmera. Tire-a e escolha-a em Foto ou vídeo.</string>
     <string name="camera_problem_failed">Não foi possível anexar a foto. Tente de novo.</string>
+    <string name="camera_capture_notice">Aguardando a foto da câmera</string>
 
     <!-- 0.11.0 · administração: webhooks -->
     <string name="webhooks_new">Novo webhook</string>
