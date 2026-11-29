@@ -344,8 +344,15 @@ release notes in [releases/](../releases/) describe each version's changes.
   a push already in the shade stays until you open or dismiss it. A channel set
   to "nothing" on the server
   gets no notifications from it, so it shows no count.
-- No server administration beyond renaming a channel and changing its
-  description.
+- Server administration is partial. "Administração", in the server settings,
+  shows only the areas your account may manage. Emojis: add one (name and
+  picture, reduced to 512 px and 256 KB) and delete one. Members: give and take
+  roles, ban and unban, and, for the server's owner, create a single-use
+  password reset link. Banning also signs out the other accounts that used the
+  same network address and refuses sign-in from it while the ban lasts.
+  Channels can only be renamed and described; creating, ordering and deleting
+  channels, roles, webhooks, the audit log and editing the server are not in
+  the app yet.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
 - A server's own theme stays on this phone.

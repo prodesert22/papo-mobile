@@ -1020,6 +1020,12 @@ class ChatStore(
         scope.launch { quietly { syncUsers() } }
     }
 
+    /**
+     * Relê os usuários e os cargos de cada um (`GET /users`) e espera terminar. É o que mostra um banimento, que não tem
+     * evento de WebSocket. Uma falha de leitura não é erro: a lista fica como estava. O cancelamento segue adiante.
+     */
+    suspend fun reloadUsers() = quietly { syncUsers() }
+
     // Gravação
 
     private fun noteLastMessage(channelId: String, messageId: String, createdAt: String, text: String, authorId: String?) {

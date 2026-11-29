@@ -99,6 +99,14 @@ class EmojiCatalog(
     private val _state = MutableStateFlow(ServerEmojis())
     val state: StateFlow<ServerEmojis> = _state.asStateFlow()
 
+    /**
+     * O que esta conta criou ou excluiu ([insert] e [remove]) desde que a última carga começou. Uma carga que já estava
+     * lendo o servidor pode não ter visto a mudança e publicaria a lista sem ela, então cada publicação a reaplica.
+     */
+    private class LocalChanges(val added: Map<String, ServerEmoji> = emptyMap(), val removed: Set<String> = emptySet())
+
+    private val local = MutableStateFlow(LocalChanges())
+
     /** Quem chama `start()` pode estar em threads diferentes (a tela e o `imageBytes` do cache): só uma carga nasce. */
     private val starting = Mutex()
     private var job: Job? = null
@@ -118,12 +126,61 @@ class EmojiCatalog(
             if (!force && done != null && done.elapsedNow() < wait) return
             // Uma lista inteira que já existe continua valendo até a nova chegar.
             _state.update { it.copy(loading = true, failed = false) }
+            // O que vier do servidor a partir daqui já inclui o que foi criado ou excluído antes desta carga.
+            local.value = LocalChanges()
             // Rede, JSON e imagens fora da thread da tela e com prioridade baixa; o StateFlow aceita
             // atualização de qualquer thread.
             job = scope.launch(background) { load() }
         } finally {
             starting.unlock()
         }
+    }
+
+    /**
+     * Põe na lista o emoji que esta conta acabou de criar ([emoji] é o que o `POST /emojis` devolveu), com a imagem no cache
+     * cifrado: a de [image] (o que foi enviado) ou, sem ela, a que veio no próprio [emoji]. Não há evento de WebSocket para
+     * emoji e [start] ignora o pedido enquanto uma carga corre, então sem isto o emoji novo ficaria fora do seletor e do
+     * `:nome:` até a próxima leitura completa. Uma carga que já estava em andamento não o apaga ao terminar.
+     */
+    suspend fun insert(emoji: EmojiDto, image: ByteArray? = null) {
+        val added = ServerEmoji(emoji.id, emoji.name, emoji.format, emoji.createdBy)
+        if (image != null) {
+            try {
+                media.put(mediaKey(emoji.id), image, keepInMemory = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Sem a imagem no cache o emoji existe e só aparece sem imagem até a próxima carga.
+            }
+        } else {
+            withContext(background) { prime(emoji) }
+        }
+        local.update { LocalChanges(it.added + (added.id to added), it.removed - added.id) }
+        _state.update { current -> current.copy(list = sorted(current.list.filterNot { it.id == added.id } + added)) }
+        persistIfSettled()
+    }
+
+    /**
+     * Tira da lista o emoji [id] que esta conta acabou de excluir (ou que o servidor disse que já não existe), com a imagem do
+     * cache. Pelo mesmo motivo de [insert], uma carga em andamento não o traz de volta.
+     */
+    suspend fun remove(id: String) {
+        local.update { LocalChanges(it.added - id, it.removed + id) }
+        _state.update { current -> current.copy(list = current.list.filterNot { it.id == id }) }
+        try {
+            media.evict(mediaKey(id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A imagem que sobrou no cache não é mais alcançável por nenhuma lista.
+        }
+        persistIfSettled()
+    }
+
+    /** Guarda a lista no cache da conta se ela é uma foto inteira e nenhuma carga a vai trocar; senão a carga em andamento guarda a dela. */
+    private suspend fun persistIfSettled() {
+        val current = _state.value
+        if (current.complete && !current.loading) saveCached(current.list)
     }
 
     /** Bytes da imagem do emoji [id]; espera a carga chegar nele. Null se o servidor não o tem. */
@@ -179,10 +236,10 @@ class EmojiCatalog(
             } // espera todas as imagens terminarem
             if (failure == null) {
                 publish(ready, complete = true)
-                saveCached(ready.values.toList())
+                saveCached(_state.value.list)
             } else {
                 // Uma lista inteira (do cache) continua valendo; na primeira leitura fica o que chegou.
-                val partial = ready.values.sortedBy { it.name.lowercase() }
+                val partial = sorted(withLocalChanges(ready.values))
                 _state.update {
                     if (progressive) it.copy(list = partial, loading = false, failed = true) else it.copy(loading = false, failed = true)
                 }
@@ -212,9 +269,22 @@ class EmojiCatalog(
     }
 
     private fun publish(found: Map<String, ServerEmoji>, complete: Boolean) {
-        val sorted = found.values.sortedBy { it.name.lowercase() }
-        _state.update { it.copy(list = sorted, loading = !complete, complete = complete, failed = false) }
+        val list = sorted(withLocalChanges(found.values))
+        _state.update { it.copy(list = list, loading = !complete, complete = complete, failed = false) }
     }
+
+    /** [list] com o que esta conta criou e excluiu desde que a carga começou ([local]). */
+    private fun withLocalChanges(list: Collection<ServerEmoji>): Collection<ServerEmoji> {
+        val changes = local.value
+        if (changes.added.isEmpty() && changes.removed.isEmpty()) return list
+        val byId = LinkedHashMap<String, ServerEmoji>()
+        list.forEach { byId[it.id] = it }
+        byId.putAll(changes.added)
+        changes.removed.forEach { byId.remove(it) }
+        return byId.values
+    }
+
+    private fun sorted(list: Collection<ServerEmoji>): List<ServerEmoji> = list.sortedBy { it.name.lowercase() }
 
     /** A última lista completa desta conta, se houver. Cache ilegível é ignorado e relido do servidor. */
     private suspend fun restoreCached() {

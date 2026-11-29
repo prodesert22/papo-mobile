@@ -916,4 +916,48 @@
     <string name="notif_action_reply">Responder</string>
     <string name="notif_you">Você</string>
     <string name="notif_reply_failed">Não foi possível enviar. Abra a conversa para ver.</string>
+
+    <!-- 0.11.0 · administração: emojis -->
+    <string name="admin_emojis_add">Adicionar emoji</string>
+    <string name="admin_emojis_load_failed">Não foi possível ler os emojis do servidor.</string>
+    <string name="admin_emojis_delete_description">Excluir :%1$s:</string>
+    <string name="admin_emojis_form_title">Novo emoji</string>
+    <string name="admin_emojis_name_label">Nome</string>
+    <string name="admin_emojis_name_help">Letras sem acento, números e _ (até 32). Nas mensagens, o emoji aparece ao escrever :nome:.</string>
+    <string name="admin_emojis_name_invalid">Use só letras sem acento, números e _.</string>
+    <string name="admin_emojis_name_too_long">O nome passa de %1$d caracteres.</string>
+    <string name="admin_emojis_pick">Escolher imagem</string>
+    <string name="admin_emojis_pick_change">Trocar imagem</string>
+    <string name="admin_emojis_image_help">A imagem é recortada ao centro e reduzida para até 512 px e 256 KB. Uma animação maior que isso não é aceita.</string>
+    <string name="admin_emojis_preparing">Preparando a imagem…</string>
+    <string name="admin_emojis_preview_description">Prévia do emoji</string>
+    <string name="admin_emojis_create">Adicionar</string>
+    <string name="admin_emojis_refused_animation">Esta animação passa do limite de um emoji (256 KB e 512 px). Escolha uma menor ou uma imagem parada.</string>
+    <string name="admin_emojis_refused_too_heavy">Mesmo comprimida, a imagem passa de 256 KB. Escolha uma mais simples.</string>
+    <string name="admin_emojis_delete_title">Excluir :%1$s:?</string>
+    <string name="admin_emojis_delete_body">O emoji sai do seletor e deixa de aparecer como imagem nas mensagens, para todo mundo no servidor. Não dá para desfazer.</string>
+    <string name="admin_emojis_delete_confirm">Excluir</string>
+
+    <!-- 0.11.0 · administração: membros -->
+    <string name="admin_members_section_active">Membros — %1$d</string>
+    <string name="admin_members_section_banned">Banidos — %1$d</string>
+    <string name="admin_members_banned_badge">Banido</string>
+    <string name="admin_member_roles_title">Cargos</string>
+    <string name="admin_member_roles_empty">O servidor ainda não tem cargos.</string>
+    <string name="admin_member_roles_failed">Não foi possível ler os cargos.</string>
+    <string name="admin_member_roles_unknown">Os cargos desta pessoa ainda não foram lidos. Tente de novo em instantes.</string>
+    <string name="admin_member_no_actions">Sua conta não pode fazer nada com este membro.</string>
+    <string name="admin_member_ban">Banir</string>
+    <string name="admin_member_unban">Desbanir</string>
+    <string name="admin_member_ban_title">Banir %1$s?</string>
+    <string name="admin_member_ban_body">A pessoa é desconectada agora e não consegue entrar. As outras contas que usaram o mesmo endereço de rede também são desconectadas e, enquanto o banimento durar, entrar e criar conta a partir desse endereço são recusados.</string>
+    <string name="admin_member_unban_title">Desbanir %1$s?</string>
+    <string name="admin_member_unban_body">A pessoa volta a poder entrar. As sessões encerradas pelo banimento não voltam: ela precisa entrar de novo.</string>
+    <string name="admin_member_reset">Gerar link de redefinição de senha</string>
+    <string name="admin_member_reset_summary">Só o dono do servidor pode. Quem recebe o link escolhe uma senha nova sem saber a antiga.</string>
+    <string name="admin_reset_title">Link de redefinição</string>
+    <string name="admin_reset_body">Envie este link só para %1$s. Ele vale por 24 horas e serve uma vez; gerar outro cancela este. Quem o usa escolhe a senha nova e encerra as sessões da conta. Na tela de entrada do app, ele pode ser colado em “Redefinir senha com um link”.</string>
+    <string name="admin_reset_copy">Copiar</string>
+    <string name="admin_reset_copied">Copiado</string>
+    <string name="admin_reset_copy_failed">Não foi possível copiar o link.</string>
 </resources>

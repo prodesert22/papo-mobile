@@ -343,8 +343,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   não marca, e quando você lê em outro aparelho, um push que já está na barra
   fica lá até você abrir ou dispensar. Um canal em "nada" no servidor não recebe
   notificações dele, então fica sem número.
-- Sem administração do servidor além de mudar o nome e a descrição de um
-  canal.
+- A administração do servidor é parcial. "Administração", nas configurações do
+  servidor, mostra só as áreas que a sua conta pode gerenciar. Emojis:
+  adicionar (nome e imagem, reduzida para 512 px e 256 KB) e excluir. Membros:
+  dar e tirar cargos, banir e desbanir e, para o dono do servidor, gerar um
+  link de redefinição de senha de uso único. Banir também tira do servidor as
+  outras contas que usaram o mesmo endereço de rede e recusa a entrada por ele
+  enquanto o banimento durar. Dos canais só dá para mudar o nome e a
+  descrição; criar, ordenar e excluir canais, cargos, webhooks, o registro de
+  auditoria e a edição do servidor ainda não estão no app.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
 - O tema próprio de um servidor fica só neste celular.

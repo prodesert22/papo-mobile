@@ -14,6 +14,10 @@
   button that copies the server's full address to paste on another device.
   Without a connection it keeps what it already knew and offers "Tentar de
   novo".
+- Server administration begins: "Administração", in the server settings,
+  shows the areas your account may manage. You can add and delete the
+  server's emojis, give and take members' roles, ban and unban members and,
+  as the server's owner, create a single-use password reset link.
 
 ## Messages
 
