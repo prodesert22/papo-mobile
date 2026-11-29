@@ -406,8 +406,8 @@ fun EmojiImage(
  * da mensagem). É nulo onde não há perfil, em mensagem de webhook e de autor que o app não conhece.
  * Mensagem de webhook leva o selo "APP" ao lado do nome e o avatar do webhook, quando ele tem um.
  * [highlighted] é o destaque fixo (a mensagem que se responde ou edita) e tem o fundo no lugar do dourado, que
- * continua na barra. [focusLight] é o da mensagem que se acabou de abrir: a intensidade (0 a 1) da cor principal do tema,
- * translúcida, por cima do que ela já tem, lida só ao desenhar (ver [FocusHighlight]). Toda mensagem [pinned] leva o
+ * continua na barra. [focusLight] é o da mensagem que se acabou de abrir: a intensidade (0 a 1) de um cinza
+ * translúcido, por cima do que ela já tem, lida só ao desenhar (ver [FocusHighlight]). Toda mensagem [pinned] leva o
  * alfinete no fim da linha, também as agrupadas, que não têm cabeçalho.
  *
  * [videos] é de onde os cartões de vídeo da mensagem sabem qual toca na própria caixa e por onde abrem a tela cheia.
@@ -470,7 +470,7 @@ internal fun MessageItem(
             Modifier
                 .fillMaxWidth()
                 .background(background)
-                .then(if (focusLight != null) Modifier.focusFlash(MaterialTheme.colorScheme.primary.copy(alpha = FOCUS_FLASH_ALPHA), focusLight) else Modifier)
+                .then(if (focusLight != null) Modifier.focusFlash(MaterialTheme.colorScheme.onSurface.copy(alpha = FOCUS_FLASH_ALPHA), focusLight) else Modifier)
                 .then(if (addressedToMe) Modifier.startBar(papoColors.highlightBar, HighlightBarWidth) else Modifier)
                 .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onQuickReact)
                 .semantics {
@@ -555,8 +555,11 @@ internal fun MessageItem(
 /** Largura da barra de destaque no começo da linha. */
 private val HighlightBarWidth = 3.dp
 
-/** Quanto da cor principal do tema entra no fundo da mensagem em destaque: visível nos temas claro e escuro sem tapar o texto. */
-private const val FOCUS_FLASH_ALPHA = 0.28f
+/**
+ * Quanto da cor do texto do tema entra no fundo da mensagem em destaque: um cinza discreto, escuro no tema claro e claro no
+ * escuro, que marca a mensagem sem tapar o texto.
+ */
+private const val FOCUS_FLASH_ALPHA = 0.14f
 
 /** O fundo de [color] com a intensidade de [light] (0 a 1), lida só no desenho: acender e apagar não recompõem a linha. */
 private fun Modifier.focusFlash(color: Color, light: State<Float>): Modifier = drawBehind {
