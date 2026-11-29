@@ -73,6 +73,11 @@ class EmojiCatalogChangesTest {
 
     private suspend fun await(until: (chat.papo.mobile.chat.ServerEmojis) -> Boolean) = withTimeout(10.seconds) { catalog.state.first(until) }
 
+    /** A carga publica o estado completo e só depois grava o cache: quem confere o cache espera a gravação, não o estado. */
+    private suspend fun awaitCached(expected: Set<String>) = withTimeout(10.seconds) {
+        while (EmojiCatalog.cachedMediaKeys(meta).toSet() != expected) delay(10)
+    }
+
     private suspend fun loaded() {
         catalog.start()
         await { it.complete }
@@ -184,6 +189,7 @@ class EmojiCatalogChangesTest {
         val done = await { it.complete }
 
         assertEquals(listOf("alfa", "zeta"), done.list.map { it.name })
+        awaitCached(setOf("emoji/e1", "emoji/e2"))
         assertEquals(setOf("emoji/e1", "emoji/e2"), EmojiCatalog.cachedMediaKeys(meta).toSet())
     }
 
