@@ -291,8 +291,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   a da pessoa. "Marcar como lida" marca a conversa como lida e tira a
   notificação, e "Responder" envia uma mensagem pela própria notificação, quando
   você pode escrever naquele canal e o conteúdo das notificações não está
-  oculto. As duas pedem o celular desbloqueado, e com o app bloqueado elas abrem
-  o app. Isso vale para as notificações que o app monta, com o app aberto; o
+  oculto. As duas pedem o celular desbloqueado. Quando o bloqueio do app fecha o
+  app, os dois botões saem das notificações que já estão na barra, porque o app
+  bloqueado não tem como agir; tocar na notificação abre o app para
+  desbloquear. Isso vale para as notificações que o app monta, com o app aberto; o
   push mostrado com o app fechado vem pronto do servidor, sem imagem nem ações.
   Tocar numa delas abre a mensagem, depois do desbloqueio quando o bloqueio do
   app está ligado. Cada conta tem os próprios

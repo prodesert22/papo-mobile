@@ -216,7 +216,14 @@ class AppGraph(private val platform: PlatformDeps) {
         },
         scope = scope,
         openSession = ::openSession,
-        onSessionClosed = { platform.webPlayerData?.wipe() },
+        onSessionClosed = {
+            try {
+                platform.webPlayerData?.wipe()
+            } finally {
+                // Sem sessão as ações das notificações não têm como agir: saem da barra junto com o bloqueio.
+                platform.notifier?.lockActions()
+            }
+        },
     )
 
     private fun mediaDir(accountId: String) = "${platform.mediaDirectory}/$accountId"

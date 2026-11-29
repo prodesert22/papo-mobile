@@ -143,6 +143,10 @@ class NotificationDispatcher(
     private val outbox = KChannel<suspend () -> Unit>(KChannel.UNLIMITED)
     private var started = false
 
+    /** A foto da própria conta, para o "Você" das respostas; pedida uma vez, na primeira resposta dada pela notificação. */
+    private var selfAvatar: NotificationAvatar? = null
+    private var selfAvatarAsked = false
+
     /** Começa a ouvir. Chame antes de o WebSocket ligar, para não perder o primeiro evento. */
     fun start() {
         if (started) return
@@ -412,6 +416,7 @@ class NotificationDispatcher(
             selfName = texts.you,
             canReply = actions.canReply(conversationId, conversation.kind),
             alert = conversation.alertNext,
+            selfAvatar = selfAvatar,
         )
         conversation.alertNext = false
         conversation.lastPost = timeSource.markNow()
@@ -503,6 +508,30 @@ class NotificationDispatcher(
         conversation.tracked += Tracked(ownId, at, null, NotificationLine(texts.you, text, clock(), fromMe = true), counted = false, target = null)
         addSorted(conversation)
         schedulePost(conversationId)
+        askSelfAvatar()
+    }
+
+    /**
+     * Pede a foto da própria conta, uma vez por sessão: o mesmo pedido da imagem do usuário na conversa, que costuma já
+     * estar no cache. Quando chega, as notificações com resposta do usuário são trocadas sem tocar. Sem foto (a conta não
+     * tem, ou o pedido falhou) o "Você" fica com a inicial.
+     */
+    private fun askSelfAvatar() {
+        if (selfAvatarAsked) return
+        selfAvatarAsked = true
+        scope.launch {
+            val image = try {
+                avatars.ofUser(userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            selfAvatar = NotificationAvatar(image)
+            for ((id, conversation) in conversations) {
+                if (conversation.tracked.any { it.line.fromMe }) schedulePost(id)
+            }
+        }
     }
 
     private suspend fun watchDelivery(conversationId: String, ownId: String, localId: String) {

@@ -291,7 +291,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation read and removes the notification, and "Responder" sends a
   message from the notification itself, when you may write in that channel and
   the notification content is not hidden. Both ask for the phone to be
-  unlocked, and with the app locked they open the app instead. This applies to
+  unlocked. When the app lock closes the app, the two buttons leave the
+  notifications already in the shade, because a locked app cannot act; tapping
+  the notification opens the app to unlock. This applies to
   the notifications the app builds, with the app open; a push shown with the
   app closed comes ready from the server, without picture or actions. Tapping
   one opens the message, after the unlock when the app lock is on. Each

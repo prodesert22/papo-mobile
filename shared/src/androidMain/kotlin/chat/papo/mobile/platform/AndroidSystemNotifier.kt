@@ -131,6 +131,26 @@ class AndroidSystemNotifier(
         }
     }
 
+    override fun lockActions() {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        for (active in manager.activeNotifications) {
+            val tag = active.tag ?: continue
+            // Só as notificações de conversa que o app montou têm ações; o resumo do grupo e os pushes do sistema, não.
+            if (active.packageName != app.packageName || !tag.startsWith(TAG_PREFIX) || active.notification.actions.isNullOrEmpty()) continue
+            val stripped = try {
+                android.app.Notification.Builder.recoverBuilder(app, active.notification)
+                    .setActions()
+                    .setOnlyAlertOnce(true)
+                    .build()
+            } catch (_: RuntimeException) {
+                // A notificação não pôde ser refeita (o sistema a mudou): sai da barra em vez de ficar com botões que não agem.
+                manager.cancel(tag, active.id)
+                continue
+            }
+            manager.notify(tag, active.id, stripped)
+        }
+    }
+
     override fun cancelAccount(accountId: String) {
         for (active in activeOf(accountId)) manager.cancel(active.tag, active.id)
     }
@@ -156,6 +176,10 @@ class AndroidSystemNotifier(
                 builder.build()
             }
         }
+        // O "eu" do estilo, com a foto da conta quando ela veio: é quem aparece nas respostas dadas pela notificação.
+        val me = Person.Builder().setName(n.selfName).setKey(SELF_KEY)
+        n.selfAvatar?.let { NotificationAvatarIcon.circle(it.image) }?.let { me.setIcon(IconCompat.createWithBitmap(it)) }
+        people[SELF_KEY] = me.build()
         return people
     }
 
@@ -175,7 +199,7 @@ class AndroidSystemNotifier(
         val now = System.currentTimeMillis()
         if (visible.genericAlways) return genericConversation(n, channel, now)
         // O "eu" do estilo é quem aparece nas respostas dadas pela notificação ("Você"); as outras mensagens são de outras pessoas.
-        val me = Person.Builder().setName(n.selfName).setKey(SELF_KEY).build()
+        val me = people.getValue(SELF_KEY)
         val style = NotificationCompat.MessagingStyle(me)
         if (n.kind == ConversationKind.Channel) style.setConversationTitle(n.heading).setGroupConversation(true)
         for (line in n.messages) {
@@ -330,7 +354,10 @@ class AndroidSystemNotifier(
         fun groupId(accountId: String) = "papo.$accountId"
         fun groupKey(accountId: String) = "papo.$accountId"
         fun channelId(accountId: String, kind: String) = "papo.$accountId.$kind"
-        fun tagPrefix(accountId: String) = "papo.$accountId/"
+        /** O começo da etiqueta de toda notificação que o app monta, de qualquer conta (os pushes do sistema usam `papo:`). */
+        const val TAG_PREFIX = "papo."
+
+        fun tagPrefix(accountId: String) = "$TAG_PREFIX$accountId/"
         fun tag(accountId: String, conversationId: String) = tagPrefix(accountId) + "c:" + conversationId
         fun summaryTag(accountId: String) = tagPrefix(accountId) + "summary"
     }

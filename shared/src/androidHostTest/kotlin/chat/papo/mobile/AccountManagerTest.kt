@@ -295,6 +295,7 @@ class AccountManagerTest {
             override suspend fun post(notification: ConversationNotification) = Unit
             override fun cancelConversation(accountId: String, conversationId: String) = Unit
             override fun cancelPushes(accountId: String, conversationId: String) = Unit
+            override fun lockActions() = Unit
             override fun cancelAccount(accountId: String) = Unit
             override fun removeAccount(accountId: String) {
                 removed += accountId

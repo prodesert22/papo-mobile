@@ -97,6 +97,8 @@ data class ConversationNotification(
      * dada ou a notificação que voltou depois de uma falha): o canal já avisou da mensagem.
      */
     val alert: Boolean,
+    /** A foto da própria conta, para as respostas dadas pela notificação; sem ela o sistema desenha a inicial de [selfName]. */
+    val selfAvatar: NotificationAvatar? = null,
 )
 
 /**
@@ -126,6 +128,13 @@ interface SystemNotifier {
      * só existiria no mesmo servidor, onde é a mesma conversa. Push de servidor que não marca as notificações não é tirado.
      */
     fun cancelPushes(accountId: String, conversationId: String)
+
+    /**
+     * O app bloqueou e a sessão vai fechar: tira "Marcar como lida" e "Responder" das notificações que estão na barra,
+     * sem tocar de novo. Bloqueado, o app não tem a sessão nem as chaves para agir, e um botão que só abre o app
+     * parece quebrado; tocar no corpo da notificação continua abrindo o app para desbloquear.
+     */
+    fun lockActions()
 
     /** Tira todas as notificações da conta [accountId]; os canais dela continuam. */
     fun cancelAccount(accountId: String)

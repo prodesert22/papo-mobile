@@ -91,6 +91,7 @@ class NotificationDispatcherTest {
             pushCancels += accountId to conversationId
         }
 
+        override fun lockActions() = Unit
         override fun cancelAccount(accountId: String) = Unit
         override fun removeAccount(accountId: String) = Unit
     }
@@ -1611,6 +1612,44 @@ class NotificationDispatcherTest {
         assertFalse(post.alert, "a resposta não toca")
         assertEquals("m1", post.target.messageId, "tocar na notificação abre a mensagem de quem escreveu")
         assertEquals("Você", post.selfName)
+    }
+
+    @Test
+    fun respostaLevaAFotoDaPropriaContaQuandoElaChegaSemTocarEPedidaUmaVezSo() = runTest {
+        val f = fixture()
+        val mine = byteArrayOf(9, 8, 7)
+        f.avatars.users[me] = mine
+        f.send(message("m1", content = mention))
+        runCurrent()
+        assertNull(f.notifier.posts.last().selfAvatar, "antes de responder ninguém pede a foto da conta")
+
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        f.dispatcher.perform(reply("de novo"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val post = f.notifier.posts.last()
+        assertEquals(NotificationAvatar(mine), post.selfAvatar)
+        assertFalse(post.alert, "a foto que chega não toca")
+        assertEquals(1, f.avatars.requests.count { it == "user:$me" }, "a foto da conta é pedida uma vez por sessão")
+    }
+
+    @Test
+    fun contaSemFotoDeixaOVoceComAInicial() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertNull(f.notifier.posts.last().selfAvatar)
     }
 
     @Test
