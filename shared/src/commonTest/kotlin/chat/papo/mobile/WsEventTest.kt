@@ -6,6 +6,7 @@ import chat.papo.mobile.chat.encodeMentions
 import chat.papo.mobile.chat.groupChannels
 import chat.papo.mobile.chat.mentionedIds
 import chat.papo.mobile.chat.renderMentions
+import chat.papo.mobile.data.api.EmojiDto
 import chat.papo.mobile.data.ws.WsCommand
 import chat.papo.mobile.data.ws.WsEvent
 import kotlin.test.Test
@@ -78,6 +79,51 @@ class WsEventTest {
         assertNull(WsEvent.parse("""{"sem_tipo":1}"""))
         assertNull(WsEvent.parse("não é json"))
         assertNull(WsEvent.parse("""{"type":"message","id":"m1"}"""))
+    }
+
+    @Test
+    fun emojiCriadoComOPayloadCompleto() {
+        val event = assertIs<WsEvent.EmojiCreated>(
+            WsEvent.parse(
+                """{"type":"emoji_created","emoji":{"id":"e1","name":"festa","format":"PNG","created_by":"u1","created_at":"2026-01-02T03:04:05.123456Z","campo_novo":1},"outro":true}""",
+            ),
+        )
+        assertEquals(EmojiDto("e1", "festa", "PNG", null, "u1", "2026-01-02T03:04:05.123456Z"), event.emoji)
+    }
+
+    @Test
+    fun emojiCriadoComoOBackendManda() {
+        // Copiado da saída do teste do backend (`TestCreateEmojiBroadcastsEmojiCreated`): data com fração e o fuso do driver.
+        val json = """{"type":"emoji_created","emoji":{"id":"257d6911-d31e-4514-a23f-196add1584af","name":"emoji_7ff95c128453460c",""" +
+            """"format":"PNG","created_by":"b179bc52-9ffa-4951-b81f-4e1a0108e2ae","created_at":"2026-11-29T15:32:51.227984-04:00"}}"""
+        val event = assertIs<WsEvent.EmojiCreated>(WsEvent.parse(json))
+        assertEquals("257d6911-d31e-4514-a23f-196add1584af", event.emoji.id)
+        assertEquals("emoji_7ff95c128453460c", event.emoji.name)
+        assertEquals("PNG", event.emoji.format)
+        assertEquals("b179bc52-9ffa-4951-b81f-4e1a0108e2ae", event.emoji.createdBy)
+        assertNull(event.emoji.imageBlob)
+    }
+
+    @Test
+    fun emojiCriadoSemAutorMantemOCriadorNulo() {
+        val semAutor = assertIs<WsEvent.EmojiCreated>(
+            WsEvent.parse("""{"type":"emoji_created","emoji":{"id":"e1","name":"festa","format":"GIF","created_by":null,"created_at":"2026-01-02T03:04:05Z"}}"""),
+        )
+        assertNull(semAutor.emoji.createdBy)
+        val campoAusente = assertIs<WsEvent.EmojiCreated>(
+            WsEvent.parse("""{"type":"emoji_created","emoji":{"id":"e1","name":"festa","format":"GIF","created_at":"2026-01-02T03:04:05Z"}}"""),
+        )
+        assertNull(campoAusente.emoji.createdBy)
+    }
+
+    @Test
+    fun emojiCriadoSemObjetoOuMalFormadoEDescartado() {
+        assertNull(WsEvent.parse("""{"type":"emoji_created"}"""))
+        assertNull(WsEvent.parse("""{"type":"emoji_created","emoji":null}"""))
+        assertNull(WsEvent.parse("""{"type":"emoji_created","emoji":"festa"}"""))
+        assertNull(WsEvent.parse("""{"type":"emoji_created","emoji":[]}"""))
+        assertNull(WsEvent.parse("""{"type":"emoji_created","emoji":{"name":"festa","format":"PNG"}}"""))
+        assertNull(WsEvent.parse("""{"type":"emoji_created","emoji":{"id":{"x":1},"name":"festa"}}"""))
     }
 
     @Test

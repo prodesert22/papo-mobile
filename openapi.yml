@@ -2772,6 +2772,7 @@ paths:
         | `channel_delete` | outbound  | `{ type: "channel_delete", channel_id }`                                               |
         | `typing`         | inbound   | `{ type: "typing", channel_id }`                                                        |
         | `typing`         | outbound  | `{ type: "typing", channel_id, user_id, is_typing }`                                    |
+        | `emoji_created`  | outbound  | `{ type: "emoji_created", emoji: Emoji }` (emoji: os mesmos campos de `GET /emojis` — id, name, format, created_by (null se não há autor), created_at — sem `image_blob`; a imagem vem de `GET /emojis`; enviado a todos os usuários conectados depois que o emoji é criado) |
         | `avatar_update`  | outbound  | `{ type: "avatar_update", user_id }`                                                    |
         | `user_join`      | outbound  | `{ type: "user_join", user_id }`                                                        |
         | `role_add`       | outbound  | `{ type: "role_add", user_id, role_id }` (role atribuída ao usuário)                     |

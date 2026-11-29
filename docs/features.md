@@ -360,7 +360,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   everyone out of the server, this phone included: the app asks before
   saving, and afterwards the account shows as an expired session.
 - **Emojis:** search by name, add one (name and picture, reduced to 512 px
-  and 256 KB) and delete one.
+  and 256 KB) and delete one. On a server that announces new emojis
+  (`emoji_created`), an emoji created by anyone appears at once everywhere in
+  the app; a deleted one is only noticed on the next reload.
 - **Members:** give and take roles, ban and unban, and, for the server's
   owner, create a single-use password reset link. Banning also signs out the
   other accounts that used the same network address and refuses sign-in from

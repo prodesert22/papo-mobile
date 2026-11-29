@@ -319,10 +319,11 @@ class ChatApi(private val client: PapoClient) {
             setBody(request)
         }.bodyOrThrow()
 
-    suspend fun emojis(since: String? = null, lastId: String? = null): EmojisPage =
+    /** [order] é `asc` (a leitura inteira, por cursor) ou `desc` (sem cursor, os mais novos primeiro). */
+    suspend fun emojis(since: String? = null, lastId: String? = null, order: String = "asc"): EmojisPage =
         http.get {
             url(path("/emojis"))
-            parameter("order", "asc")
+            parameter("order", order)
             since?.let { parameter("since", it) }
             lastId?.let { parameter("last_id", it) }
         }.bodyOrThrow()

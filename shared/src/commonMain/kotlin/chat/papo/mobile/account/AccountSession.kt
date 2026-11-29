@@ -193,6 +193,7 @@ class AccountSession(
             started = true
             // Antes do WebSocket: o primeiro evento não pode passar sem quem o escute.
             dispatcher?.start()
+            emojis.follow(ws.events)
             chat.start()
             blocks.start()
             inbox.start()

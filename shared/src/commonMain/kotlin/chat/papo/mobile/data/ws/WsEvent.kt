@@ -3,6 +3,7 @@ package chat.papo.mobile.data.ws
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.DirectConversationDto
 import chat.papo.mobile.data.api.EmbedDto
+import chat.papo.mobile.data.api.EmojiDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.api.PapoJson
 import kotlinx.serialization.SerialName
@@ -99,6 +100,10 @@ sealed interface WsEvent {
         @SerialName("user_id") val userId: String = "",
         @SerialName("is_typing") val isTyping: Boolean = true,
     ) : WsEvent
+
+    /** Um emoji novo do servidor; o mesmo formato de `GET /emojis`, sem a imagem. Sem o objeto `emoji` o evento é descartado. */
+    @Serializable @SerialName("emoji_created")
+    data class EmojiCreated(val emoji: EmojiDto) : WsEvent
 
     @Serializable @SerialName("avatar_update")
     data class AvatarUpdated(@SerialName("user_id") val userId: String) : WsEvent

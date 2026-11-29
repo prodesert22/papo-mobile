@@ -5,6 +5,7 @@ import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.EmojiDto
 import chat.papo.mobile.data.api.EmojisPage
 import chat.papo.mobile.data.db.account.MetaQueries
+import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.media.MediaCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,7 +83,8 @@ class ServerEmojis(
  * A última lista completa fica na tabela `meta` do banco cifrado da conta: ao abrir o
  * app ela aparece na hora e a releitura do servidor só a troca quando termina, de uma
  * vez. Só a primeira leitura de todas mostra a lista crescendo.
- * Não há evento de WebSocket para emoji novo: a lista é relida de tempos em tempos.
+ * O evento `emoji_created` ([follow]) põe o emoji novo na lista na hora; não há evento para emoji excluído, e a lista é relida
+ * de tempos em tempos.
  */
 class EmojiCatalog(
     private val api: ChatApi,
@@ -106,6 +109,12 @@ class EmojiCatalog(
     private class LocalChanges(val added: Map<String, ServerEmoji> = emptyMap(), val removed: Set<String> = emptySet())
 
     private val local = MutableStateFlow(LocalChanges())
+
+    /** Emojis anunciados por `emoji_created` cuja imagem ainda está sendo buscada: [imageBytes] espera por eles. */
+    private val fetching = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Uma leitura das imagens novas por vez: a de um emoji já traz as dos que chegaram junto com ele. */
+    private val newestRead = Mutex()
 
     /** Quem chama `start()` pode estar em threads diferentes (a tela e o `imageBytes` do cache): só uma carga nasce. */
     private val starting = Mutex()
@@ -138,9 +147,9 @@ class EmojiCatalog(
 
     /**
      * Põe na lista o emoji que esta conta acabou de criar ([emoji] é o que o `POST /emojis` devolveu), com a imagem no cache
-     * cifrado: a de [image] (o que foi enviado) ou, sem ela, a que veio no próprio [emoji]. Não há evento de WebSocket para
-     * emoji e [start] ignora o pedido enquanto uma carga corre, então sem isto o emoji novo ficaria fora do seletor e do
-     * `:nome:` até a próxima leitura completa. Uma carga que já estava em andamento não o apaga ao terminar.
+     * cifrado: a de [image] (o que foi enviado) ou, sem ela, a que veio no próprio [emoji]. [start] ignora o pedido enquanto
+     * uma carga corre, então sem isto o emoji novo ficaria fora do seletor e do `:nome:` até a próxima leitura completa.
+     * Uma carga que já estava em andamento não o apaga ao terminar.
      */
     suspend fun insert(emoji: EmojiDto, image: ByteArray? = null) {
         val added = ServerEmoji(emoji.id, emoji.name, emoji.format, emoji.createdBy)
@@ -183,10 +192,72 @@ class EmojiCatalog(
         if (current.complete && !current.loading) saveCached(current.list)
     }
 
+    /**
+     * Segue os eventos de [events] (o tempo real desta conta, e só dela) até o escopo acabar: cada `emoji_created` entra na
+     * lista na hora, sem reler `GET /emojis`. Um evento que falha ao ser tratado se perde e o emoji aparece na próxima leitura.
+     */
+    fun follow(events: Flow<WsEvent>) {
+        scope.launch {
+            events.collect { event ->
+                if (event !is WsEvent.EmojiCreated) return@collect
+                try {
+                    onCreated(event.emoji)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Segue com os próximos eventos.
+                }
+            }
+        }
+    }
+
+    /**
+     * O servidor anunciou [emoji] (`emoji_created`, sem imagem). Entra na lista como em [insert], e o mesmo id de novo não a
+     * duplica. A imagem só existe em `GET /emojis`: uma leitura dos mais novos, fora desta chamada, a põe no cache cifrado, e
+     * [imageBytes] espera por ela. Sem `id` ou `name` o evento é descartado. Se nada foi lido ainda, a primeira leitura já o traz.
+     */
+    internal suspend fun onCreated(emoji: EmojiDto) {
+        if (emoji.id.isBlank() || emoji.name.isBlank()) return
+        if (_state.value.list.isEmpty()) restoreCached()
+        if (_state.value.let { !it.complete && !it.loading }) return
+        fetching.update { it + emoji.id }
+        try {
+            insert(emoji)
+        } catch (e: Throwable) {
+            fetching.update { it - emoji.id }
+            throw e
+        }
+        scope.launch(background) {
+            try {
+                readNewest(emoji.id)
+            } finally {
+                fetching.update { it - emoji.id }
+            }
+        }
+    }
+
+    /**
+     * Guarda no cache as imagens dos mais novos do servidor (uma página, `order=desc`) que estão na lista, se a de [id] ainda não
+     * está lá. Um pedido só, sem repetir: se falha (um 429, por exemplo), o emoji fica sem imagem até a próxima leitura completa.
+     */
+    private suspend fun readNewest(id: String) = newestRead.withLock {
+        try {
+            if (media.has(mediaKey(id))) return@withLock
+            for (dto in api.emojis(order = "desc").emojis) {
+                if (dto.id in _state.value.byId) prime(dto)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Sem a imagem o emoji existe e só aparece sem ela até a próxima leitura completa.
+        }
+    }
+
     /** Bytes da imagem do emoji [id]; espera a carga chegar nele. Null se o servidor não o tem. */
     suspend fun imageBytes(id: String): ByteArray? {
         start()
         _state.first { id in it.byId || !it.loading }
+        fetching.first { id !in it }
         return media.peek(mediaKey(id))
     }
 

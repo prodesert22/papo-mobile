@@ -360,7 +360,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor, inclusive este celular: o app pergunta antes de salvar, e depois
   a conta aparece como sessão expirada.
 - **Emojis:** buscar pelo nome, adicionar (nome e imagem, reduzida para
-  512 px e 256 KB) e excluir.
+  512 px e 256 KB) e excluir. Num servidor que avisa dos emojis novos
+  (`emoji_created`), um emoji criado por qualquer pessoa aparece na hora em
+  todo o app; um excluído só é notado na próxima releitura.
 - **Membros:** dar e tirar cargos, banir e desbanir e, para o dono do
   servidor, gerar um link de redefinição de senha de uso único. Banir também
   tira do servidor as outras contas que usaram o mesmo endereço de rede e

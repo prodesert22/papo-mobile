@@ -45,6 +45,9 @@
 - Photos taken upright no longer show lying on their side in the conversation
   and in other apps: a JPEG marked as rotated is rewritten upright when it is
   attached.
+- On a server that announces new emojis, an emoji created by anyone shows up
+  at once in the emoji picker, in messages and in the administration, without
+  reloading. Older servers keep working as before.
 - Reply previews, the inbox, search results, the pinned list and the last
   message of a direct conversation show the server's emojis as images instead
   of `:name:`.

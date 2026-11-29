@@ -8,6 +8,7 @@ import chat.papo.mobile.data.api.MemoryCookieStore
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.db.account.MetaQueries
+import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.media.MediaCache
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -50,8 +52,19 @@ class EmojiCatalogChangesTest {
     /** Enquanto houver um portão, `GET /emojis` espera ele abrir: a carga fica em andamento. */
     private val gate = AtomicReference<CompletableDeferred<Unit>?>(null)
 
-    private val engine = MockEngine {
+    /** O `order` de cada `GET /emojis` recebido: `asc` é a leitura inteira, `desc` a dos mais novos depois de um `emoji_created`. */
+    private val orders = CopyOnWriteArrayList<String?>()
+
+    /** Com um erro aqui, `GET /emojis` responde com ele. */
+    @Volatile private var failure: HttpStatusCode? = null
+
+    private val engine = MockEngine { request ->
+        orders += request.url.parameters["order"]
         gate.get()?.await()
+        val status = failure
+        if (status != null) {
+            return@MockEngine respond("""{"title":"erro","status":${status.value}}""", status, headersOf(HttpHeaders.ContentType, "application/problem+json"))
+        }
         val items = server.joinToString(",") { (id, name) -> """{"id":"$id","name":"$name","format":"PNG","image_blob":"AQID","created_by":"u1","created_at":"2026-01-01T00:00:00Z"}""" }
         respond("""{"emojis":[$items],"has_more":false}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
@@ -240,5 +253,133 @@ class EmojiCatalogChangesTest {
         open.complete(Unit)
         // Terminada a leitura, o emoji inserido continua na lista que veio do servidor vazia.
         assertEquals(listOf("alfa"), await { it.complete }.list.map { it.name })
+    }
+
+    // emoji_created
+
+    @Test
+    fun emojiAnunciadoEntraEmOrdemEBuscaAImagemSoDeQuemEstaNaLista() = runBlocking {
+        server += "e1" to "zeta"
+        loaded()
+        server += "e2" to "alfa"
+        server += "e3" to "outro" // está no servidor, mas nenhum evento o anunciou: a lista não o conhece
+
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+
+        assertEquals(listOf("alfa", "zeta"), catalog.state.value.list.map { it.name })
+        assertEquals("e2", catalog.state.value.idByName["alfa"])
+        assertContentEquals(byteArrayOf(1, 2, 3), catalog.imageBytes("e2"))
+        assertNull(media.peek(EmojiCatalog.mediaKey("e3")))
+        assertEquals(listOf("asc", "desc"), orders.toList())
+    }
+
+    @Test
+    fun emojiAnunciadoQueJaEstaNaListaNaoDuplicaNemPedeAImagem() = runBlocking {
+        server += "e1" to "zeta"
+        server += "e2" to "alfa"
+        loaded()
+
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+
+        assertEquals(listOf("alfa", "zeta"), catalog.state.value.list.map { it.name })
+        assertContentEquals(byteArrayOf(1, 2, 3), catalog.imageBytes("e2"))
+        assertEquals(listOf("asc"), orders.toList())
+    }
+
+    @Test
+    fun emojiAnunciadoQueOAdminJaInseriuNaoDuplicaENaoPedeAImagem() = runBlocking {
+        loaded()
+        catalog.insert(dto("e2", "alfa", blob = null), image = byteArrayOf(9, 8, 7))
+
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+
+        assertEquals(listOf("alfa"), catalog.state.value.list.map { it.name })
+        assertContentEquals(byteArrayOf(9, 8, 7), catalog.imageBytes("e2"))
+        assertEquals(listOf("asc"), orders.toList())
+    }
+
+    @Test
+    fun emojiAnunciadoComUmaCargaEmAndamentoNaoSomeQuandoElaTermina() = runBlocking {
+        server += "e1" to "zeta"
+        val open = CompletableDeferred<Unit>()
+        gate.set(open)
+        catalog.start()
+        await { it.loading }
+
+        // O servidor ainda não tinha o emoji quando a carga pediu a lista.
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+        assertEquals(listOf("alfa"), catalog.state.value.list.map { it.name })
+        open.complete(Unit)
+        val done = await { it.complete }
+
+        assertEquals(listOf("alfa", "zeta"), done.list.map { it.name })
+        awaitCached(setOf("emoji/e1", "emoji/e2"))
+    }
+
+    @Test
+    fun emojiAnunciadoAntesDeQualquerLeituraEsperaAPrimeiraLeitura() = runBlocking {
+        catalog.onCreated(dto("e1", "alfa", blob = null))
+
+        assertTrue(catalog.state.value.list.isEmpty())
+        assertTrue(orders.isEmpty())
+        server += "e1" to "alfa"
+        loaded()
+        assertEquals(listOf("alfa"), catalog.state.value.list.map { it.name })
+    }
+
+    @Test
+    fun emojiAnunciadoAntesDeQualquerLeituraEntraNaListaGuardadaDaConta() = runBlocking {
+        meta.put(EmojiCatalog.CACHE_KEY, """[{"id":"e1","name":"zeta","format":"PNG"}]""")
+
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+
+        val state = catalog.state.value
+        assertEquals(listOf("alfa", "zeta"), state.list.map { it.name })
+        assertTrue(state.complete)
+        assertEquals(setOf("emoji/e1", "emoji/e2"), EmojiCatalog.cachedMediaKeys(meta).toSet())
+    }
+
+    @Test
+    fun emojiAnunciadoSemIdOuSemNomeEDescartado() = runBlocking {
+        server += "e1" to "zeta"
+        loaded()
+
+        catalog.onCreated(dto("", "alfa", blob = null))
+        catalog.onCreated(dto("e2", "", blob = null))
+        catalog.onCreated(dto("e3", "  ", blob = null))
+
+        assertEquals(listOf("zeta"), catalog.state.value.list.map { it.name })
+        assertEquals(listOf("asc"), orders.toList())
+    }
+
+    @Test
+    fun falhaAoLerAImagemDeixaOEmojiNaListaSemImagem() = runBlocking {
+        server += "e1" to "zeta"
+        loaded()
+        failure = HttpStatusCode.NotFound
+
+        catalog.onCreated(dto("e2", "alfa", blob = null))
+
+        assertEquals(listOf("alfa", "zeta"), catalog.state.value.list.map { it.name })
+        assertNull(catalog.imageBytes("e2"))
+        assertEquals(listOf("asc", "desc"), orders.toList())
+    }
+
+    @Test
+    fun followInsereOsEmojiCriadosEIgnoraOsOutrosEventos() = runBlocking {
+        server += "e1" to "zeta"
+        loaded()
+        server += "e2" to "alfa"
+        val events = MutableSharedFlow<WsEvent>()
+        catalog.follow(events)
+        withTimeout(10.seconds) { events.subscriptionCount.first { it > 0 } }
+
+        events.emit(WsEvent.Typing("c1", "u2"))
+        assertEquals(listOf("zeta"), catalog.state.value.list.map { it.name })
+        events.emit(WsEvent.EmojiCreated(dto("e2", "alfa", blob = null)))
+        await { "e2" in it.byId }
+
+        assertEquals(listOf("alfa", "zeta"), catalog.state.value.list.map { it.name })
+        assertContentEquals(byteArrayOf(1, 2, 3), catalog.imageBytes("e2"))
     }
 }
