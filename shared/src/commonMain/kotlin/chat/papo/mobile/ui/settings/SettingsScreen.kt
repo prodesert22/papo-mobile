@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,11 +75,14 @@ import chat.papo.mobile.resources.settings_server_theme_summary
 import chat.papo.mobile.resources.settings_server_title
 import chat.papo.mobile.resources.settings_storage
 import chat.papo.mobile.resources.settings_storage_summary
+import chat.papo.mobile.resources.settings_update_check
+import chat.papo.mobile.resources.settings_update_check_body
 import chat.papo.mobile.resources.settings_version
 import chat.papo.mobile.ui.components.AccountAvatar
 import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.appearance.themeSummary
 import chat.papo.mobile.ui.theme.ThemeSpec
+import chat.papo.mobile.update.UpdateCheck
 import org.jetbrains.compose.resources.stringResource
 
 /** Qual das duas telas de configurações: as do app (do aparelho) ou as do servidor de uma conta. */
@@ -114,6 +118,8 @@ fun SettingsScreen(
     appVersion: String,
     /** O tema do app, para o resumo do item Aparência. */
     appTheme: ThemeSpec,
+    /** O aviso de nova versão, de que a aba do app mostra a opção. */
+    updates: UpdateCheck,
     accountId: String?,
     page: SettingsPage,
     nav: SettingsNavigation,
@@ -134,14 +140,15 @@ fun SettingsScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, nav)
+            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, updates, nav)
         }
     }
 }
 
 @Composable
-private fun AppTab(appVersion: String, appTheme: ThemeSpec, nav: SettingsNavigation) {
+private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck, nav: SettingsNavigation) {
     val permission = LocalNotificationPermission.current
+    val updateState by updates.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         appEntries(systemSettings = permission != null).forEach { entry ->
             when (entry) {
@@ -168,6 +175,14 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, nav: SettingsNavigat
                     stringResource(Res.string.settings_storage),
                     stringResource(Res.string.settings_storage_summary),
                     nav.deviceData,
+                )
+                AppEntry.UpdateCheck -> SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_update_check),
+                    body = stringResource(Res.string.settings_update_check_body),
+                    checked = updateState.enabled,
+                    enabled = true,
+                    onChange = updates::setEnabled,
+                    icon = Icons.Filled.SystemUpdate,
                 )
                 AppEntry.About -> SettingsItem(
                     Icons.Filled.Info,

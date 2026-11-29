@@ -847,4 +847,21 @@
     <string name="call_notice_sharing_screen">Transmitindo a tela</string>
     <string name="call_notice_mute">Silenciar</string>
     <string name="call_notice_unmute">Ativar microfone</string>
+
+    <!-- 0.11.0 · aviso de nova versão -->
+    <string name="settings_update_check">Avisar de novas versões</string>
+    <string name="settings_update_check_body">Uma vez por dia, no máximo, o app pergunta ao GitHub se há uma versão nova. Nada da sua conta é enviado, e o app não baixa nem instala nada.</string>
+    <string name="update_banner">Versão %1$s disponível</string>
+    <string name="update_banner_open">Ver</string>
+    <string name="update_banner_dismiss">Dispensar o aviso de versão nova</string>
+    <string name="rail_settings_update">Configurações do app, há uma versão nova</string>
+    <string name="about_section_update">Atualização</string>
+    <string name="about_update_available">Versão %1$s disponível</string>
+    <string name="about_update_open">Abrir a página da versão no navegador</string>
+    <string name="about_update_current">Não há versão final mais nova que a sua.</string>
+    <string name="about_update_failed">Não foi possível verificar agora. Tente de novo mais tarde.</string>
+    <string name="about_update_checking">Verificando…</string>
+    <string name="about_update_check_now">Verificar agora</string>
+    <string name="about_update_source">A verificação consulta o GitHub e não envia nada da sua conta.</string>
+    <string name="about_update_off">O aviso de novas versões está desligado, em Configurações do app.</string>
 </resources>

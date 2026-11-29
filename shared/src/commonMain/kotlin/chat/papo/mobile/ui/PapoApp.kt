@@ -363,6 +363,7 @@ private fun Unlocked(
                             onEditProfile = { navController.navigate(EditProfileRoute(it.id)) },
                             onSwitch = { navController.navigate(SwitcherRoute()) },
                             onAppSettings = { navController.navigate(SettingsRoute()) },
+                            updates = graph.updates,
                             content = { account ->
                                 sessions[account.id]?.let { accountSession ->
                                     Column {
@@ -482,6 +483,7 @@ private fun Unlocked(
                 session = session,
                 appVersion = appVersion,
                 appTheme = appTheme,
+                updates = graph.updates,
                 accountId = accountId,
                 page = if (route.serverTab) SettingsPage.Server else SettingsPage.App,
                 nav = SettingsNavigation(
@@ -533,7 +535,7 @@ private fun Unlocked(
 
         // ---- 0.9.0 · item 14: sobre e licenças (onda 2: Sobre da trilha A, Licenças da trilha D) ----
         composable<AboutRoute> {
-            AboutScreen(graph.build, onLicenses = { navController.navigate(LicensesRoute) }, onBack = { navController.popBackStack() })
+            AboutScreen(graph.build, graph.updates, onLicenses = { navController.navigate(LicensesRoute) }, onBack = { navController.popBackStack() })
         }
         composable<LicensesRoute> {
             LicensesScreen(readDefinitions = graph::readLibraryDefinitions, onBack = { navController.popBackStack() })

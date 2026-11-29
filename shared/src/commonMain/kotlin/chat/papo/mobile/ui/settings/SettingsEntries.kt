@@ -1,7 +1,7 @@
 package chat.papo.mobile.ui.settings
 
 /** Os itens da aba Aplicativo, na ordem em que aparecem. */
-enum class AppEntry { Appearance, Security, AndroidNotifications, DeviceData, About }
+enum class AppEntry { Appearance, Security, AndroidNotifications, DeviceData, UpdateCheck, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
 enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, SignOut }
@@ -16,6 +16,7 @@ fun appEntries(systemSettings: Boolean): List<AppEntry> = buildList {
     add(AppEntry.Security)
     if (systemSettings) add(AppEntry.AndroidNotifications)
     add(AppEntry.DeviceData)
+    add(AppEntry.UpdateCheck)
     add(AppEntry.About)
 }
 

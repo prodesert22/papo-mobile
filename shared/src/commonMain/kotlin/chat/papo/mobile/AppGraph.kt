@@ -51,6 +51,7 @@ import chat.papo.mobile.security.MasterKeyStore
 import chat.papo.mobile.security.NotificationPrivacy
 import chat.papo.mobile.security.UnlockedSession
 import chat.papo.mobile.security.WebPlayerData
+import chat.papo.mobile.update.UpdateCheck
 import chat.papo.mobile.ui.theme.AppThemeStore
 import chat.papo.mobile.voice.CallManager
 import chat.papo.mobile.voice.CallNoticeTexts
@@ -192,6 +193,12 @@ class AppGraph(private val platform: PlatformDeps) {
     /** O que tocar numa notificação pede à tela: abrir uma conversa de uma conta. */
     val notificationOpens = NotificationOpenRequests()
 
+    /**
+     * O aviso de nova versão: um cliente HTTP próprio para o GitHub, fora das contas. Este grafo é o dono e o fecha em [close].
+     * Não depende da sessão: a consulta roda também com o app bloqueado.
+     */
+    val updates = UpdateCheck(platform.httpEngine, platform.prefs, platform.build.versionName, scope, platform.dispatchers.io)
+
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
 
@@ -214,6 +221,7 @@ class AppGraph(private val platform: PlatformDeps) {
     fun onForeground() {
         // A pessoa pode ter mudado a permissão nas configurações do Android enquanto o app estava fora da tela.
         platform.notificationPermission?.refresh()
+        updates.onForeground()
         lock.onForeground()
         currentSession()?.accounts?.setForeground(true)
     }
@@ -226,6 +234,12 @@ class AppGraph(private val platform: PlatformDeps) {
         currentSession()?.voiceRecording?.onBackground()
         currentSession()?.takeIf { !it.busy.value }?.accounts?.setForeground(false)
         lock.onBackground()
+    }
+
+    /** Encerra o que este grafo abriu fora das sessões: a consulta de versão e o escopo. O app Android o deixa viver até o processo acabar. */
+    fun close() {
+        updates.close()
+        scope.cancel()
     }
 
     /** Sessão atual, se o app está desbloqueado. */

@@ -80,6 +80,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   the app. "Licenças de terceiros" lists the libraries and the font and emoji
   data the app includes, with their licenses.
 - Links open outside the app only when they use `http` or `https`.
+- The app tells you when a newer final version is out: a strip at the top of
+  the channel list that you can close, a line in "Sobre o Papo Mobile" with a
+  "Verificar agora" button, and a dot on the settings icon. To know, it asks
+  GitHub for the project's latest release at most once a day, when you open
+  the app; that request shows your phone's address to GitHub and carries
+  nothing about your accounts. "Avisar de novas versões", in the app settings,
+  turns it off, and then no request is made. The app opens the release page in
+  the browser; it does not download or install anything.
 
 ## Messages
 

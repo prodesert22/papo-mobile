@@ -1,3 +1,12 @@
+## App
+
+- The app tells you when a newer version is out: a strip at the top of the
+  channel list, a line in "Sobre o Papo Mobile" with a "Verificar agora"
+  button, and a dot on the settings icon. It asks GitHub for the project's
+  latest release at most once a day and opens the release page in the
+  browser; it does not download or install anything. "Avisar de novas
+  versões", in the app settings, turns it off.
+
 ## Fixes
 
 - Turning the phone sideways in a conversation no longer opens the member

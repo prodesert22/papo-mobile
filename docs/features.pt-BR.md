@@ -79,6 +79,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   "Licenças de terceiros" lista as bibliotecas e os dados de fonte e de emoji
   que o app inclui, com as licenças.
 - Links só abrem fora do app quando usam `http` ou `https`.
+- O app avisa quando sai uma versão final mais nova: uma faixa no topo da lista
+  de canais, que dá para fechar, uma linha em "Sobre o Papo Mobile" com o botão
+  "Verificar agora" e um ponto no ícone de configurações. Para saber, ele
+  pergunta ao GitHub qual é a última release do projeto, no máximo uma vez por
+  dia, quando você abre o app; esse pedido mostra o endereço do seu celular ao
+  GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
+  configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
+  a página da release no navegador; não baixa nem instala nada.
 
 ## Mensagens
 
