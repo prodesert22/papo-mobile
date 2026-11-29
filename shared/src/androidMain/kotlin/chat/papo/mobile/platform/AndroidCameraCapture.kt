@@ -26,17 +26,22 @@ import chat.papo.mobile.ui.components.PlatformImage
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+/** O que o aplicativo de câmera pode fazer com o endereço da captura: gravar a foto e relê-la. */
+private const val CAPTURE_GRANT = Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+
 /**
  * O aplicativo de câmera do sistema com o endereço onde ele escreve a foto (`EXTRA_OUTPUT`). A concessão que acompanha o
- * endereço é só de escrita: o aplicativo não lê nada do app, e o provedor ([PhotoCaptureProvider]) ainda recusa o que não for
- * a captura em curso. O resultado é só "tirou" ou "desistiu"; a foto está na memória do app, não no resultado.
+ * endereço é de escrita e de leitura, a mesma que o Android dá sozinho a um `ACTION_IMAGE_CAPTURE`: há aplicativos de câmera
+ * (o da Samsung) que releem a foto que acabaram de gravar para mostrar a confirmação, e sem a leitura ela aparece preta e a
+ * foto não volta. O que se lê é só a própria foto: o provedor ([PhotoCaptureProvider]) recusa o que não for a captura em
+ * curso. O resultado é só "tirou" ou "desistiu"; a foto está na memória do app, não no resultado.
  */
 private object CaptureToUri : ActivityResultContract<Uri, Boolean>() {
     override fun createIntent(context: Context, input: Uri): Intent =
         Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, input).apply {
             // O `ClipData` leva a concessão ao aplicativo de câmera, que o sistema escolhe.
             clipData = ClipData.newRawUri(PhotoCapture.NAME, input)
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            addFlags(CAPTURE_GRANT)
         }
 
     override fun parseResult(resultCode: Int, intent: Intent?): Boolean = resultCode == Activity.RESULT_OK
@@ -102,7 +107,7 @@ internal fun rememberPhotoCapture(
             onProblem = latestProblem,
         )
         // A concessão acaba com a captura: o provedor já recusa o endereço, e o sistema não o guarda.
-        if (token != null) context.revokeUriPermission(PhotoCapture.uri(context, token), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (token != null) context.revokeUriPermission(PhotoCapture.uri(context, token), CAPTURE_GRANT)
     }
 
     fun start() {

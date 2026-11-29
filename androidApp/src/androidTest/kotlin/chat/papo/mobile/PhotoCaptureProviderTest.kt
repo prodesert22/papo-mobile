@@ -82,15 +82,29 @@ class PhotoCaptureProviderTest {
     }
 
     @Test
-    fun recusaLeituraEOutrosModos() {
+    fun recusaOsModosDeAcrescentar() {
         val uri = begin()
         write(uri, payload(100))
-        for (mode in listOf("r", "wa", "rwa")) {
+        for (mode in listOf("wa", "rwa")) {
             assertFailsWith<FileNotFoundException>(mode) { resolver.openFileDescriptor(uri, mode) }
         }
-        assertFailsWith<FileNotFoundException> { resolver.openInputStream(uri) }
         // Nada disso mexeu na foto.
         assertContentEquals(payload(100), assertIs<PhotoFinish.Taken>(store.finish(completed = true)).bytes)
+    }
+
+    @Test
+    fun aCameraReleAFotoQueGravouEnquantoACapturaDura() {
+        // Há aplicativos de câmera (o da Samsung) que releem o que gravaram para mostrar a confirmação.
+        val uri = begin()
+        write(uri, payload(3000))
+
+        assertContentEquals(payload(3000), resolver.openInputStream(uri)!!.use { it.readBytes() })
+        resolver.openFileDescriptor(uri, "r")!!.use { descriptor ->
+            assertEquals(3000L, descriptor.statSize)
+        }
+        // Ler não mexe na foto, e depois da captura o endereço não abre mais nem para ler.
+        assertContentEquals(payload(3000), assertIs<PhotoFinish.Taken>(store.finish(completed = true)).bytes)
+        assertFailsWith<FileNotFoundException> { resolver.openInputStream(uri) }
     }
 
     @Test
@@ -157,11 +171,21 @@ class PhotoCaptureProviderTest {
     }
 
     @Test
-    fun naoInsereNemAlteraNemRemove() {
+    fun inserirEAlterarNaoFazemNadaEApagarSoEsvaziaAFotoDaCaptura() {
         val uri = begin()
-        assertFailsWith<UnsupportedOperationException> { resolver.insert(uri, ContentValues()) }
-        assertFailsWith<UnsupportedOperationException> { resolver.update(uri, ContentValues(), null, null) }
-        assertFailsWith<UnsupportedOperationException> { resolver.delete(uri, null, null) }
+        write(uri, payload(50))
+        // Nenhuma destas chamadas lança: a exceção chegaria ao aplicativo de câmera.
+        assertNull(resolver.insert(uri, ContentValues()))
+        assertEquals(0, resolver.update(uri, ContentValues(), null, null))
+        assertEquals(50, store.bufferOf(store.activeToken!!)!!.size)
+
+        // Apagar o endereço (tirar a foto de novo) esvazia a foto e deixa a captura aberta para a próxima.
+        assertEquals(1, resolver.delete(uri, null, null))
+        assertEquals(0, store.bufferOf(store.activeToken!!)!!.size)
+        write(uri, payload(20))
+        assertContentEquals(payload(20), assertIs<PhotoFinish.Taken>(store.finish(completed = true)).bytes)
+        // Depois da captura, apagar não acha nada.
+        assertEquals(0, resolver.delete(uri, null, null))
     }
 
     @Test

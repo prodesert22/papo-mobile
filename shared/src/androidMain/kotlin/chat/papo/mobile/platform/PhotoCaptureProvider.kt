@@ -69,12 +69,16 @@ object PhotoCapture {
 
 /**
  * Recebe, na memória, a foto que o aplicativo de câmera do sistema escreve para o endereço que o app deu a ele
- * (`ACTION_IMAGE_CAPTURE` com `EXTRA_OUTPUT`). Não é exportado: só escreve quem o sistema autorizou naquela captura
- * (`grantUriPermissions`, e a concessão que o app dá é só de escrita). O que o provedor aceita:
+ * (`ACTION_IMAGE_CAPTURE` com `EXTRA_OUTPUT`). Não é exportado: só o alcança quem o sistema autorizou naquela captura
+ * (`grantUriPermissions`; a concessão é de escrita e de leitura, porque há aplicativos de câmera que releem a foto que
+ * gravaram para mostrar a confirmação). O que o provedor aceita:
  *  - só o endereço da captura em curso ([PhotoCapture.store]); outro endereço, ou uma captura que já terminou, foi cancelada
- *    ou perdida com o bloqueio do app, não abre nada;
- *  - só os modos de escrita `w`, `wt`, `rw` e `rwt` (o `t` esvazia a foto antes de escrever); leitura pura e `a` são recusados;
- *  - nada além de abrir o arquivo: não há inserção, alteração nem remoção.
+ *    ou perdida com o bloqueio do app, não abre nada, nem para ler;
+ *  - os modos `w`, `wt`, `rw` e `rwt` (o `t` esvazia a foto antes de escrever) e `r`, que só lê a própria foto da captura;
+ *    `a` é recusado;
+ *  - nada além de abrir o arquivo: inserir e alterar não fazem nada, e apagar o endereço só esvazia a foto da captura em
+ *    curso (é como alguns aplicativos recomeçam ao tirar a foto de novo). Nenhuma dessas chamadas lança, porque a exceção
+ *    chegaria ao aplicativo de câmera.
  * O descritor que o aplicativo recebe é de um arquivo "proxy" do sistema ([StorageManager.openProxyFileDescriptor]): cada leitura
  * e escrita dele volta para o [PhotoBuffer] na memória do app, que recusa o que passar do teto. Ele busca posições, como um
  * arquivo de verdade, e nada é escrito em `files/`, em `cache/` nem em qualquer outra pasta. Quem atende os descritores é uma
@@ -95,7 +99,7 @@ class PhotoCaptureProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val buffer = bufferOf(uri) ?: throw FileNotFoundException("não há captura em curso para este endereço")
-        val access = accessOf(mode) ?: throw FileNotFoundException("só escrita")
+        val access = accessOf(mode) ?: throw FileNotFoundException("modo não aceito")
         if (access.truncate) buffer.truncate()
         val storage = context?.getSystemService(StorageManager::class.java) ?: throw FileNotFoundException("sem armazenamento do sistema")
         val handler = PhotoCapture.handlerForFile()
@@ -110,12 +114,18 @@ class PhotoCaptureProvider : ContentProvider() {
         }
     }
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri = throw UnsupportedOperationException(WRITE_ONLY)
+    // O que não é abrir o arquivo responde "nada feito" em vez de lançar: uma exceção daqui chega ao aplicativo de câmera, e
+    // há os que apagam ou atualizam o endereço de saída no meio da captura (ao tirar a foto de novo, por exemplo).
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
-        throw UnsupportedOperationException(WRITE_ONLY)
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException(WRITE_ONLY)
+    /** Apagar o endereço da captura em curso esvazia a foto, para o aplicativo gravar outra; a captura continua aberta. */
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+        val buffer = bufferOf(uri) ?: return 0
+        buffer.truncate()
+        return 1
+    }
 
     private fun bufferOf(uri: Uri): PhotoBuffer? {
         val token = uri.pathSegments.firstOrNull()?.takeIf(PhotoCapture::isToken) ?: return null
@@ -147,10 +157,10 @@ class PhotoCaptureProvider : ContentProvider() {
 
     internal companion object {
         val COLUMNS = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        const val WRITE_ONLY = "somente escrita da foto"
 
-        /** O acesso de [mode], ou null se não é um modo de escrita que o provedor aceita. */
+        /** O acesso de [mode], ou null se não é um modo que o provedor aceita. */
         fun accessOf(mode: String): Access? = when (mode) {
+            "r" -> Access(ParcelFileDescriptor.MODE_READ_ONLY, truncate = false)
             "w" -> Access(ParcelFileDescriptor.MODE_WRITE_ONLY, truncate = false)
             "wt" -> Access(ParcelFileDescriptor.MODE_WRITE_ONLY, truncate = true)
             "rw" -> Access(ParcelFileDescriptor.MODE_READ_WRITE, truncate = false)
