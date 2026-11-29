@@ -13,6 +13,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -23,11 +25,18 @@ import kotlin.time.Duration.Companion.seconds
  * O servidor guarda o token como único em todo o servidor e o `PUT` passa o dono para quem registrou por último (limitação
  * do backend, não contornada aqui): com duas contas do mesmo servidor no mesmo aparelho, só a última a registrar recebe.
  *
- * Um registro só vai ao servidor quando o par (app, token) que ele guarda para esta conta é outro. O app é o ID do projeto
- * Firebase ([PushTokens.appId]): um build de outro projeto registra de novo, e o servidor também só entrega ao app que ele
- * conhece por esse ID. Antes de existir o `app_id`, o que se lembrava era só o token (`push.token`); como o servidor
- * descartou esses registros, esse valor antigo nunca vale como registrado: a conta registra de novo uma vez. Falhou, não se repete (regra 15,
- * sobretudo num 429): o token fica sem registro e a próxima sessão tenta de novo. Nada aqui chega a log ou a mensagem.
+ * Um registro só vai ao servidor quando o par (app, token) que ele guarda para esta conta é outro, ou quando o último
+ * registro aceito já tem mais de [REFRESH]. O app é o ID do projeto Firebase ([PushTokens.appId]): um build de outro
+ * projeto registra de novo, e o servidor também só entrega ao app que ele conhece por esse ID. Antes de existir o
+ * `app_id`, o que se lembrava era só o token (`push.token`); como o servidor descartou esses registros, esse valor antigo
+ * nunca vale como registrado: a conta registra de novo uma vez.
+ *
+ * A renovação existe porque o registro pode deixar de valer no servidor sem o app saber (o servidor desativa o token que
+ * o FCM recusa, quem o opera apaga a linha ou muda o banco) e só um `PUT` novo o conserta: sem ela o push ficaria parado
+ * até o FCM trocar o token. Um registro sem hora guardada, de uma versão anterior do app, também é renovado.
+ *
+ * Falhou, não se repete (regra 15, sobretudo num 429): o que se lembrava fica como estava e a próxima sessão tenta de
+ * novo. Nada aqui chega a log ou a mensagem.
  */
 class PushRegistration(
     private val api: PushApi,
@@ -35,6 +44,8 @@ class PushRegistration(
     private val meta: MetaQueries,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    /** A hora de agora, em milissegundos desde a época; os testes a escolhem. */
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** A conta tem uma sessão com cookie; sem ela o servidor só responderia 401. */
     private val hasSession: () -> Boolean,
 ) {
@@ -94,11 +105,14 @@ class PushRegistration(
             if (stopped || token == attempted || !hasSession()) return
             attempted = token
             quietly {
-                if (registered() == Device(appId, token)) return@quietly
+                if (registered() == Device(appId, token) && !isStale(registeredAt())) return@quietly
                 api.register(token, appId, fitDeviceName(tokens.deviceName))
                 withContext(io) {
-                    meta.put(KEY, Device(appId, token).encoded())
-                    meta.remove(LEGACY_KEY)
+                    meta.transaction {
+                        meta.put(KEY, Device(appId, token).encoded())
+                        meta.put(AT_KEY, now().toString())
+                        meta.remove(LEGACY_KEY)
+                    }
                 }
             }
         }
@@ -109,9 +123,18 @@ class PushRegistration(
 
     private suspend fun registered(): Device? = withContext(io) { meta.get(KEY).executeAsOneOrNull() }?.let(Device::decode)
 
+    /** Quando o servidor aceitou o registro guardado; nulo num registro de versão anterior. */
+    private suspend fun registeredAt(): Long? = withContext(io) { meta.get(AT_KEY).executeAsOneOrNull() }?.toLongOrNull()
+
+    /** O registro de [at] já pede renovação: é antigo, não tem hora, ou a hora dele está no futuro (o relógio voltou). */
+    private fun isStale(at: Long?): Boolean = at == null || now() - at !in 0 until REFRESH.inWholeMilliseconds
+
     private suspend fun forget() = withContext(io) {
-        meta.remove(KEY)
-        meta.remove(LEGACY_KEY)
+        meta.transaction {
+            meta.remove(KEY)
+            meta.remove(AT_KEY)
+            meta.remove(LEGACY_KEY)
+        }
     }
 
     /** O que o servidor guarda desta conta: o app e o token. Vai para a `meta` como uma linha só, para os dois mudarem juntos. */
@@ -144,6 +167,12 @@ class PushRegistration(
 
     private companion object {
         const val KEY = "push.device"
+
+        /** Quando o servidor aceitou o registro de [KEY], em milissegundos desde a época. */
+        const val AT_KEY = "push.at"
+
+        /** De quanto em quanto tempo um registro aceito volta ao servidor, na primeira sessão depois disso. */
+        val REFRESH = 12.hours
 
         /** A chave de antes do `app_id`, que só guardava o token; é apagada quando achada. */
         const val LEGACY_KEY = "push.token"
