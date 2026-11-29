@@ -19,7 +19,9 @@
   server's emojis, give and take members' roles, ban and unban members and,
   as the server's owner, create a single-use password reset link. You can
   create, order, move between categories and delete channels and set who has
-  access to each one by role, and create, edit and delete roles with their
+  access to each one by role; ordering and moving are a draft that is only
+  sent when you tap "Salvar", and the saved order is the one other apps
+  follow. You can create, edit and delete roles with their
   name, colour and permissions. You can create, rename and revoke webhooks,
   copying the token when one is created, and read the audit log with filters
   by action, person, kind and period. And you can change the server's name
