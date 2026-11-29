@@ -762,6 +762,40 @@ class NotificationDispatcherTest {
     }
 
     @Test
+    fun cadaLinhaDaNotificacaoLevaOIdDaMensagemParaOPushSaberQueElaJaFoiAvisada() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(300.milliseconds)
+        f.send(message("m2", channel = "d1", content = "dois", at = "2026-01-01T10:00:02Z"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(listOf("m1", "m2"), f.notifier.posts.last().messages.map { it.messageId })
+    }
+
+    @Test
+    fun aMesmaMensagemEntregueDeNovoNaoViraOutraLinhaNemTocaDeNovo() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        val posts = f.notifier.posts.size
+
+        // O WebSocket que chega depois de um push que já pôs a mensagem na notificação traz a mesma mensagem.
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(posts, f.notifier.posts.size, "nada novo a mostrar")
+        assertEquals(listOf("m1"), f.notifier.posts.last().messages.map { it.messageId })
+    }
+
+    @Test
     fun aNotificacaoLevaSoAsUltimasMensagens() = runTest {
         val f = fixture()
 
@@ -1630,6 +1664,8 @@ class NotificationDispatcherTest {
         assertFalse(post.alert, "a resposta não toca")
         assertEquals("m1", post.target.messageId, "tocar na notificação abre a mensagem de quem escreveu")
         assertEquals("Você", post.selfName)
+        assertEquals("m1", post.messages.first().messageId)
+        assertTrue(own.messageId?.startsWith("reply:") == true, "a linha da resposta tem o id local dela, que nunca é o de uma mensagem do servidor")
     }
 
     @Test

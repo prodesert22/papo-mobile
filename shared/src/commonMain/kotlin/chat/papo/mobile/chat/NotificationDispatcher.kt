@@ -395,7 +395,9 @@ class NotificationDispatcher(
     private fun enqueuePost(conversationId: String, conversation: Conversation) {
         // O que abre ao tocar é a mensagem mais nova de quem escreveu, não a resposta do próprio usuário.
         val target = conversation.tracked.lastOrNull { it.target != null }?.target ?: return
-        val lines = conversation.tracked.takeLast(MAX_LINES).map { it.line.copy(avatar = it.line.authorKey?.let(conversation.avatars::get)) }
+        val lines = conversation.tracked.takeLast(MAX_LINES).map {
+            it.line.copy(avatar = it.line.authorKey?.let(conversation.avatars::get), messageId = it.messageId)
+        }
         conversation.avatars.keys.retainAll(lines.mapNotNullTo(HashSet()) { it.authorKey })
         val info = account()
         val heading = notificationHeading(conversation.kind, conversation.title, info)

@@ -4,10 +4,16 @@ import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationOpen
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.PushNotification
+import chat.papo.mobile.chat.PushPlacement
 import chat.papo.mobile.chat.RecentPushes
 import chat.papo.mobile.chat.PushText
+import chat.papo.mobile.chat.carryPushLines
+import chat.papo.mobile.chat.conversationTag
+import chat.papo.mobile.chat.hasNewMessage
+import chat.papo.mobile.chat.isConversationTagOf
 import chat.papo.mobile.chat.isPushTagOf
 import chat.papo.mobile.chat.mergePushLines
+import chat.papo.mobile.chat.placePush
 import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.chat.readPush
@@ -183,6 +189,140 @@ class PushNotificationTest {
         val lines = mergePushLines(listOf("a", "b"), "c", 5) { null }
 
         assertEquals(listOf("a", "b", "c"), lines)
+    }
+
+    // A notificação que o app monta e o push da mesma conversa
+
+    @Test
+    fun aMarcaDaNotificacaoDoAppEDeQualquerContaMasSoDaConversa() {
+        assertTrue(isConversationTagOf(conversationTag("conta-1", canal), canal))
+        assertTrue(isConversationTagOf(conversationTag("conta-2", canal), canal))
+        assertEquals("papo.conta-1/c:$canal", conversationTag("conta-1", canal))
+    }
+
+    @Test
+    fun aMarcaDoResumoDoPushDeOutraConversaOuNulaNaoEDaConversa() {
+        assertFalse(isConversationTagOf("papo.conta-1/summary", canal))
+        assertFalse(isConversationTagOf(pushTag(canal), canal))
+        assertFalse(isConversationTagOf("papo:$canal:$mensagem", canal))
+        assertFalse(isConversationTagOf(conversationTag("conta-1", "outro-canal"), canal))
+        // Um id que só termina igual não é a mesma conversa.
+        assertFalse(isConversationTagOf(conversationTag("conta-1", "x$canal"), canal))
+        assertFalse(isConversationTagOf(null, canal))
+    }
+
+    private fun place(vararg shown: List<String>) = placePush(shown.toList(), "m-2") { it }
+
+    @Test
+    fun semNotificacaoDoAppOPushFicaComANotificacaoDele() {
+        assertEquals(PushPlacement.Own, place())
+    }
+
+    @Test
+    fun comUmaNotificacaoDoAppQueJaTemAMensagemOPushNaoMostraNada() {
+        assertEquals(PushPlacement.AlreadyShown, place(listOf("m-1", "m-2")))
+    }
+
+    @Test
+    fun comUmaNotificacaoDoAppSemAMensagemOPushEntraNela() {
+        val app = listOf("m-1", "m-3")
+
+        assertEquals(PushPlacement.Join(app), place(app))
+        // A comparação é pelo id inteiro, não por prefixo.
+        assertEquals(PushPlacement.Join(listOf("m-20")), place(listOf("m-20")))
+        assertEquals(PushPlacement.Join(emptyList<String>()), place(emptyList()))
+    }
+
+    @Test
+    fun comMaisDeUmaNotificacaoDoAppOPushNaoSabeDeQueContaEFicaComANotificacaoDele() {
+        assertEquals(PushPlacement.Own, place(listOf("m-1"), listOf("m-3")))
+        assertEquals(PushPlacement.Own, place(listOf("m-1", "m-2"), listOf("m-3")))
+    }
+
+    @Test
+    fun aTrocaSemMensagemNovaNaoToca() {
+        assertFalse(hasNewMessage(listOf("m-1", "m-2"), setOf("m-1", "m-2", "m-0")))
+    }
+
+    @Test
+    fun aTrocaComMensagemNovaSemNotificacaoAnteriorOuSemIdToca() {
+        assertTrue(hasNewMessage(listOf("m-1", "m-3"), setOf("m-1", "m-2")))
+        assertTrue(hasNewMessage(listOf("m-1"), emptySet()))
+        assertTrue(hasNewMessage(listOf("m-1", null), setOf("m-1")))
+    }
+
+    /** Uma linha de teste: `id@hora`; sem id antes do `@` a linha não tem id. */
+    private fun carry(fresh: List<String>, previous: List<String>, joined: Set<String>, max: Int = 5) =
+        carryPushLines(fresh, previous, joined, max, { it.substringBefore('@').ifEmpty { null } }, { it.substringAfter('@').toLong() })
+
+    @Test
+    fun semLinhasDePushNaNotificacaoQueSaiAsLinhasDoAppFicamComoEstao() {
+        // Fora de ordem de propósito: a resposta do usuário usa o relógio do aparelho, e a ordem é a do despachante.
+        val fresh = listOf("a@500", "reply:1@100")
+
+        assertEquals(fresh, carry(fresh, previous = emptyList(), joined = emptySet()))
+        // Sem linha de push em `previous` (só as do app, que o despachante refaz) também nada é trazido.
+        assertEquals(fresh, carry(fresh, previous = listOf("a@500", "z@50"), joined = emptySet()))
+    }
+
+    @Test
+    fun oPushQueChegouPrimeiroTrazAsLinhasQueOAppAindaNaoTemNoLugarDaHora() {
+        val push = listOf("m-1@100", "m-2@300")
+        val fresh = listOf("m-3@400")
+
+        val lines = carry(fresh, previous = push, joined = setOf("m-1", "m-2"))
+
+        assertEquals(listOf("m-1@100", "m-2@300", "m-3@400"), lines)
+    }
+
+    @Test
+    fun aLinhaDoPushQueOAppTambemTemNaoEntraDuasVezes() {
+        val lines = carry(fresh = listOf("m-2@301", "m-3@400"), previous = listOf("m-1@100", "m-2@300"), joined = setOf("m-1", "m-2"))
+
+        assertEquals(listOf("m-1@100", "m-2@301", "m-3@400"), lines)
+    }
+
+    @Test
+    fun aLinhaDePushMaisNovaQueTodasFicaNoFim() {
+        val lines = carry(fresh = listOf("m-1@100", "m-2@200"), previous = listOf("m-3@900"), joined = setOf("m-3"))
+
+        assertEquals(listOf("m-1@100", "m-2@200", "m-3@900"), lines)
+    }
+
+    @Test
+    fun comAsLinhasDePushOTetoTiraAsMaisAntigas() {
+        val fresh = (1..5).map { "m-$it@${it * 100}" }
+
+        val lines = carry(fresh, previous = listOf("p-1@50", "p-2@250"), joined = setOf("p-1", "p-2"))
+
+        assertEquals(listOf("m-2@200", "p-2@250", "m-3@300", "m-4@400", "m-5@500"), lines)
+    }
+
+    @Test
+    fun oQueOAppJaTiraDaNotificacaoLevaAsLinhasDePushMaisAntigas() {
+        // A leitura foi até b (200): a linha de push das 150 foi lida junto; a das 300 não.
+        val previous = listOf("a@100", "p-1@150", "b@200", "p-2@300", "c@400")
+
+        val lines = carry(fresh = listOf("c@400"), previous = previous, joined = setOf("p-1", "p-2"))
+
+        assertEquals(listOf("p-2@300", "c@400"), lines)
+    }
+
+    @Test
+    fun semNadaQueTenhaSaidoAsLinhasDePushFicam() {
+        // O app só soma uma mensagem: nada saiu, e a linha de push continua.
+        val previous = listOf("a@100", "p-1@150")
+
+        val lines = carry(fresh = listOf("a@100", "b@200"), previous = previous, joined = setOf("p-1"))
+
+        assertEquals(listOf("a@100", "p-1@150", "b@200"), lines)
+    }
+
+    @Test
+    fun linhaSemIdNaoPassaDeUmaNotificacaoParaOutra() {
+        val lines = carry(fresh = listOf("m-3@400"), previous = listOf("@100", "m-2@300"), joined = setOf("", "m-2"))
+
+        assertEquals(listOf("m-2@300", "m-3@400"), lines)
     }
 
     // O alvo de "Marcar como lida"

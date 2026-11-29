@@ -65,18 +65,22 @@ object NotificationIntents {
      * intents sem olhar os extras, e sem isso duas conversas dividiriam um `PendingIntent` e a segunda levaria à primeira.
      * A ação própria faz o sistema entregar o intent à activity que já está aberta, em vez de só trazer a tarefa à frente.
      */
-    fun open(context: Context, notification: ConversationNotification): PendingIntent? {
+    fun open(context: Context, notification: ConversationNotification): PendingIntent? =
+        open(context, notification.accountId, notification.conversationId, notification.target)
+
+    /** O mesmo toque, para a conversa [conversationId] da conta [accountId] com [target] como a mensagem a abrir (o endereço não depende dele). */
+    fun open(context: Context, accountId: String, conversationId: String, target: NotificationTarget): PendingIntent? {
         val launcher = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component ?: return null
-        val address = Uri.Builder().scheme(SCHEME_ACCOUNT).authority(notification.accountId).appendPath(notification.conversationId).build()
+        val address = Uri.Builder().scheme(SCHEME_ACCOUNT).authority(accountId).appendPath(conversationId).build()
         val intent = Intent(ACTION_OPEN)
             .setComponent(launcher)
             .setData(address)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_ACCOUNT, notification.accountId)
-            .putExtra(EXTRA_CONVERSATION, notification.conversationId)
-            .putExtra(EXTRA_MESSAGE, notification.target.messageId)
-            .putExtra(EXTRA_CREATED_AT, notification.target.createdAt)
-            .putExtra(EXTRA_APPROXIMATE, notification.target.approximate)
+            .putExtra(EXTRA_ACCOUNT, accountId)
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_MESSAGE, target.messageId)
+            .putExtra(EXTRA_CREATED_AT, target.createdAt)
+            .putExtra(EXTRA_APPROXIMATE, target.approximate)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

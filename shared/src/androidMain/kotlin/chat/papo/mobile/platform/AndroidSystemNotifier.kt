@@ -27,13 +27,20 @@ import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationLine
 import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
+import chat.papo.mobile.chat.PushPlacement
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.chat.actionSpec
+import chat.papo.mobile.chat.carryPushLines
+import chat.papo.mobile.chat.conversationTag
+import chat.papo.mobile.chat.hasNewMessage
+import chat.papo.mobile.chat.isConversationTagOf
 import chat.papo.mobile.chat.isPushTagOf
 import chat.papo.mobile.chat.mergePushLines
 import chat.papo.mobile.chat.notificationName
 import chat.papo.mobile.chat.notificationPreview
 import chat.papo.mobile.chat.offersReply
+import chat.papo.mobile.chat.placePush
+import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.app_name
 import chat.papo.mobile.resources.notif_action_mark_read
@@ -48,6 +55,8 @@ import chat.papo.mobile.resources.notif_system_unknown_user
 import chat.papo.mobile.resources.notif_you
 import chat.papo.mobile.security.NotificationContent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import java.util.concurrent.ConcurrentHashMap
@@ -95,6 +104,12 @@ class AndroidSystemNotifier(
     /** O rótulo com que os canais de cada conta foram criados; o grupo só é recriado se ele muda. */
     private val labels = ConcurrentHashMap<String, String>()
 
+    /**
+     * Serializa o que lê as notificações da barra e as troca ([post], [postPush], [refinePush]): o WebSocket e o push da mesma
+     * mensagem chegam por threads diferentes, e sem isto os dois não veriam um ao outro e abririam duas notificações.
+     */
+    private val updates = Mutex()
+
     override fun isPermissionGranted(): Boolean = manager.areNotificationsEnabled()
 
     override suspend fun post(notification: ConversationNotification) {
@@ -114,14 +129,51 @@ class AndroidSystemNotifier(
         } else {
             withContext(Dispatchers.Default) { peopleOf(notification) to largeIconOf(notification.largeIcon) }
         }
-        manager.notify(
-            tag(notification.accountId, notification.conversationId),
-            NOTIFICATION_ID,
-            conversation(notification, channel, people, largeIcon, visible),
+        updates.withLock {
+            val tag = tag(notification.accountId, notification.conversationId)
+            val shown = ownActive()
+            val earlier = shown.firstOrNull { it.tag == tag && it.id == NOTIFICATION_ID }
+            val pushes = shown.filter { it.tag == pushTag(notification.conversationId) && it.id == PUSH_NOTIFICATION_ID }
+            // Uma troca sem mensagem nova (a WebSocket chegou depois do push que já pôs a mensagem na notificação) não toca de novo.
+            val known = earlier?.let { lineIds(it.notification.extras) }.orEmpty().toSet()
+            val update = if (hasNewMessage(notification.messages.map { it.messageId }, known)) notification else notification.copy(alert = false)
+            val lines = if (visible.genericAlways) emptyList() else linesOf(update, people, earlier, pushes)
+            manager.notify(tag, NOTIFICATION_ID, conversation(update, channel, people, largeIcon, visible, lines))
+            postSummaryIfAbsent(notification, visible)
+            // A conversa tem uma notificação só: com esta, a que um push da mesma conversa deixou na barra sai (não há duas para o mesmo canal).
+            // As linhas dela que o app ainda não tem já entraram em [lines].
+            cancelPushes(notification.accountId, notification.conversationId)
+        }
+    }
+
+    /**
+     * As linhas da notificação de [n]: as do app e, de [earlier] (a que ela troca) e das notificações de push [pushes] da
+     * conversa, as linhas que vieram de um push e que o app ainda não tem ([carryPushLines]). Sem nada de push na barra são só as do app.
+     */
+    private fun linesOf(
+        n: ConversationNotification,
+        people: Map<String, Person>,
+        earlier: StatusBarNotification?,
+        pushes: List<StatusBarNotification>,
+    ): List<ShownLine> {
+        val now = System.currentTimeMillis()
+        val me = people.getValue(SELF_KEY)
+        val fresh = n.messages.map { line ->
+            val sender = if (line.fromMe) me else people.getValue(personKey(line))
+            ShownLine(line.messageId.orEmpty(), NotificationCompat.MessagingStyle.Message(line.text, line.at?.toEpochMilliseconds() ?: now, sender))
+        }
+        val joined = earlier?.let { joinedIds(it.notification.extras) }.orEmpty()
+        val previous = if (joined.isEmpty() || earlier == null) emptyList() else historyOf(earlier).lines
+        val pushed = pushes.flatMap { historyOf(it).lines }
+        if (previous.isEmpty() && pushed.isEmpty()) return fresh
+        return carryPushLines(
+            fresh = fresh,
+            previous = previous + pushed,
+            joined = joined.toSet() + pushed.mapNotNull { it.id.ifEmpty { null } },
+            max = NotificationDispatcher.MAX_LINES,
+            idOf = { it.id.ifEmpty { null } },
+            atOf = { it.message.timestamp },
         )
-        postSummaryIfAbsent(notification, visible)
-        // A conversa tem uma notificação só: com esta, a que um push da mesma conversa deixou na barra sai (não há duas para o mesmo canal).
-        cancelPushes(notification.accountId, notification.conversationId)
     }
 
     /**
@@ -159,6 +211,11 @@ class AndroidSystemNotifier(
      * ([PushNotification.text]), e o título é o do autor. As linhas anteriores saem da própria notificação que está na barra:
      * nada é guardado fora dela, nem lido do disco cifrado, nem vai para registro (regras 5 e 8). Com "ocultar sempre" a
      * notificação é só o aviso genérico, uma por conversa, sem linhas.
+     *
+     * Antes disso, uma conversa que o app já avisou (a notificação `papo.<conta>/c:<canal>`, montada com o WebSocket) não ganha
+     * uma segunda ([placePush]): com uma só dessas na barra, o push não cria a dele. Se ela já tem a mensagem, nada muda e nada
+     * toca; senão a linha do push entra nela ([joinApp]). Com duas ou mais (duas contas do mesmo servidor no mesmo canal) o push não
+     * sabe de que conta é, e a notificação dele sai como sempre; sem nenhuma, também.
      */
     override suspend fun postPush(push: PushNotification, variant: ActionVariant) {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -166,6 +223,17 @@ class AndroidSystemNotifier(
         // Com o app morto o canal pode não existir ainda; criar de novo um que existe não muda nada.
         ensurePushChannel()
         val visible = content()
+        updates.withLock {
+            when (val placement = placePush(appNotificationsOf(push.channelId), push.messageId) { lineIds(it.notification.extras).toSet() }) {
+                PushPlacement.AlreadyShown -> return
+                is PushPlacement.Join -> if (joinApp(placement.notification, push, variant, visible)) return
+                PushPlacement.Own -> Unit
+            }
+            postOwnPush(push, variant, visible)
+        }
+    }
+
+    private suspend fun postOwnPush(push: PushNotification, variant: ActionVariant, visible: NotificationContent) {
         if (visible.genericAlways) {
             val text = getString(Res.string.notif_hidden_text)
             val generic = pushBuilder(push, variant, visible)
@@ -175,14 +243,93 @@ class AndroidSystemNotifier(
             manager.notify(push.tag, PUSH_NOTIFICATION_ID, generic.build())
             return
         }
+        val history = historyOf(activePush(push))
+        val lines = mergeLine(history.lines, pushLine(push))
+        val me = Person.Builder().setName(getString(Res.string.notif_you)).setKey(SELF_KEY).build()
+        manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, alert = true))
+    }
+
+    /** A linha que o push traz, só com o que ele diz: o autor e o texto (sem sessão, nada além disso). */
+    private suspend fun pushLine(push: PushNotification): ShownLine {
         val author = notificationName(push.text.author, getString(Res.string.notif_system_unknown_user))
         val text = notificationPreview(push.text.text, getString(Res.string.notif_hidden_text))
         val person = Person.Builder().setName(author).setKey(PUSH_PERSON_KEY + author).build()
-        val message = NotificationCompat.MessagingStyle.Message(text, push.sentAtMillis ?: System.currentTimeMillis(), person)
-        val history = historyOf(activePush(push))
-        val lines = mergeLine(history.lines, PushLine(push.messageId, message))
-        val me = Person.Builder().setName(getString(Res.string.notif_you)).setKey(SELF_KEY).build()
-        manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, alert = true))
+        return ShownLine(push.messageId, NotificationCompat.MessagingStyle.Message(text, push.sentAtMillis ?: System.currentTimeMillis(), person))
+    }
+
+    /**
+     * Põe a linha de [push] na notificação [active], a que o app montou da conversa, em vez de criar outra. Parte da própria
+     * notificação (como [restoreConversation]) e mantém a marca, o `id`, o canal da conta, o título, os ícones, o número e o
+     * grupo; a linha entra no fim, com as [NotificationDispatcher.MAX_LINES] mais novas, e "Marcar como lida", "Responder" e o
+     * toque passam a levar a mensagem do push, a mais nova. Toca como o app toca com uma mensagem nova (o canal da conta é quem
+     * decide som e vibração). Escondido o conteúdo, ou numa notificação sem estilo, só os ids e o destino mudam. O id da linha
+     * fica marcado como vindo de um push: se o WebSocket trouxer a mesma mensagem, a linha dele a substitui ([carryPushLines]).
+     * Falso se [active] não guarda o que as ações precisam (não é uma das que o app monta): o push segue com a notificação dele.
+     */
+    private suspend fun joinApp(active: StatusBarNotification, push: PushNotification, variant: ActionVariant, visible: NotificationContent): Boolean {
+        val tag = active.tag ?: return false
+        val old = active.notification
+        val spec = NotificationIntents.specOf(old.extras) ?: return false
+        val accountId = spec.accountId ?: return false
+        val target = push.target(System.currentTimeMillis())
+        val newest = spec.copy(target = target)
+        val builder = NotificationCompat.Builder(app, old)
+        val style = if (visible.genericAlways) null else messagingStyleOf(old)
+        val ids: List<String>
+        if (style == null) {
+            ids = (lineIds(old.extras) + push.messageId).takeLast(NotificationDispatcher.MAX_LINES)
+        } else {
+            val lines = mergeLine(shownLines(old, style), pushLine(push))
+            val last = lines.last().message
+            builder.setStyle(restyled(style, lines)).setContentText(last.text).setWhen(last.timestamp)
+            ids = lines.map { it.id }
+        }
+        val joined = (joinedIds(old.extras) + push.messageId).filter { it in ids }
+        builder
+            .setOnlyAlertOnce(false)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(NotificationIntents.open(app, accountId, newest.conversationId, target))
+            .addExtras(NotificationIntents.specExtras(newest, variant))
+            .addExtras(lineExtras(ids, joined))
+            .clearActions()
+            .addAction(markReadAction(newest, variant, getString(Res.string.notif_action_mark_read)))
+        if (offersReply(newest.canReply, visible)) builder.addAction(replyAction(newest, variant, getString(Res.string.notif_action_reply)))
+        manager.notify(tag, active.id, builder.build())
+        return true
+    }
+
+    /**
+     * Refaz, na notificação [active] do app, a linha que [joinApp] pôs para [push], com o que a sessão sabe de quem escreveu, sem
+     * tocar. Só troca uma linha que veio de um push: a que o app montou já tem o nome e a foto. O resto da notificação (título,
+     * ícones, ações) é o do app e não muda.
+     */
+    private fun refineJoined(active: StatusBarNotification, push: PushNotification, detail: PushDetail, authorIcon: Bitmap?) {
+        val tag = active.tag ?: return
+        val old = active.notification
+        if (push.messageId !in joinedIds(old.extras)) return
+        val style = messagingStyleOf(old) ?: return
+        val lines = shownLines(old, style)
+        val at = lines.indexOfFirst { it.id == push.messageId }
+        if (at < 0) return
+        val person = Person.Builder().setName(detail.line.author)
+        detail.line.authorKey?.let(person::setKey)
+        authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
+        val message = NotificationCompat.MessagingStyle.Message(detail.line.text, lines[at].message.timestamp, person.build())
+        val refined = lines.toMutableList().also { it[at] = ShownLine(push.messageId, message) }
+        val builder = NotificationCompat.Builder(app, old)
+            .setStyle(restyled(style, refined))
+            .setOnlyAlertOnce(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+        if (at == refined.lastIndex) builder.setContentText(message.text)
+        manager.notify(tag, active.id, builder.build())
+    }
+
+    /** O estilo de [old] com [lines] no lugar das linhas dele: quem a conta é, o título da conversa e se é de grupo ficam. */
+    private fun restyled(old: NotificationCompat.MessagingStyle, lines: List<ShownLine>): NotificationCompat.MessagingStyle {
+        val style = NotificationCompat.MessagingStyle(old.user).setGroupConversation(old.isGroupConversation)
+        old.conversationTitle?.let { style.setConversationTitle(it) }
+        for (line in lines) style.addMessage(line.message)
+        return style
     }
 
     /**
@@ -199,32 +346,43 @@ class AndroidSystemNotifier(
         val (authorIcon, largeIcon) = withContext(Dispatchers.Default) {
             detail.line.avatar?.let { NotificationAvatarIcon.circle(it.image) } to largeIconOf(detail.largeIcon)
         }
-        // Depois de decodificar: a pessoa pode ter dispensado a notificação nesse tempo, e então ela não volta.
-        val active = activePush(push) ?: return
-        val variant = NotificationIntents.variantOf(active.notification.extras) ?: return
-        val history = historyOf(active)
-        if (history.lines.lastOrNull()?.id != push.messageId) return
-        val person = Person.Builder().setName(detail.line.author)
-        detail.line.authorKey?.let(person::setKey)
-        authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
-        val message = NotificationCompat.MessagingStyle.Message(detail.line.text, detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(), person.build())
-        val lines = mergeLine(history.lines, PushLine(push.messageId, message))
-        val channel =detail.kind == ConversationKind.Channel
-        val header = PushHeader(
-            title = detail.heading,
-            conversationTitle = detail.heading.takeIf { channel },
-            group = channel,
-            subText = detail.subText,
-            largeIcon = largeIcon?.let { android.graphics.drawable.Icon.createWithBitmap(it) },
-        )
-        val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
-        manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, alert = false))
+        updates.withLock {
+            // O push que entrou na notificação do app (ver [joinApp]) se refaz lá; não há outra notificação dele.
+            val inApp = appNotificationsOf(push.channelId).singleOrNull()?.takeIf { push.messageId in lineIds(it.notification.extras) }
+            if (inApp != null) {
+                refineJoined(inApp, push, detail, authorIcon)
+                return
+            }
+            // Depois de decodificar: a pessoa pode ter dispensado a notificação nesse tempo, e então ela não volta.
+            val active = activePush(push) ?: return
+            val variant = NotificationIntents.variantOf(active.notification.extras) ?: return
+            val history = historyOf(active)
+            if (history.lines.lastOrNull()?.id != push.messageId) return
+            val person = Person.Builder().setName(detail.line.author)
+            detail.line.authorKey?.let(person::setKey)
+            authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
+            val message = NotificationCompat.MessagingStyle.Message(detail.line.text, detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(), person.build())
+            val lines = mergeLine(history.lines, ShownLine(push.messageId, message))
+            val channel =detail.kind == ConversationKind.Channel
+            val header = PushHeader(
+                title = detail.heading,
+                conversationTitle = detail.heading.takeIf { channel },
+                group = channel,
+                subText = detail.subText,
+                largeIcon = largeIcon?.let { android.graphics.drawable.Icon.createWithBitmap(it) },
+            )
+            val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
+            manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, alert = false))
+        }
     }
 
-    /** Uma linha da notificação de push: o id da mensagem (para trocá-la no lugar; vazio se a notificação não o guardou) e a linha do estilo. */
-    private class PushLine(val id: String, val message: NotificationCompat.MessagingStyle.Message)
+    /**
+     * Uma linha de notificação: o id da mensagem (para trocá-la no lugar e saber se a mensagem já está lá; vazio se a notificação
+     * não o guardou) e a linha do estilo.
+     */
+    private class ShownLine(val id: String, val message: NotificationCompat.MessagingStyle.Message)
 
-    private fun mergeLine(lines: List<PushLine>, added: PushLine): List<PushLine> =
+    private fun mergeLine(lines: List<ShownLine>, added: ShownLine): List<ShownLine> =
         mergePushLines(lines, added, NotificationDispatcher.MAX_LINES) { it.id.ifEmpty { null } }
 
     /** O cabeçalho que uma sessão deu à notificação (ver [refinePush]); as linhas seguintes, sem sessão, o mantêm. */
@@ -236,22 +394,37 @@ class AndroidSystemNotifier(
         val largeIcon: android.graphics.drawable.Icon?,
     )
 
-    private class PushHistory(val lines: List<PushLine>, val header: PushHeader?)
+    private class PushHistory(val lines: List<ShownLine>, val header: PushHeader?)
 
     private fun activePush(push: PushNotification): StatusBarNotification? =
         manager.activeNotifications.firstOrNull { it.packageName == app.packageName && it.tag == push.tag && it.id == PUSH_NOTIFICATION_ID }
 
-    /** O que a notificação de push da barra já mostra: as linhas (com o id da mensagem de cada uma) e o cabeçalho, se uma sessão o refez. */
+    /** As notificações do app que estão na barra. */
+    private fun ownActive(): List<StatusBarNotification> = manager.activeNotifications.filter { it.packageName == app.packageName }
+
+    /** As notificações que o app montou, com o WebSocket, para a conversa [conversationId]: uma por conta que a tem na barra. */
+    private fun appNotificationsOf(conversationId: String): List<StatusBarNotification> =
+        ownActive().filter { it.id == NOTIFICATION_ID && isConversationTagOf(it.tag, conversationId) }
+
+    /** O estilo de mensagens de [notification], ou nulo se ela não tem (conteúdo escondido) ou o sistema a mudou. */
+    private fun messagingStyleOf(notification: android.app.Notification): NotificationCompat.MessagingStyle? = try {
+        NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+    } catch (_: RuntimeException) {
+        null // o sistema mudou a notificação: recomeça só com a mensagem nova
+    }
+
+    /** As linhas de [style] com o id da mensagem de cada uma, que a notificação guardou; sem os ids (ou se não batem) ficam vazios. */
+    private fun shownLines(notification: android.app.Notification, style: NotificationCompat.MessagingStyle): List<ShownLine> {
+        val messages = style.messages
+        val ids = notification.extras.getStringArray(EXTRA_LINE_IDS)?.takeIf { it.size == messages.size }
+        return messages.mapIndexed { index, message -> ShownLine(ids?.get(index).orEmpty(), message) }
+    }
+
+    /** O que a notificação da barra já mostra: as linhas (com o id da mensagem de cada uma) e o cabeçalho, se uma sessão o refez. */
     private fun historyOf(active: StatusBarNotification?): PushHistory {
         val notification = active?.notification ?: return PushHistory(emptyList(), null)
-        val style = try {
-            NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
-        } catch (_: RuntimeException) {
-            null // o sistema mudou a notificação: recomeça só com a mensagem nova
-        } ?: return PushHistory(emptyList(), null)
-        val messages = style.messages
-        val ids = notification.extras.getStringArray(EXTRA_PUSH_IDS)?.takeIf { it.size == messages.size }
-        val lines = messages.mapIndexed { index, message -> PushLine(ids?.get(index).orEmpty(), message) }
+        val style = messagingStyleOf(notification) ?: return PushHistory(emptyList(), null)
+        val lines = shownLines(notification, style)
         val header = if (notification.extras.getBoolean(EXTRA_PUSH_REFINED)) {
             PushHeader(
                 title = notification.extras.getCharSequence(NotificationCompat.EXTRA_TITLE),
@@ -291,7 +464,7 @@ class AndroidSystemNotifier(
         push: PushNotification,
         variant: ActionVariant,
         visible: NotificationContent,
-        lines: List<PushLine>,
+        lines: List<ShownLine>,
         me: Person,
         header: PushHeader?,
         alert: Boolean,
@@ -307,10 +480,8 @@ class AndroidSystemNotifier(
             .setWhen(last.timestamp)
             .setShowWhen(true)
             .setOnlyAlertOnce(!alert)
-            .addExtras(Bundle().apply {
-                putStringArray(EXTRA_PUSH_IDS, lines.map { it.id }.toTypedArray())
-                putBoolean(EXTRA_PUSH_REFINED, header != null)
-            })
+            .addExtras(lineExtras(lines.map { it.id }, emptyList()))
+            .addExtras(Bundle().apply { putBoolean(EXTRA_PUSH_REFINED, header != null) })
         header?.subText?.let(builder::setSubText)
         header?.largeIcon?.let(builder::setLargeIcon)
         return builder.build()
@@ -429,6 +600,7 @@ class AndroidSystemNotifier(
         people: Map<String, Person>,
         largeIcon: Bitmap?,
         visible: NotificationContent,
+        lines: List<ShownLine>,
     ): android.app.Notification {
         val now = System.currentTimeMillis()
         if (visible.genericAlways) return genericConversation(n, channel, now)
@@ -436,11 +608,10 @@ class AndroidSystemNotifier(
         val me = people.getValue(SELF_KEY)
         val style = NotificationCompat.MessagingStyle(me)
         if (n.kind == ConversationKind.Channel) style.setConversationTitle(n.heading).setGroupConversation(true)
-        for (line in n.messages) {
-            style.addMessage(line.text, line.at?.toEpochMilliseconds() ?: now, if (line.fromMe) me else people.getValue(personKey(line)))
-        }
-        val last = n.messages.last()
+        for (line in lines) style.addMessage(line.message)
+        val last = lines.last().message
         val spec = n.actionSpec()
+        val own = n.messages.mapNotNullTo(HashSet()) { it.messageId }
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(smallIcon)
             .setLargeIcon(largeIcon)
@@ -453,11 +624,12 @@ class AndroidSystemNotifier(
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             // Uma troca que só atualiza (foto que chegou, resposta dada, volta depois de uma falha) não toca de novo.
             .setOnlyAlertOnce(!n.alert)
-            .setWhen(last.at?.toEpochMilliseconds() ?: now)
+            .setWhen(last.timestamp)
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
             .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Receiver))
+            .addExtras(lineExtras(lines.map { it.id }, lines.map { it.id }.filter { it.isNotEmpty() && it !in own }))
             .addAction(markReadAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_mark_read)))
         if (offersReply(n.canReply, visible)) builder.addAction(replyAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_reply)))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
@@ -504,6 +676,8 @@ class AndroidSystemNotifier(
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
             .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Receiver))
+            // Sem conteúdo a mostrar a notificação ainda guarda os ids das mensagens (só ids), para um push da conversa saber que a mensagem já foi avisada.
+            .addExtras(lineExtras(n.messages.map { it.messageId.orEmpty() }, emptyList()))
             .addAction(markReadAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_mark_read)))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
         return builder.build()
@@ -597,8 +771,23 @@ class AndroidSystemNotifier(
         /** O começo da etiqueta de todo push (`papo:<canal>`, ou `papo:<canal>:<mensagem>` do Android), de qualquer conversa. */
         const val PUSH_TAG_PREFIX = "papo:"
 
-        /** Nos extras do push: os ids das mensagens das linhas, na ordem delas, para uma linha se trocar no lugar. */
-        const val EXTRA_PUSH_IDS = "chat.papo.mobile.push.IDS"
+        /**
+         * Nos extras de toda notificação de mensagens (a do app e a do push): os ids das mensagens das linhas, na ordem delas, para uma
+         * linha se trocar no lugar e um push saber se a mensagem já foi avisada. Só ids, nunca o texto (regras 5 e 8).
+         */
+        const val EXTRA_LINE_IDS = "chat.papo.mobile.LINE_IDS"
+
+        /** Nos extras da notificação do app: os ids das linhas que vieram de um push e que o app ainda não trouxe pelo WebSocket. */
+        const val EXTRA_JOINED_IDS = "chat.papo.mobile.JOINED_IDS"
+
+        fun lineIds(extras: Bundle?): List<String> = extras?.getStringArray(EXTRA_LINE_IDS)?.filter { it.isNotEmpty() }.orEmpty()
+
+        fun joinedIds(extras: Bundle?): List<String> = extras?.getStringArray(EXTRA_JOINED_IDS)?.toList().orEmpty()
+
+        fun lineExtras(ids: List<String>, joined: List<String>): Bundle = Bundle().apply {
+            putStringArray(EXTRA_LINE_IDS, ids.toTypedArray())
+            putStringArray(EXTRA_JOINED_IDS, joined.toTypedArray())
+        }
 
         /** Nos extras do push: uma sessão já refez o cabeçalho (título, ícone grande), que as linhas seguintes mantêm. */
         const val EXTRA_PUSH_REFINED = "chat.papo.mobile.push.REFINED"
@@ -617,7 +806,7 @@ class AndroidSystemNotifier(
         const val TAG_PREFIX = "papo."
 
         fun tagPrefix(accountId: String) = "$TAG_PREFIX$accountId/"
-        fun tag(accountId: String, conversationId: String) = tagPrefix(accountId) + "c:" + conversationId
+        fun tag(accountId: String, conversationId: String) = conversationTag(accountId, conversationId)
         fun summaryTag(accountId: String) = tagPrefix(accountId) + "summary"
     }
 }

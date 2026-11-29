@@ -33,6 +33,11 @@ data class NotificationLine(
     val avatar: NotificationAvatar? = null,
     /** É uma resposta do próprio usuário, dada pela notificação: quem mostra a põe como "Você", sem imagem. */
     val fromMe: Boolean = false,
+    /**
+     * O id da mensagem desta linha (na resposta do próprio usuário, o id local dela); quem mostra o guarda na notificação para
+     * saber, quando um push da mesma conversa chega, se a mensagem já está nela. Nulo onde a linha não vem de uma mensagem.
+     */
+    val messageId: String? = null,
 )
 
 /**
@@ -136,6 +141,11 @@ interface SystemNotifier {
      * entra nela como mais uma linha (até [NotificationDispatcher.MAX_LINES]) e toca de novo. Roda sem sessão e até com o app
      * bloqueado: só lê o que o push traz, o que a própria notificação já mostra e as escolhas de privacidade que não são dados
      * de conta (nada é guardado fora da notificação). [variant] diz por onde os botões chegam ao app. Sem permissão, não faz nada.
+     *
+     * Uma conversa que o app já avisou ([post]) não ganha uma segunda notificação: com uma só notificação do app para a conversa
+     * (uma conta) a mensagem do push entra nela, ou, se ela já tem a mensagem, nada acontece; com mais de uma (duas contas do
+     * mesmo servidor no mesmo canal) o push não sabe de que conta é e mostra a dele ([placePush]). Quando [post] vem depois, a
+     * notificação do app substitui a do push e traz as linhas dela que o app ainda não tem ([carryPushLines]).
      */
     suspend fun postPush(push: PushNotification, variant: ActionVariant)
 
@@ -143,7 +153,8 @@ interface SystemNotifier {
      * Refaz, sem tocar de novo, a linha que [postPush] acabou de pôr e o cabeçalho da notificação com o que uma sessão sabe da
      * conversa ([detail]): título "Servidor #canal", foto do servidor e a foto e o nome de quem escreveu. Só troca a
      * notificação que ainda está na barra e cuja linha mais nova é a deste push: se a pessoa já a tocou ou a dispensou, ou outro
-     * push a trocou, não faz nada. Com o conteúdo das notificações escondido não muda nada.
+     * push a trocou, não faz nada. Se o push entrou na notificação do app, refaz só a linha dele ali. Com o conteúdo das
+     * notificações escondido não muda nada.
      */
     suspend fun refinePush(push: PushNotification, detail: PushDetail)
 

@@ -101,6 +101,72 @@ fun <T> mergePushLines(existing: List<T>, added: T, max: Int, idOf: (T) -> Strin
 }
 
 /**
+ * A marca (`tag`) da notificação que o app monta, com o tempo real, para a conversa [conversationId] da conta [accountId]:
+ * `papo.<conta>/c:<conversa>`. É a que o push procura para não abrir uma segunda notificação da mesma conversa.
+ */
+fun conversationTag(accountId: String, conversationId: String): String = "papo.$accountId/c:$conversationId"
+
+/**
+ * [tag] é a marca da notificação que o app monta para a conversa [conversationId], de qualquer conta ([conversationTag]). O fim
+ * `/c:<conversa>` exato distingue a conversa; o resumo do grupo (`papo.<conta>/summary`) e os pushes (`papo:`) não casam.
+ */
+fun isConversationTagOf(tag: String?, conversationId: String): Boolean =
+    tag != null && tag.startsWith("papo.") && tag.endsWith("/c:$conversationId")
+
+/** O que um push de mensagem faz diante das notificações que o app já montou para a mesma conversa ([placePush]). */
+sealed interface PushPlacement<out T> {
+    /** O push tem a notificação dele: nenhuma do app para a conversa, ou mais de uma (não dá para saber de que conta o push é). */
+    data object Own : PushPlacement<Nothing>
+
+    /** A notificação do app já tem a mensagem do push: não há o que mostrar nem tocar. */
+    data object AlreadyShown : PushPlacement<Nothing>
+
+    /** Uma só notificação do app, sem a mensagem: o push entra nela como mais uma linha, sem criar outra. */
+    data class Join<T>(val notification: T) : PushPlacement<T>
+}
+
+/**
+ * Onde o push da mensagem [messageId] vai, dado o que o app já tem na barra para a conversa ([candidates], uma por conta; [idsOf]
+ * dá os ids das mensagens de cada uma). Com duas ou mais o push não sabe de que conta é (regra 4: duas contas do mesmo servidor
+ * no mesmo canal) e fica com a notificação dele, como sempre.
+ */
+fun <T> placePush(candidates: List<T>, messageId: String, idsOf: (T) -> Collection<String>): PushPlacement<T> {
+    val only = candidates.singleOrNull() ?: return PushPlacement.Own
+    return if (messageId in idsOf(only)) PushPlacement.AlreadyShown else PushPlacement.Join(only)
+}
+
+/**
+ * A notificação com as mensagens [ids] traz alguma que a [known] (a que ela troca, na barra) não tem? Sem a notificação anterior
+ * ([known] vazio) ou com uma linha sem id, sim. Senão a troca não anuncia nada (a mensagem que um push já pôs na notificação e o
+ * WebSocket traz depois), e não toca de novo.
+ */
+fun hasNewMessage(ids: List<String?>, known: Set<String>): Boolean = known.isEmpty() || ids.any { it == null || it !in known }
+
+/**
+ * As linhas da notificação do app de uma conversa quando ela substitui outra: as [fresh] (o que o app sabe agora) mais as
+ * linhas de [previous] que vieram de um push ([joined], ids) e que as [fresh] ainda não têm (pelo id: a mesma mensagem nunca
+ * entra duas vezes), cada uma no lugar da sua hora ([atOf]), no máximo [max] (as mais novas). Uma linha de push mais velha que alguma linha
+ * do app que saiu desde [previous] (lida, apagada) sai junto: a leitura vai até uma posição, e o que é mais velho que ela foi lido.
+ * Linhas sem id ([idOf] nulo) não se comparam e não passam.
+ */
+fun <T> carryPushLines(fresh: List<T>, previous: List<T>, joined: Set<String>, max: Int, idOf: (T) -> String?, atOf: (T) -> Long): List<T> {
+    val freshIds = fresh.mapNotNullTo(HashSet(), idOf)
+    val goneAt = previous
+        .filter { line -> idOf(line).let { it != null && it !in joined && it !in freshIds } }
+        .maxOfOrNull(atOf)
+    val carried = previous
+        .filter { line -> idOf(line).let { it != null && it in joined && it !in freshIds } && (goneAt == null || atOf(line) > goneAt) }
+        .distinctBy(idOf)
+    // Cada linha de push entra antes da primeira do app que é mais nova; as do app ficam na ordem em que o despachante as deu.
+    val merged = fresh.toMutableList()
+    for (line in carried.sortedBy(atOf)) {
+        val at = merged.indexOfFirst { atOf(it) > atOf(line) }
+        merged.add(if (at < 0) merged.size else at, line)
+    }
+    return merged.takeLast(max)
+}
+
+/**
  * Os últimos pushes já mostrados, para o mesmo push entregue duas vezes não tocar de novo. O Firebase faz isso pelo
  * `google.message_id` (os dez últimos) no caminho que o app deixa de usar; este é o substituto, com [capacity] chaves.
  * Não é seguro entre threads: o serviço do FCM entrega as mensagens numa só (e quem chamar sincroniza, se mudar isso).
