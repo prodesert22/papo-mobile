@@ -139,10 +139,12 @@ class AndroidSystemNotifier(
             // Só as notificações de conversa que o app montou têm ações; o resumo do grupo e os pushes do sistema, não.
             if (active.packageName != app.packageName || !tag.startsWith(TAG_PREFIX) || active.notification.actions.isNullOrEmpty()) continue
             val stripped = try {
+                // `setActions()` vazio não basta: o `build()` só troca a lista quando há ação nova, e as antigas ficariam.
                 android.app.Notification.Builder.recoverBuilder(app, active.notification)
                     .setActions()
                     .setOnlyAlertOnce(true)
                     .build()
+                    .apply { actions = null }
             } catch (_: RuntimeException) {
                 // A notificação não pôde ser refeita (o sistema a mudou): sai da barra em vez de ficar com botões que não agem.
                 manager.cancel(tag, active.id)
