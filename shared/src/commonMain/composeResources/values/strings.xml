@@ -864,4 +864,50 @@
     <string name="about_update_check_now">Verificar agora</string>
     <string name="about_update_source">A verificação consulta o GitHub e não envia nada da sua conta.</string>
     <string name="about_update_off">O aviso de novas versões está desligado, em Configurações do app.</string>
+
+    <!-- 0.11.0 · informações do servidor -->
+    <string name="server_info_section">Sobre o servidor</string>
+    <string name="server_copy_address">Copiar endereço</string>
+    <string name="server_address_copied">Endereço copiado</string>
+    <string name="server_info_stale">Estes dados podem estar desatualizados.</string>
+    <string name="server_info_edit">Editar</string>
+
+    <!-- 0.11.0 · administração: entrada e base -->
+    <string name="admin_title">Administração</string>
+    <string name="admin_entry_summary">As áreas do servidor que a sua conta pode gerenciar</string>
+    <string name="admin_area_server">Visão geral</string>
+    <string name="admin_area_server_summary">Nome, ícone e acesso ao servidor</string>
+    <string name="admin_area_roles">Cargos</string>
+    <string name="admin_area_roles_summary">Criar, editar e excluir cargos</string>
+    <string name="admin_area_channels">Canais</string>
+    <string name="admin_area_channels_summary">Criar, ordenar e excluir canais</string>
+    <string name="admin_area_emojis">Emojis</string>
+    <string name="admin_area_emojis_summary">Adicionar e excluir os emojis do servidor</string>
+    <string name="admin_area_webhooks">Webhooks</string>
+    <string name="admin_area_webhooks_summary">Webhooks que enviam mensagens aos canais</string>
+    <string name="admin_area_members">Membros</string>
+    <string name="admin_area_members_summary">Cargos e banimentos dos membros</string>
+    <string name="admin_area_audit">Auditoria</string>
+    <string name="admin_area_audit_summary">O registro das alterações do servidor</string>
+    <string name="admin_empty">Nada aqui ainda</string>
+    <string name="admin_access_lost_title">Acesso alterado</string>
+    <string name="admin_access_lost_area">Sua conta não tem mais acesso a esta área. Mostrando a primeira que sobrou.</string>
+    <string name="admin_access_lost_all">Sua conta não tem mais acesso à administração deste servidor.</string>
+
+    <!-- 0.11.0 · administração: o que cada falha de uma mudança diz -->
+    <string name="admin_error_forbidden">Sua conta não tem permissão para isso. As permissões foram relidas.</string>
+    <string name="admin_error_not_found">Isto já não existe no servidor. Confira a lista.</string>
+    <string name="admin_error_bad_request">O servidor não aceitou o que foi enviado.</string>
+    <string name="admin_error_invalid_move">Não é possível pôr o canal nessa posição. Confira a lista.</string>
+    <string name="admin_error_too_large">O que foi enviado passa do limite do servidor.</string>
+    <string name="admin_error_rate_limited">Muitas requisições. Espere um pouco e tente de novo.</string>
+    <string name="admin_error_uncertain">Não foi possível confirmar a alteração. Confira o estado antes de repetir.</string>
+    <string name="admin_error_conflict">O servidor recusou: isto entra em conflito com o que já existe.</string>
+    <string name="admin_error_emoji_name_taken">Já existe um emoji com esse nome.</string>
+    <string name="admin_error_emoji_limit">O servidor chegou ao limite de emojis.</string>
+    <string name="admin_error_channel_name_taken">Já existe um canal com esse nome.</string>
+    <string name="admin_error_channel_limit">O servidor chegou ao limite de canais.</string>
+    <string name="admin_error_channel_position">A ordem dos canais mudou. Confira a lista e tente de novo.</string>
+    <string name="admin_error_role_name_taken">Já existe um cargo com esse nome.</string>
+    <string name="admin_error_owner_protected">O dono do servidor não pode ser banido.</string>
 </resources>

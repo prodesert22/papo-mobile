@@ -7,6 +7,14 @@
   browser; it does not download or install anything. "Avisar de novas
   versões", in the app settings, turns it off.
 
+## Servers and accounts
+
+- The server information screen has a clearer layout, with the server's icon
+  and name at the top and each detail on its own line, and a "Copiar endereço"
+  button that copies the server's full address to paste on another device.
+  Without a connection it keeps what it already knew and offers "Tentar de
+  novo".
+
 ## Messages
 
 - A message you jump to (from a notification, a reply, the search, the pinned

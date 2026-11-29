@@ -13,7 +13,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Closed servers, which ask for the server password before you sign in.
 - Sessions that renew themselves, and a list of connected devices to sign out.
 - The server's details in the account settings: name, icon, whether it is
-  public or closed, owner, and how many members, channels and roles it has.
+  public or closed, owner, how many members, channels and roles it has, and
+  when it was created. "Copiar endereço" copies the server's full address,
+  with `http://` or `https://`, to paste when adding the server on another
+  device. Without a connection the screen shows what it already knew and a
+  "Tentar de novo" button.
 - Change your password from the account settings, or reset it with a link from
   the sign-in screen. The link's address usually belongs to the website, not
   to the server's API, so the app shows both and asks before sending when they

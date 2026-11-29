@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.AppSession
+import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.account_blocked_users
 import chat.papo.mobile.resources.account_change_password
@@ -52,6 +54,8 @@ import chat.papo.mobile.resources.account_remove_body
 import chat.papo.mobile.resources.account_remove_confirm
 import chat.papo.mobile.resources.account_remove_title
 import chat.papo.mobile.resources.action_back
+import chat.papo.mobile.resources.admin_entry_summary
+import chat.papo.mobile.resources.admin_title
 import chat.papo.mobile.resources.notif_account_open
 import chat.papo.mobile.resources.notif_account_section
 import chat.papo.mobile.resources.profile_edit_row_body
@@ -79,6 +83,7 @@ import chat.papo.mobile.resources.settings_update_check
 import chat.papo.mobile.resources.settings_update_check_body
 import chat.papo.mobile.resources.settings_version
 import chat.papo.mobile.ui.components.AccountAvatar
+import chat.papo.mobile.ui.admin.rememberAdminAreas
 import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.appearance.themeSummary
 import chat.papo.mobile.ui.theme.ThemeSpec
@@ -105,6 +110,8 @@ class SettingsNavigation(
     val password: (accountId: String) -> Unit,
     val devices: (accountId: String) -> Unit,
     val serverInfo: (accountId: String) -> Unit,
+    /** A administração do servidor da conta, aberta na [AdminArea] pedida. */
+    val serverAdmin: (accountId: String, area: AdminArea) -> Unit,
 )
 
 /**
@@ -200,6 +207,8 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
     val accounts by session.accounts.accounts.collectAsStateWithLifecycle()
     val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
     var confirmRemove by remember { mutableStateOf(false) }
+    // As áreas seguem as permissões com a tela aberta: perdida a última, a entrada some da lista.
+    val areas = rememberAdminAreas(sessions[accountId])
     val account = accounts.firstOrNull { it.id == accountId } ?: return
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -212,7 +221,11 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
                 Text(account.handle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        serverEntries(hasSession = sessions[accountId] != null, expired = account.sessionExpired).forEach { entry ->
+        serverEntries(
+            hasSession = sessions[accountId] != null,
+            expired = account.sessionExpired,
+            administers = areas.isNotEmpty(),
+        ).forEach { entry ->
             when (entry) {
                 ServerEntry.Profile -> SettingsItem(
                     Icons.Filled.Person,
@@ -261,6 +274,13 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
                     stringResource(Res.string.settings_server_info),
                     account.server.display,
                     { nav.serverInfo(accountId) },
+                )
+                ServerEntry.Administration -> SettingsItem(
+                    Icons.Filled.AdminPanelSettings,
+                    stringResource(Res.string.admin_title),
+                    stringResource(Res.string.admin_entry_summary),
+                    // Abre na primeira área permitida; as outras são abas da própria tela.
+                    { areas.firstOrNull()?.let { nav.serverAdmin(accountId, it) } },
                 )
                 ServerEntry.SignOut -> SettingsItem(
                     Icons.AutoMirrored.Filled.Logout,

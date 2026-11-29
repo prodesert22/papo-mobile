@@ -8,6 +8,7 @@ import chat.papo.mobile.ui.settings.serverEntries
 import chat.papo.mobile.ui.settings.settingsPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SettingsEntriesTest {
     @Test
@@ -66,6 +67,37 @@ class SettingsEntriesTest {
             listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.SignOut),
             serverEntries(hasSession = false, expired = true),
         )
+    }
+
+    @Test
+    fun quemAdministraVeAEntradaDaAdministracaoAntesDoSair() {
+        assertEquals(
+            listOf(
+                ServerEntry.Profile,
+                ServerEntry.AccountLocal,
+                ServerEntry.ServerTheme,
+                ServerEntry.Notifications,
+                ServerEntry.Blocked,
+                ServerEntry.Password,
+                ServerEntry.Devices,
+                ServerEntry.ServerInfo,
+                ServerEntry.Administration,
+                ServerEntry.SignOut,
+            ),
+            serverEntries(hasSession = true, expired = false, administers = true),
+        )
+    }
+
+    @Test
+    fun semAreaDeAdministracaoNaoHaEntrada() {
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = false, administers = false))
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = false))
+    }
+
+    @Test
+    fun administracaoPedeSessaoAbertaENaoExpirada() {
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = true, administers = true))
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = false, expired = false, administers = true))
     }
 
     @Test

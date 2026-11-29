@@ -47,6 +47,7 @@ import chat.papo.mobile.AppGraph
 import chat.papo.mobile.AppSession
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.Account
+import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
@@ -60,6 +61,7 @@ import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.LockState
 import chat.papo.mobile.ui.addserver.AddServerScreen
 import chat.papo.mobile.ui.addserver.AddServerViewModel
+import chat.papo.mobile.ui.admin.ServerAdminScreen
 import chat.papo.mobile.ui.call.CallBar
 import chat.papo.mobile.ui.call.CallScreen
 import chat.papo.mobile.ui.call.PipOverlay
@@ -166,6 +168,15 @@ private data class DevicesRoute(val accountId: String)
 /** O servidor da conta [accountId]: nome, dono, contagens. */
 @Serializable
 private data class ServerInfoRoute(val accountId: String)
+
+/**
+ * A administração do servidor da conta [accountId], aberta na aba [area] (o nome de uma [AdminArea]: o nome e não o enum, para
+ * a rota não depender de como a navegação guarda enums). Um nome desconhecido abre na primeira aba.
+ */
+@Serializable
+private data class ServerAdminRoute(val accountId: String, val area: String)
+
+private fun ServerAdminRoute(accountId: String, area: AdminArea) = ServerAdminRoute(accountId, area.name)
 
 /** Sobre o Papo Mobile: versão, links do projeto, licença. */
 @Serializable
@@ -500,6 +511,7 @@ private fun Unlocked(
                     password = { navController.navigate(PasswordRoute(it)) },
                     devices = { navController.navigate(DevicesRoute(it)) },
                     serverInfo = { navController.navigate(ServerInfoRoute(it)) },
+                    serverAdmin = { id, area -> navController.navigate(ServerAdminRoute(id, area)) },
                 ),
             )
         }
@@ -519,7 +531,26 @@ private fun Unlocked(
         }
         composable<ServerInfoRoute> { entry ->
             val route = entry.toRoute<ServerInfoRoute>()
-            ServerInfoScreen(session, route.accountId, onBack = { navController.popBackStack() })
+            ServerInfoScreen(
+                session,
+                route.accountId,
+                onBack = { navController.popBackStack() },
+                onAdmin = { area -> navController.navigate(ServerAdminRoute(route.accountId, area)) },
+            )
+        }
+        composable<ServerAdminRoute> { entry ->
+            val route = entry.toRoute<ServerAdminRoute>()
+            val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
+            val accountSession = sessions[route.accountId]
+            if (accountSession == null) {
+                LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
+            } else {
+                // A sessão entra na chave: a aba aberta numa sessão nunca passa para outra conta.
+                key(accountSession) {
+                    val area = AdminArea.entries.firstOrNull { it.name == route.area } ?: AdminArea.entries.first()
+                    ServerAdminScreen(accountSession, area, onBack = { navController.popBackStack() })
+                }
+            }
         }
         // ---- fim da trilha A ----
 

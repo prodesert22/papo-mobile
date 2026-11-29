@@ -30,6 +30,25 @@ class ServerUrlTest {
         ).forEach { assertEquals(expected, ok(it).value, it) }
     }
 
+    /** `value` é o que o botão "Copiar endereço" põe na área de transferência: colado em "Adicionar servidor" volta ao mesmo servidor. */
+    @Test
+    fun oEnderecoCopiadoTemEsquemaEPortaNaoPadraoEColadoDaOMesmoServidor() {
+        val copied = mapOf(
+            "papo.example.com" to "https://papo.example.com",
+            "https://papo.example.com:443" to "https://papo.example.com",
+            "https://papo.example.com:8443" to "https://papo.example.com:8443",
+            "http://192.168.0.10:8080" to "http://192.168.0.10:8080",
+            "http://papo.local:80" to "http://papo.local",
+            "https://example.com/papo/" to "https://example.com/papo",
+        )
+
+        copied.forEach { (typed, expected) ->
+            val url = ok(typed)
+            assertEquals(expected, url.value, typed)
+            assertEquals(url, ok(url.value), typed)
+        }
+    }
+
     @Test
     fun mantemPortaNaoPadraoEPrefixoDeCaminho() {
         assertEquals("http://192.168.0.10:8080", ok("http://192.168.0.10:8080/").value)

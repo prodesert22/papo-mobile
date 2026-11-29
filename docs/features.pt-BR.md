@@ -14,7 +14,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Sessões que se renovam sozinhas e uma lista de dispositivos conectados para
   encerrar sessões.
 - As informações do servidor nas configurações da conta: nome, ícone, se é
-  público ou fechado, dono, e quantos membros, canais e cargos tem.
+  público ou fechado, dono, quantos membros, canais e cargos tem, e quando foi
+  criado. "Copiar endereço" copia o endereço completo do servidor, com
+  `http://` ou `https://`, para colar ao adicionar o servidor em outro
+  aparelho. Sem conexão, a tela mostra o que já sabia e o botão "Tentar de
+  novo".
 - Troca de senha pelas configurações da conta, ou redefinição por um link na
   tela de entrada. O endereço do link costuma ser o do site, não o da API do
   servidor, então o app mostra os dois e pede confirmação antes de enviar quando
