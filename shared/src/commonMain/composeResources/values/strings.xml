@@ -989,7 +989,7 @@
     <string name="admin_channels_new">Novo canal</string>
     <string name="admin_channels_load_failed">Não foi possível ler os canais do servidor. A lista pode estar desatualizada.</string>
     <string name="admin_channels_section_root">Sem categoria</string>
-    <string name="admin_channels_root_note">O servidor guarda estes canais sem categoria. A lista de conversas do app os mostra dentro da categoria que vem antes deles na ordem.</string>
+    <string name="admin_channels_moving">Movendo… pedido %1$d de %2$d</string>
     <string name="admin_channels_category_empty">Nenhum canal nesta categoria</string>
     <string name="admin_channel_type_text">Texto</string>
     <string name="admin_channel_type_voice">Voz</string>
@@ -1012,7 +1012,7 @@
     <string name="admin_channel_form_create">Criar</string>
     <string name="admin_channel_delete_title">Excluir %1$s?</string>
     <string name="admin_channel_delete_body">O canal e as mensagens dele são apagados para todos no servidor. Não dá para desfazer.</string>
-    <string name="admin_channel_delete_category_body">A categoria é excluída, mas os canais dela não: eles ficam sem categoria. Não dá para desfazer.</string>
+    <string name="admin_channel_delete_category_body">A categoria é excluída, mas os canais dela não. Eles perdem a categoria gravada e passam a aparecer sob a categoria que vem antes deles na ordem, ou em “Sem categoria” se não houver nenhuma; por isso podem mudar de lugar na lista. Não dá para desfazer.</string>
     <string name="admin_channel_delete_confirm">Excluir</string>
     <string name="admin_channel_move_title">Mover %1$s para</string>
     <string name="admin_channel_move_help">O canal vai para o fim da categoria escolhida. Depois, use as setas para ordenar.</string>

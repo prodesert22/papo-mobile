@@ -24,6 +24,7 @@ import chat.papo.mobile.data.api.AdminRoleDto
 import chat.papo.mobile.data.api.ChannelParent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +51,12 @@ data class ChannelAccessState(
     val removing: String? = null,
 )
 
+/** O andamento de uma mudança de vários pedidos: o [current]-ésimo de [total] está no ar. */
+data class MoveProgress(val current: Int, val total: Int)
+
+/** Pausa entre os pedidos de uma mudança de vários: no máximo uns 6 por segundo, abaixo do limite do servidor. */
+private const val PLAN_PACE_MILLIS = 150L
+
 data class ChannelsState(
     /** O formulário de novo canal; nulo com a janela fechada. */
     val form: NewChannelForm? = null,
@@ -62,6 +69,8 @@ data class ChannelsState(
     val access: ChannelAccessState? = null,
     /** A última leitura dos canais falhou: a lista pode estar velha. */
     val loadFailed: Boolean = false,
+    /** Uma mudança de vários pedidos (mover uma categoria com canais só pela ordem) está no ar; nulo nas de um pedido só. */
+    val moveProgress: MoveProgress? = null,
 )
 
 /**
@@ -206,11 +215,11 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
 
     // Reordenar e mudar de categoria
 
-    /** Troca o canal com o vizinho de cima ou de baixo (ver [channelStep]); sem vizinho, nada. */
-    fun move(channelId: String, direction: MoveDirection) {
-        val move = channelStep(channels(), channelId, direction) ?: return
-        send(move)
-    }
+    /**
+     * Troca o canal com o vizinho de cima ou de baixo (ver [channelStep]); sem vizinho, nada. Subir ou descer uma categoria que
+     * tem canais só pela ordem custa um pedido a mais por canal desses, antes do pedido que move o cabeçalho.
+     */
+    fun move(channelId: String, direction: MoveDirection) = send(channelStep(channels(), channelId, direction))
 
     /** Abre a janela que pergunta a que categoria levar [channel]; categoria não muda de categoria. */
     fun askMoveToCategory(channel: Channel) {
@@ -225,22 +234,42 @@ class ChannelsViewModel(private val session: AccountSession) : ViewModel() {
     fun moveToCategory(target: ChannelParent) {
         val channel = _state.value.moving ?: return
         _state.update { it.copy(moving = null) }
-        val move = channelToParent(channels(), channel.id, target) ?: return
-        send(move)
+        send(listOfNotNull(channelToParent(channels(), channel.id, target)))
     }
 
     /**
-     * Um `change_position` só. Um 400 vale como [AdminFailure.InvalidMove] (a posição passa do total, porque excluir não compacta
-     * as posições); ele e o conflito de posição relêem a lista, que é como se vê o que mudou.
+     * Manda os `change_position` de [plan], um depois do outro, como uma mudança só (uma por vez, do começo ao fim). Para no
+     * primeiro erro e não repete nenhum pedido (um 429 muito menos). Um 400 vale como [AdminFailure.InvalidMove] (a posição passa
+     * do total, porque excluir não compacta as posições). Os pedidos seguidos saem espaçados: o servidor aceita uma rajada menor
+     * que a do app. A lista é relida no fim, com sucesso ou com falha, menos quando a falha foi o limite de requisições (ler de
+     * novo agora só pioraria) ou a falta de conexão ou de sessão (a leitura não chegaria).
      */
-    private fun send(move: ChannelMove) {
+    private fun send(plan: List<ChannelMove>) {
+        if (plan.isEmpty()) return
         viewModelScope.launch {
-            val result = adminBusy.run(badRequest = AdminFailure.InvalidMove) {
-                session.admin.changeChannelPosition(move.channelId, move.oldPosition, move.newPosition, move.parent)
-                reloadNow()
-            } ?: return@launch
-            if (result is AdminResult.Failed && result.failure.reloadList) reloadNow()
+            // Uma chamada ignorada por haver outra mudança no ar não pode apagar o andamento dessa.
+            var started = false
+            try {
+                val result = adminBusy.run(badRequest = AdminFailure.InvalidMove) {
+                    started = true
+                    plan.forEachIndexed { index, move ->
+                        if (index > 0) delay(PLAN_PACE_MILLIS)
+                        if (plan.size > 1) _state.update { it.copy(moveProgress = MoveProgress(index + 1, plan.size)) }
+                        session.admin.changeChannelPosition(move.channelId, move.oldPosition, move.newPosition, move.parent)
+                    }
+                    reloadNow()
+                } ?: return@launch
+                if (result is AdminResult.Failed && result.failure.worthReloading(plan.size > 1)) reloadNow()
+            } finally {
+                if (started) _state.update { it.copy(moveProgress = null) }
+            }
         }
+    }
+
+    private fun AdminFailure.worthReloading(severalRequests: Boolean): Boolean = when {
+        reloadList -> true
+        this == AdminFailure.RateLimited || this == AdminFailure.NotSent || this == AdminFailure.SessionEnded -> false
+        else -> severalRequests
     }
 
     // Excluir

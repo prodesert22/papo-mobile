@@ -359,10 +359,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor, gerar um link de redefinição de senha de uso único. Banir também
   tira do servidor as outras contas que usaram o mesmo endereço de rede e
   recusa a entrada por ele enquanto o banimento durar.
-- **Canais:** criar canal de texto, canal de voz ou categoria, ordenar com os
+- **Canais:** os canais sob as categorias deles, agrupados como na lista de
+  conversas. Criar canal de texto, canal de voz ou categoria, ordenar com os
   botões de subir e descer, mover um canal para outra categoria, excluir, e
   definir por cargo quem lê, envia, exclui mensagens dos outros e entra na
-  voz; um canal sem nenhum cargo definido fica aberto a todos.
+  voz; um canal sem nenhum cargo definido fica aberto a todos. Mover uma
+  categoria leva os canais dela junto: num servidor em que os canais só
+  seguem a categoria pela ordem, o app antes grava a categoria em cada um,
+  um pedido por canal, e mostra o andamento.
 - **Cargos:** criar, editar e excluir, com nome, cor e permissões.
 - **Webhooks:** criar um para um canal de texto ou de voz, mudar o nome de
   exibição e a imagem, e revogar. O token aparece uma vez só, quando o

@@ -359,10 +359,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   owner, create a single-use password reset link. Banning also signs out the
   other accounts that used the same network address and refuses sign-in from
   it while the ban lasts.
-- **Channels:** create a text channel, a voice channel or a category, order
-  them with up and down buttons, move a channel to another category, delete,
-  and set per role who reads, sends, deletes others' messages and joins the
-  voice; a channel with no role set is open to everyone.
+- **Channels:** the channels under their categories, grouped as in the
+  conversation list. Create a text channel, a voice channel or a category,
+  order them with up and down buttons, move a channel to another category,
+  delete, and set per role who reads, sends, deletes others' messages and
+  joins the voice; a channel with no role set is open to everyone. Moving a
+  category takes its channels along: on a server whose channels only follow
+  their category by order, the app first records the category on each of
+  them, one request per channel, and shows the progress.
 - **Roles:** create, edit and delete, with name, colour and permissions.
 - **Webhooks:** create one for a text or voice channel, change its display
   name and picture, and revoke it. The token is shown once, when the webhook

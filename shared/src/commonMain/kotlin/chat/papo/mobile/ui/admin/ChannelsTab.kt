@@ -43,6 +43,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -60,7 +61,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -137,14 +140,16 @@ import chat.papo.mobile.resources.admin_channel_type_voice
 import chat.papo.mobile.resources.admin_channels_category_empty
 import chat.papo.mobile.resources.admin_channels_load_failed
 import chat.papo.mobile.resources.admin_channels_new
-import chat.papo.mobile.resources.admin_channels_root_note
+import chat.papo.mobile.resources.admin_channels_moving
 import chat.papo.mobile.resources.admin_channels_section_root
 import chat.papo.mobile.resources.admin_member_roles_failed
 import chat.papo.mobile.resources.channel_edit_counter
 import chat.papo.mobile.resources.channel_edit_name_empty
+import chat.papo.mobile.resources.server_channels
 import chat.papo.mobile.ui.components.parseHexColor
 import chat.papo.mobile.ui.settings.ConfirmDialog
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -185,6 +190,12 @@ internal fun ChannelsTab(session: AccountSession, onOpenChannelSettings: (channe
                 TextButton(onClick = viewModel::reload) { Text(stringResource(Res.string.action_retry)) }
             }
         }
+        state.moveProgress?.let { progress ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(stringResource(Res.string.admin_channels_moving, progress.current, progress.total), style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = { progress.current.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
+            }
+        }
         if (listing.isEmpty) AdminEmptyState() else ChannelList(listing, viewModel, enabled = !busy, onEdit = onOpenChannelSettings)
     }
 
@@ -209,12 +220,13 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
         listing.sections.forEach { section ->
             val category = section.category
             if (category == null) {
-                item(key = "root", contentType = "header") { RootHeader(listing.rootShownUnderCategoryInApp) }
+                item(key = "root", contentType = "header") { RootHeader(section.channels.size) }
             } else {
                 val index = categoryIds.indexOf(category.id)
                 item(key = category.id, contentType = "category") {
                     ChannelItem(
                         category,
+                        channelCount = section.channels.size,
                         canUp = index > 0,
                         canDown = index < categoryIds.lastIndex,
                         enabled = enabled,
@@ -226,9 +238,9 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
                     item(key = "empty/${category.id}", contentType = "empty") {
                         Text(
                             stringResource(Res.string.admin_channels_category_empty),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = ChannelIndent, end = 16.dp, top = 12.dp, bottom = 12.dp),
                         )
                     }
                 }
@@ -236,6 +248,7 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
             items(section.channels.size, key = { section.channels[it].id }, contentType = { "channel" }) { index ->
                 ChannelItem(
                     section.channels[index],
+                    channelCount = null,
                     canUp = index > 0,
                     canDown = index < section.channels.lastIndex,
                     enabled = enabled,
@@ -247,35 +260,60 @@ private fun ChannelList(listing: AdminChannelListing, viewModel: ChannelsViewMod
     }
 }
 
-/**
- * O cabeçalho de "Sem categoria": o que o servidor guarda sem categoria, que não é como a lista de conversas do app o mostra.
- * [shownUnderCategory] diz quando as duas visões diferem, e a nota explica por quê.
- */
+/** Quanto os canais ficam recuados em relação ao cabeçalho da categoria. */
+private val ChannelIndent = 32.dp
+
+/** O cabeçalho de "Sem categoria", com o mesmo fundo dos de categoria e sem ações: não é um canal e não tem o que editar. */
 @Composable
-private fun RootHeader(shownUnderCategory: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+private fun RootHeader(channelCount: Int) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
         Text(
             stringResource(Res.string.admin_channels_section_root),
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
-        if (shownUnderCategory) {
-            Text(stringResource(Res.string.admin_channels_root_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(
+            pluralStringResource(Res.plurals.server_channels, channelCount, channelCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
-/** Uma linha de canal ou de categoria: tipo, nome, descrição, subir, descer e o menu das outras ações. */
+/**
+ * Uma linha de categoria ([channelCount] é quantos canais ela mostra) ou de canal (nulo). A categoria é uma faixa com fundo
+ * próprio, ícone de pasta, nome em destaque e a contagem; o canal vem recuado logo abaixo, com o ícone do tipo e só o nome (a
+ * descrição fica na tela de edição). Ao lado, subir, descer e o menu das outras ações.
+ */
 @Composable
-private fun ChannelItem(channel: Channel, canUp: Boolean, canDown: Boolean, enabled: Boolean, viewModel: ChannelsViewModel, onEdit: (String) -> Unit) {
+private fun ChannelItem(
+    channel: Channel,
+    channelCount: Int?,
+    canUp: Boolean,
+    canDown: Boolean,
+    enabled: Boolean,
+    viewModel: ChannelsViewModel,
+    onEdit: (String) -> Unit,
+) {
     val isCategory = channel.type == ChannelType.Category
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(start = if (isCategory) 16.dp else 32.dp, end = 4.dp),
+        if (isCategory) {
+            Modifier.fillMaxWidth().padding(top = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp)
+        } else {
+            Modifier.fillMaxWidth().padding(start = ChannelIndent, end = 4.dp)
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(channel.type.icon(), contentDescription = stringResource(channel.type.labelRes()), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(
+            channel.type.icon(),
+            contentDescription = stringResource(channel.type.labelRes()),
+            tint = if (isCategory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
@@ -283,9 +321,14 @@ private fun ChannelItem(channel: Channel, canUp: Boolean, canDown: Boolean, enab
                 style = if (isCategory) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = if (isCategory) Modifier.semantics { heading() } else Modifier,
             )
-            channel.topic?.takeIf { !isCategory && it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (channelCount != null) {
+                Text(
+                    pluralStringResource(Res.plurals.server_channels, channelCount, channelCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         IconButton(onClick = { viewModel.move(channel.id, MoveDirection.Up) }, enabled = enabled && canUp) {
