@@ -92,8 +92,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 
 - Uma mensagem aberta por um salto (de uma notificação, da original de uma
   resposta, de um resultado da busca, das fixadas ou da caixa de notificações)
-  pisca algumas vezes para você achá-la e depois fica como as outras. Com as
-  animações do celular desligadas, ela fica destacada por alguns segundos.
+  fica destacada por alguns segundos para você achá-la e depois fica como as
+  outras.
 - As prévias de uma linha de uma mensagem (a resposta acima de uma mensagem, a
   caixa de notificações, os resultados da busca, as fixadas e a última mensagem
   de uma conversa direta) mostram os emojis do servidor como imagem, em vez de

@@ -92,9 +92,8 @@ release notes in [releases/](../releases/) describe each version's changes.
 ## Messages
 
 - A message you jump to (from a notification, the original of a reply, a
-  search result, the pinned list or the inbox) blinks a few times so you can
-  find it, and then looks like the others. With the phone's animations off it
-  is highlighted for a few seconds instead.
+  search result, the pinned list or the inbox) is highlighted for a couple of
+  seconds so you can find it, and then looks like the others.
 - One-line previews of a message (the reply above a message, the inbox, search
   results, the pinned list and the last message of a direct conversation) show
   the server's emojis as images instead of `:name:`.

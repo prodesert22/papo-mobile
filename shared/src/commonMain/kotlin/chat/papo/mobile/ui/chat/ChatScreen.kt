@@ -484,30 +484,24 @@ fun ChatScreen(
     val voiceProblem by (voice?.problem ?: NO_VOICE_PROBLEM).collectAsStateWithLifecycle()
     // O vídeo que tocava no cartão não segue tocando atrás da lista de canais.
     LaunchedEffect(active) { if (!active) videos = InlineVideos() }
-    // Mensagem pedida ao abrir: rola até ela quando entra na lista e a destaca piscando (ver [FocusPulse]). A intensidade
-    // do destaque é lida só no desenho da mensagem, então piscar não recompõe a lista.
+    // Mensagem pedida ao abrir: rola até ela quando entra na lista e a destaca por um tempo, sem piscar (ver
+    // [FocusHighlight]). A intensidade do destaque é lida só no desenho da mensagem, então acender e apagar não recompõem a lista.
     val focusIndex = state.focusId?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
-    val focusPulse = remember { Animatable(0f) }
+    val focusLight = remember { Animatable(0f) }
     LaunchedEffect(state.focusId, focusIndex >= 0) {
         if (focusIndex < 0) return@LaunchedEffect
         val focused = state.focusId
-        // Com a escala de animação do sistema em zero (acessibilidade) o destaque não pisca: fica aceso, como antes.
+        // Com a escala de animação do sistema em zero (acessibilidade) o destaque acende e apaga sem transição.
         val animationsOff = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
         try {
-            focusPulse.snapTo(0f)
+            focusLight.snapTo(0f)
             // A lista é invertida: o deslocamento negativo sobe a mensagem e deixa à vista o que veio depois dela.
             // Sendo a mais nova, a lista já está no lugar e a rolagem não muda nada; o destaque vem do mesmo jeito.
             listState.scrollToItem(focusIndex + lead, -listState.layoutInfo.viewportSize.height / 3)
-            for (step in FocusPulse.schedule(animationsOff)) {
-                val intensity = if (step.lit) 1f else 0f
-                if (animationsOff) {
-                    focusPulse.snapTo(intensity)
-                    delay(step.duration)
-                } else {
-                    focusPulse.animateTo(intensity, tween(FocusPulse.FADE.inWholeMilliseconds.toInt()))
-                    delay(step.duration - FocusPulse.FADE)
-                }
-            }
+            val fade = tween<Float>(FocusHighlight.FADE.inWholeMilliseconds.toInt())
+            if (animationsOff) focusLight.snapTo(1f) else focusLight.animateTo(1f, fade)
+            delay(FocusHighlight.hold(animationsOff))
+            if (animationsOff) focusLight.snapTo(0f) else focusLight.animateTo(0f, fade)
         } finally {
             // Também ao sair da tela antes do tempo: voltar a ela não deve rolar de novo. Só limpa o foco
             // desta mensagem: se outro salto já pediu outra, o efeito foi cancelado por isso e ela fica.
@@ -706,7 +700,7 @@ fun ChatScreen(
                                 addressedToMe = isHighlightedFor(session.userId, message, message.replyTo?.let { byId[it] }, everyoneAuthor),
                                 highlightEveryone = everyoneAuthor,
                                 highlighted = state.replyTo?.id == message.id || state.editing?.id == message.id,
-                                focusPulse = if (state.focusId == message.id) focusPulse.asState() else null,
+                                focusLight = if (state.focusId == message.id) focusLight.asState() else null,
                                 canReact = access.react,
                                 canRemoveOwnReaction = access.removeOwnReaction,
                                 onOpenReply = { viewModel.openReply(message) },

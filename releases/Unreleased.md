@@ -10,8 +10,9 @@
 ## Messages
 
 - A message you jump to (from a notification, a reply, the search, the pinned
-  list or the inbox) now blinks a few times so you can find it. Tapping a push
-  notification now goes to its message, not only to the conversation.
+  list or the inbox) is highlighted more clearly for a couple of seconds so
+  you can find it. Tapping a push notification now goes to its message, not
+  only to the conversation.
 - Reply previews, the inbox, search results, the pinned list and the last
   message of a direct conversation show the server's emojis as images instead
   of `:name:`.
