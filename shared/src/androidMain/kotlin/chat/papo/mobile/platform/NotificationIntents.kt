@@ -23,6 +23,12 @@ object NotificationIntents {
     /** A chave do dado do push com o id do canal ou da conversa direta (`Data.channel_id` do papo-push). */
     private const val PUSH_CHANNEL = "channel_id"
 
+    /** O id da mensagem, no mesmo dado do push. */
+    private const val PUSH_MESSAGE = "message_id"
+
+    /** A hora em que o FCM enviou o push, em milissegundos; o próprio FCM a põe nos extras do intent. */
+    private const val PUSH_SENT_TIME = "google.sent_time"
+
     /**
      * Abre a activity do lançador na conversa de [notification]. O intent é explícito (o componente do lançador do
      * próprio app) e o `PendingIntent` imutável. O endereço dele tem a conta e a conversa: o sistema compara os
@@ -58,11 +64,20 @@ object NotificationIntents {
 
     /**
      * O toque numa notificação de push que o Android mostrou sozinho: ele abre o lançador do app com os dados da mensagem
-     * como extras do intent, sem a nossa ação. Só se lê o `channel_id`; a conta é escolhida depois do desbloqueio
-     * ([chat.papo.mobile.push.accountForPush]). Um intent de notificação nossa (com a ação própria) não é este.
+     * como extras do intent, sem a nossa ação. Lê o `channel_id`, o `message_id` e a hora de envio do FCM (ver
+     * [NotificationOpen.fromPush]); a conta é escolhida depois do desbloqueio ([chat.papo.mobile.push.accountForPush]).
+     * Um intent de notificação nossa (com a ação própria) não é este.
      */
     fun parsePush(intent: Intent?): NotificationOpen? {
         if (intent == null || intent.action == ACTION_OPEN) return null
-        return NotificationOpen.fromPush(intent.getStringExtra(PUSH_CHANNEL))
+        return NotificationOpen.fromPush(
+            channelId = intent.getStringExtra(PUSH_CHANNEL),
+            messageId = intent.getStringExtra(PUSH_MESSAGE),
+            sentAtMillis = sentTime(intent),
+        )
     }
+
+    /** A hora de envio do FCM: o intent a leva como número ou, vinda de outro caminho, como texto. Ausente é null. */
+    private fun sentTime(intent: Intent): Long? =
+        intent.getLongExtra(PUSH_SENT_TIME, 0L).takeIf { it != 0L } ?: intent.getStringExtra(PUSH_SENT_TIME)?.toLongOrNull()
 }

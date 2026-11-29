@@ -90,6 +90,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 
 ## Mensagens
 
+- Uma mensagem aberta por um salto (de uma notificação, da original de uma
+  resposta, de um resultado da busca, das fixadas ou da caixa de notificações)
+  pisca algumas vezes para você achá-la e depois fica como as outras. Com as
+  animações do celular desligadas, ela fica destacada por alguns segundos.
+- As prévias de uma linha de uma mensagem (a resposta acima de uma mensagem, a
+  caixa de notificações, os resultados da busca, as fixadas e a última mensagem
+  de uma conversa direta) mostram os emojis do servidor como imagem, em vez de
+  `:nome:`.
+
 - Canais de texto agrupados por categoria e mensagens diretas, em tempo real,
   com marcação de não lidas e a contagem das mensagens novas que chegaram
   enquanto você lia mais acima.
@@ -290,7 +299,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor sem essa credencial recusa o registro. O Android as mostra sozinho,
   então silenciar, o nível de notificação e suprimir `@everyone` ou as menções
   não valem para elas, e o texto segue a configuração de prévia do servidor.
-  Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app está ligado, e então a conversa.
+  Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app
+  está ligado, e então a conversa, na mensagem.
   Elas não têm a foto do autor: seria preciso o servidor enviá-la.
   O push não diz de que servidor nem de que conta é, então o app abre a conta
   ativa se ela tem aquela conversa e, senão, a primeira conta que a tem. Duas

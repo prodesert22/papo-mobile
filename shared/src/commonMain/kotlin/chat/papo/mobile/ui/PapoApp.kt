@@ -767,6 +767,13 @@ private fun ParkedChatContent(
         // O ViewModel mora no armazém da conversa, que sobrevive a girar o aparelho e sai quando ela deixa de ser a última da conta.
         val owner = remember(stores, storeKey) { stores.owner(storeKey) }
         val vm = viewModel(viewModelStoreOwner = owner, key = storeKey) { ChatViewModel(accountSession, chat.channelId, chat.target, session.voiceRecording) }
+        // O mesmo destino pedido de novo (o toque noutra notificação da mesma mensagem) não recria a conversa: ela mesma volta à mensagem.
+        val again = panel.repeat
+        LaunchedEffect(again) {
+            if (again == null || again.accountId != accountId || again.chat != chat) return@LaunchedEffect
+            chat.target?.let(vm::showMessage)
+            panel.consumeRepeat(again)
+        }
         val openProfile = { userId: String ->
             navController.navigate(ProfileRoute(accountId, userId)) { launchSingleTop = true }
         }

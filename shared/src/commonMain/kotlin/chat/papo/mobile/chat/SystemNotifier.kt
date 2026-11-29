@@ -2,6 +2,7 @@ package chat.papo.mobile.chat
 
 import chat.papo.mobile.core.parseInstant
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Uma conversa é um canal ou uma conversa direta; muda o canal do Android em que a notificação sai e o título dela. */
@@ -168,12 +169,40 @@ data class NotificationOpen(
         }
 
         /**
-         * Lê o toque numa notificação de push, que só traz o id do canal ou da conversa direta (`channel_id`). O que vem
-         * de fora não é confiável: um id fora do formato dos ids do servidor invalida o pedido (null). A mensagem não
-         * entra: o push não diz quando ela foi criada, e abrir uma mensagem pede o instante, então só a conversa abre.
+         * Lê o toque numa notificação de push, que traz o id do canal ou da conversa direta (`channel_id`) e, se o servidor
+         * o mandou, o da mensagem (`message_id`). O que vem de fora não é confiável: um canal fora do formato dos ids do
+         * servidor invalida o pedido (null).
+         *
+         * O push não diz quando a mensagem foi criada, e abrir uma mensagem pede o instante. O que ele tem é a hora em que o
+         * FCM o enviou ([sentAtMillis], `google.sent_time`), um pouco depois da mensagem: serve de instante aproximado,
+         * como o da linha da caixa de notificações (ver `ChatStore.locate`). Sem mensagem de id válido, ou sem hora
+         * plausível (depois de [PLAUSIBLE_FROM_MILLIS] e, no máximo, [MAX_AHEAD_MILLIS] à frente de [nowMillis]), abre só
+         * a conversa. A hora ganha [SKEW_MILLIS] de folga, para um relógio do servidor um pouco adiantado não deixar a
+         * mensagem fora da página que a procura.
          */
-        fun fromPush(channelId: String?): NotificationOpen? =
-            channelId?.takeIf(::isSafeId)?.let { NotificationOpen(accountId = null, conversationId = it, target = null) }
+        fun fromPush(
+            channelId: String?,
+            messageId: String? = null,
+            sentAtMillis: Long? = null,
+            nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+        ): NotificationOpen? {
+            val conversation = channelId?.takeIf(::isSafeId) ?: return null
+            val sent = sentAtMillis?.takeIf { it in PLAUSIBLE_FROM_MILLIS..(nowMillis + MAX_AHEAD_MILLIS) }
+            val target = if (messageId != null && isSafeId(messageId) && sent != null) {
+                NotificationTarget(messageId, Instant.fromEpochMilliseconds(sent + SKEW_MILLIS).toString(), approximate = true)
+            } else {
+                null
+            }
+            return NotificationOpen(accountId = null, conversationId = conversation, target = target)
+        }
+
+        /** 2020-01-01: antes disso não havia este app nem este servidor, então uma hora menor é lixo, não um envio. */
+        private const val PLAUSIBLE_FROM_MILLIS = 1_577_836_800_000L
+
+        /** Quanto uma hora de envio pode estar à frente do relógio do aparelho (relógios diferentes) sem deixar de valer. */
+        private const val MAX_AHEAD_MILLIS = 5 * 60 * 1000L
+
+        private const val SKEW_MILLIS = 2_000L
 
         private fun isSafeId(value: String?): Boolean = value != null && value.length <= MAX_ID && safeId.matches(value)
     }

@@ -91,6 +91,14 @@ release notes in [releases/](../releases/) describe each version's changes.
 
 ## Messages
 
+- A message you jump to (from a notification, the original of a reply, a
+  search result, the pinned list or the inbox) blinks a few times so you can
+  find it, and then looks like the others. With the phone's animations off it
+  is highlighted for a few seconds instead.
+- One-line previews of a message (the reply above a message, the inbox, search
+  results, the pinned list and the last message of a direct conversation) show
+  the server's emojis as images instead of `:name:`.
+
 - Text channels grouped by category and direct messages, in real time, with
   unread markers and a count of the new messages that arrived while you read
   further up.
@@ -292,7 +300,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   Android shows them by itself, so mute, the notification level and hiding
   `@everyone` or mentions do not apply to them, and the text follows the
   server's preview setting. Tapping one opens the app, after the
-  unlock when the app lock is on, and then the conversation. They have no author
+  unlock when the app lock is on, and then the conversation at that message.
+  They have no author
   picture: that would need the server to send it. The push does not
   say which server or account it is for, so the app opens the active account if
   it has that conversation and otherwise the first account that has it. Two

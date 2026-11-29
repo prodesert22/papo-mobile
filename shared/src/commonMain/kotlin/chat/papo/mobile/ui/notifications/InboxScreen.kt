@@ -45,7 +45,6 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.NotificationItem
 import chat.papo.mobile.chat.TriggerKind
 import chat.papo.mobile.chat.classify
-import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.core.formatDateTime
 import chat.papo.mobile.core.parseInstant
 import chat.papo.mobile.resources.Res
@@ -69,6 +68,7 @@ import chat.papo.mobile.resources.inbox_settings
 import chat.papo.mobile.resources.inbox_title
 import chat.papo.mobile.resources.inbox_unavailable_body
 import chat.papo.mobile.resources.inbox_unavailable_title
+import chat.papo.mobile.ui.chat.MessagePreviewText
 import chat.papo.mobile.ui.chat.MessageTarget
 import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.failureText
@@ -93,6 +93,7 @@ fun InboxScreen(
     val inbox by session.inbox.state.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val users by session.chat.users.collectAsStateWithLifecycle()
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     val channels by session.chat.channels.collectAsStateWithLifecycle()
     val dms by session.chat.dms.collectAsStateWithLifecycle()
     val hasUnread = inbox.items.any { !it.read }
@@ -165,14 +166,14 @@ fun InboxScreen(
                     TriggerKind.Everyone -> stringResource(Res.string.inbox_reason_everyone)
                     TriggerKind.Dm -> stringResource(Res.string.inbox_reason_dm)
                 }
-                val preview = renderMentions(item.content) { users[it]?.displayName }
                 InboxRow(
                     session = session,
                     item = item,
                     author = author,
                     name = name,
                     where = if (dm != null) reason else "$where · $reason",
-                    preview = preview,
+                    users = users,
+                    emojiIds = serverEmojis.idByName,
                     enabled = state.opening == null,
                     opening = state.opening == item.id,
                     onClick = { viewModel.open(item, onOpen) },
@@ -241,7 +242,8 @@ private fun InboxRow(
     author: chat.papo.mobile.chat.User?,
     name: String,
     where: String,
-    preview: String,
+    users: Map<String, chat.papo.mobile.chat.User>,
+    emojiIds: Map<String, String>,
     enabled: Boolean,
     opening: Boolean,
     onClick: () -> Unit,
@@ -282,13 +284,12 @@ private fun InboxRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (preview.isNotBlank()) {
-                Text(
-                    preview,
+            if (item.content.isNotBlank()) {
+                MessagePreviewText(
+                    session, item.content, users, emojiIds,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (item.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

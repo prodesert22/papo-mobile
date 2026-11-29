@@ -1,5 +1,7 @@
 package chat.papo.mobile.ui.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -91,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -150,7 +153,6 @@ import chat.papo.mobile.chat.isHighlightedFor
 import chat.papo.mobile.chat.mentionQueryAt
 import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
-import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.chat.suggestMentions
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
@@ -248,8 +250,8 @@ import chat.papo.mobile.ui.theme.LocalPapoColors
 import kotlin.math.max
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -482,15 +484,30 @@ fun ChatScreen(
     val voiceProblem by (voice?.problem ?: NO_VOICE_PROBLEM).collectAsStateWithLifecycle()
     // O vídeo que tocava no cartão não segue tocando atrás da lista de canais.
     LaunchedEffect(active) { if (!active) videos = InlineVideos() }
-    // Mensagem pedida ao abrir: rola até ela quando entra na lista e a destaca por alguns segundos.
+    // Mensagem pedida ao abrir: rola até ela quando entra na lista e a destaca piscando (ver [FocusPulse]). A intensidade
+    // do destaque é lida só no desenho da mensagem, então piscar não recompõe a lista.
     val focusIndex = state.focusId?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
+    val focusPulse = remember { Animatable(0f) }
     LaunchedEffect(state.focusId, focusIndex >= 0) {
         if (focusIndex < 0) return@LaunchedEffect
         val focused = state.focusId
+        // Com a escala de animação do sistema em zero (acessibilidade) o destaque não pisca: fica aceso, como antes.
+        val animationsOff = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
         try {
+            focusPulse.snapTo(0f)
             // A lista é invertida: o deslocamento negativo sobe a mensagem e deixa à vista o que veio depois dela.
+            // Sendo a mais nova, a lista já está no lugar e a rolagem não muda nada; o destaque vem do mesmo jeito.
             listState.scrollToItem(focusIndex + lead, -listState.layoutInfo.viewportSize.height / 3)
-            delay(4.seconds)
+            for (step in FocusPulse.schedule(animationsOff)) {
+                val intensity = if (step.lit) 1f else 0f
+                if (animationsOff) {
+                    focusPulse.snapTo(intensity)
+                    delay(step.duration)
+                } else {
+                    focusPulse.animateTo(intensity, tween(FocusPulse.FADE.inWholeMilliseconds.toInt()))
+                    delay(step.duration - FocusPulse.FADE)
+                }
+            }
         } finally {
             // Também ao sair da tela antes do tempo: voltar a ela não deve rolar de novo. Só limpa o foco
             // desta mensagem: se outro salto já pediu outra, o efeito foi cancelado por isso e ela fica.
@@ -688,8 +705,8 @@ fun ChatScreen(
                                 pinned = pinnedIds[viewModel.channelId]?.contains(message.id) == true,
                                 addressedToMe = isHighlightedFor(session.userId, message, message.replyTo?.let { byId[it] }, everyoneAuthor),
                                 highlightEveryone = everyoneAuthor,
-                                highlighted = state.replyTo?.id == message.id || state.editing?.id == message.id ||
-                                    state.focusId == message.id,
+                                highlighted = state.replyTo?.id == message.id || state.editing?.id == message.id,
+                                focusPulse = if (state.focusId == message.id) focusPulse.asState() else null,
                                 canReact = access.react,
                                 canRemoveOwnReaction = access.removeOwnReaction,
                                 onOpenReply = { viewModel.openReply(message) },
@@ -1775,6 +1792,7 @@ private fun SheetAction(icon: ImageVector, label: String, destructive: Boolean =
 private fun PinnedSheet(session: AccountSession, pinned: List<Message>, users: Map<String, User>, onDismiss: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(pinned, users, query) { filterPinned(pinned, users, query) }
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text(stringResource(Res.string.chat_pinned), style = MaterialTheme.typography.titleLarge)
@@ -1812,12 +1830,11 @@ private fun PinnedSheet(session: AccountSession, pinned: List<Message>, users: M
                                     AppBadge()
                                 }
                             }
-                            Text(
-                                renderMentions(message.content) { users[it]?.displayName }
-                                    .ifBlank { message.attachments.firstOrNull()?.fileName.orEmpty() },
+                            MessagePreviewText(
+                                session, message.content, users, serverEmojis.idByName,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
+                                fallback = message.attachments.firstOrNull()?.fileName.orEmpty(),
                             )
                         }
                     }

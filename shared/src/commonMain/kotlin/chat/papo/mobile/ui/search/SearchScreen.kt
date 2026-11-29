@@ -82,7 +82,6 @@ import chat.papo.mobile.chat.SearchHit
 import chat.papo.mobile.chat.SearchOrder
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.readableChannels
-import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.chat.searchByName
 import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.core.formatDateTime
@@ -129,6 +128,7 @@ import chat.papo.mobile.resources.search_recent_filters
 import chat.papo.mobile.resources.search_submit
 import chat.papo.mobile.resources.search_title
 import chat.papo.mobile.resources.search_truncated
+import chat.papo.mobile.ui.chat.MessagePreviewText
 import chat.papo.mobile.ui.chat.UserPickerDialog
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AuthorAvatar
@@ -609,8 +609,9 @@ private fun RecentFilters(recent: List<SearchFilters>, directory: Directory, onP
 
 @Composable
 private fun Results(session: AccountSession, state: SearchUiState, directory: Directory, onOpen: (SearchHit) -> Unit, onLoadMore: () -> Unit) {
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(state.results, key = { it.id }) { hit -> ResultRow(session, hit, directory) { onOpen(hit) } }
+        items(state.results, key = { it.id }) { hit -> ResultRow(session, hit, directory, serverEmojis.idByName) { onOpen(hit) } }
         item(key = "footer") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 state.error?.let {
@@ -636,7 +637,7 @@ private fun Results(session: AccountSession, state: SearchUiState, directory: Di
 }
 
 @Composable
-private fun ResultRow(session: AccountSession, hit: SearchHit, directory: Directory, onClick: () -> Unit) {
+private fun ResultRow(session: AccountSession, hit: SearchHit, directory: Directory, emojiIds: Map<String, String>, onClick: () -> Unit) {
     val author = hit.authorId?.let { directory.users[it] }
     val authorName = hit.externalAuthor?.name?.takeIf { it.isNotBlank() }
         ?: author?.displayName
@@ -675,8 +676,7 @@ private fun ResultRow(session: AccountSession, hit: SearchHit, directory: Direct
                 overflow = TextOverflow.Ellipsis,
             )
             // Conteúdo remoto: só texto, sem link clicável nem formatação que navegue.
-            val content = renderMentions(hit.content) { directory.users[it]?.displayName }
-            if (content.isBlank()) {
+            if (hit.content.isBlank()) {
                 Text(
                     stringResource(Res.string.search_no_text),
                     style = MaterialTheme.typography.bodyMedium,
@@ -684,7 +684,7 @@ private fun ResultRow(session: AccountSession, hit: SearchHit, directory: Direct
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Text(content, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                MessagePreviewText(session, hit.content, directory.users, emojiIds, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
             }
         }
     }
