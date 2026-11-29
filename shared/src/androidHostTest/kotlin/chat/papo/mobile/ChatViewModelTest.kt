@@ -5,6 +5,7 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.PendingStatus
 import chat.papo.mobile.chat.SendFailure
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.ui.chat.ChatViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
@@ -390,6 +391,25 @@ class ChatViewModelTest {
         session.chat.outbox.first { it.isEmpty() }
         assertEquals(target.id, posted.single().field("reply_to"))
         assertNull(posted.single().field("content"))
+    }
+
+    @Test
+    fun aCameraQueNaoEntregaAFotoViraAvisoSemMexerNoQueJaEstavaAnexado() = runTest {
+        val vm = viewModel()
+        vm.loaded()
+        vm.type("minha mensagem")
+        val attached = listOf(sizedFile("a.bin", 100))
+        vm.addFiles(attached)
+
+        vm.cameraFailed(CameraProblem.Blocked)
+
+        assertEquals(AttachmentProblem.Camera(CameraProblem.Blocked), vm.state.value.attachProblem)
+        assertEquals(attached, vm.state.value.files)
+        assertEquals("minha mensagem", vm.draft.text)
+        // Uma foto que chega depois limpa o aviso, como qualquer arquivo escolhido.
+        vm.addFiles(listOf(sizedFile("foto.jpg", 100, "image/jpeg")))
+        assertNull(vm.state.value.attachProblem)
+        assertEquals(2, vm.state.value.files.size)
     }
 
     @Test

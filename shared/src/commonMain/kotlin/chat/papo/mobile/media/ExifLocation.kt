@@ -1,9 +1,14 @@
 package chat.papo.mobile.media
 
 import chat.papo.mobile.data.api.OutgoingFile
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
+import io.ktor.utils.io.copyTo
 import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.io.readByteArray
 
 /** Quantos bytes do começo de um JPEG bastam para achar o EXIF: ele fica num segmento de até 64 KiB, antes dos dados da imagem. */
@@ -15,6 +20,15 @@ private const val GPS_LONGITUDE = 4
 private const val TIFF_HEADER = 8
 private const val TIFF_MAGIC = 42
 private const val IFD_ENTRY = 12L
+
+/** Um valor de até 4 bytes mora na própria entrada; maior que isso, a entrada guarda o endereço dele. */
+private const val INLINE_VALUE = 4L
+
+/** A etiqueta que toma o lugar do ponteiro do GPS (0x8825) depois de o bloco ser apagado: o padrão não a define, e o leitor a ignora. */
+private const val GPS_POINTER_ERASED = 0x8826
+
+/** Bytes de cada item pelo tipo do TIFF (1 a 12: byte, texto, curto, longo, racional, ...); o tipo 0 não existe. */
+private val TIFF_TYPE_SIZE = longArrayOf(0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8)
 private val EXIF_HEADER = byteArrayOf('E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0, 0)
 
 /**
@@ -100,19 +114,70 @@ private fun segmentAt(bytes: ByteArray, at: Int): Segment? {
 private fun startsWithExif(bytes: ByteArray, from: Int, end: Int): Boolean =
     end - from >= EXIF_HEADER.size && EXIF_HEADER.indices.all { bytes[from + it] == EXIF_HEADER[it] }
 
-private fun tiffHasGps(bytes: ByteArray, base: Int, end: Int): Boolean {
-    if (end - base < TIFF_HEADER) return false
+/** O leitor do bloco TIFF em [base] a [end]; null se o cabeçalho não é de um TIFF. */
+private fun tiffOf(bytes: ByteArray, base: Int, end: Int): Tiff? {
+    if (end - base < TIFF_HEADER) return null
     val little = when {
         bytes[base] == 'I'.code.toByte() && bytes[base + 1] == 'I'.code.toByte() -> true
         bytes[base] == 'M'.code.toByte() && bytes[base + 1] == 'M'.code.toByte() -> false
-        else -> return false
+        else -> return null
     }
-    val tiff = Tiff(bytes, base, end, little)
-    if (tiff.u16(2) != TIFF_MAGIC) return false
+    return Tiff(bytes, base, end, little).takeIf { it.u16(2) == TIFF_MAGIC }
+}
+
+private fun tiffHasGps(bytes: ByteArray, base: Int, end: Int): Boolean {
+    val tiff = tiffOf(bytes, base, end) ?: return false
     val gpsIfd = tiff.tags(tiff.u32(4))[GPS_INFO_POINTER] ?: return false
     val gps = tiff.tags(gpsIfd)
     return GPS_LATITUDE in gps && GPS_LONGITUDE in gps
 }
+
+/**
+ * Apaga a localização do JPEG cujo começo está em [bytes], no próprio lugar e sem mudar o tamanho: zera o diretório de GPS do
+ * EXIF com os valores que ele guarda fora dele e troca a etiqueta do ponteiro para ele por uma que nenhum leitor conhece. O resto
+ * do EXIF (a orientação, o fabricante, a data) e a imagem ficam como estavam, então nada é recodificado e o tamanho declarado do
+ * arquivo continua valendo. Devolve true se havia um ponteiro de GPS. Só vê o EXIF dos bytes dados (ver [EXIF_SCAN_BYTES]); o XMP e as
+ * notas do fabricante não são tocados. Dado ilegível ou cortado não lança: fica como está.
+ */
+fun scrubExifGps(bytes: ByteArray): Boolean {
+    val span = findExif(bytes) ?: return false
+    val tiff = tiffOf(bytes, span.base, span.end) ?: return false
+    val pointers = tiff.entriesOf(tiff.u32(4), GPS_INFO_POINTER)
+    for (pointer in pointers) {
+        tiff.eraseIfd(tiff.u32(pointer + 8))
+        tiff.put16(pointer, GPS_POINTER_ERASED)
+    }
+    return pointers.isNotEmpty()
+}
+
+/**
+ * O que sai de [source], um JPEG, sem a localização: lê o começo (ver [EXIF_SCAN_BYTES]), passa-o por [scrubExifGps] e repassa o
+ * resto como veio. Quem não é JPEG, ou não tem GPS, sai igual. A cópia roda em [this], que é dona dela: cancelar [this] a
+ * interrompe (quem abandona o canal devolvido sem cancelar [this] a deixa esperando [source]), e [source] é fechado quando ela
+ * termina, por qualquer motivo.
+ *
+ * Uma falha de [source] fecha o canal devolvido com ela, mas isso não basta para quem o lê: quem só chega depois de o
+ * canal já estar fechado o encontra como se tivesse acabado, e um arquivo cortado passaria por inteiro. Por isso a falha
+ * vai antes a [onFailure], e é por ele que quem envia sabe que o arquivo não saiu todo.
+ */
+fun CoroutineScope.withoutLocation(source: ByteReadChannel, onFailure: (Throwable) -> Unit = {}): ByteReadChannel = writer {
+    try {
+        val head = source.readBuffer(EXIF_SCAN_BYTES).readByteArray()
+        // Um canal que falhou pode devolver o que já tinha como se tivesse acabado: a falha vale mais.
+        source.closedCause?.let { throw it }
+        scrubExifGps(head)
+        channel.writeFully(head)
+        source.copyTo(channel)
+        source.closedCause?.let { throw it }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        onFailure(e)
+        throw e
+    } finally {
+        source.cancel()
+    }
+}.channel
 
 /** Leitor do bloco TIFF do EXIF, que mede cada leitura contra o fim do segmento. Fora dele, as leituras dão -1. */
 private class Tiff(private val bytes: ByteArray, private val base: Int, private val end: Int, private val little: Boolean) {
@@ -145,6 +210,44 @@ private class Tiff(private val bytes: ByteArray, private val base: Int, private 
             found[tag] = value
         }
         return found
+    }
+
+    /** Onde começa cada entrada de [tag] no diretório [ifd] (relativo ao TIFF); vazio se o diretório não cabe no segmento. */
+    fun entriesOf(ifd: Long, tag: Int): List<Long> {
+        val found = ArrayList<Long>()
+        for (index in 0 until maxOf(u16(ifd), 0)) {
+            val entry = ifd + 2 + index * IFD_ENTRY
+            if (u16(entry) < 0 || u32(entry + 8) < 0) break
+            if (u16(entry) == tag) found += entry
+        }
+        return found
+    }
+
+    /** Zera o diretório [ifd] e o que as entradas dele guardam fora dele; o que não cabe no segmento fica como está. */
+    fun eraseIfd(ifd: Long) {
+        val count = u16(ifd)
+        if (count <= 0) return
+        for (index in 0 until count) {
+            val entry = ifd + 2 + index * IFD_ENTRY
+            val items = u32(entry + 4)
+            val value = u32(entry + 8)
+            if (value < 0) break
+            val size = TIFF_TYPE_SIZE.getOrElse(u16(entry + 2)) { 0 } * items
+            if (size > INLINE_VALUE) clear(value, size)
+        }
+        clear(ifd, 2 + count * IFD_ENTRY)
+        clear(ifd + 2 + count * IFD_ENTRY, 4)
+    }
+
+    fun put16(offset: Long, value: Int) {
+        val at = at(offset, 2) ?: return
+        bytes[at] = (if (little) value else value shr 8).toByte()
+        bytes[at + 1] = (if (little) value shr 8 else value).toByte()
+    }
+
+    private fun clear(offset: Long, size: Long) {
+        if (offset < 0 || size <= 0 || base + offset + size > end) return
+        bytes.fill(0, (base + offset).toInt(), (base + offset + size).toInt())
     }
 
     private fun at(offset: Long, size: Int): Int? =

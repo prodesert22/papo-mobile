@@ -82,8 +82,20 @@ fun createAndroidGraph(
             batteryExemption = AndroidBatteryExemption(app, activities),
         ),
     )
-    // O que ficou para outros aplicativos lerem (Compartilhar) não sobrevive ao bloqueio nem ao apagamento dos dados locais.
-    graph.scope.launch { graph.lock.state.collect { if (it !is LockState.Unlocked) SharedMedia.store.clear() } }
+    // O que ficou para outros aplicativos lerem (Compartilhar) e a foto que a câmera ainda escrevia não sobrevivem ao bloqueio
+    // nem ao apagamento dos dados locais.
+    graph.scope.launch {
+        graph.lock.state.collect {
+            if (it !is LockState.Unlocked) {
+                SharedMedia.store.clear()
+                PhotoCapture.store.cancel()
+            }
+        }
+    }
+    // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto).
+    graph.scope.launch {
+        PhotoCapture.store.inFlight.collect { inFlight -> if (inFlight) graph.lock.holdForCapture() else graph.lock.releaseCapture() }
+    }
     // O Android mostra os pushes sozinho, no canal que o manifesto aponta: ele precisa existir antes da primeira mensagem.
     if (pushTokens.available) graph.scope.launch { notifier.ensurePushChannel() }
     return graph

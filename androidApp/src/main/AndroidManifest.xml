@@ -27,6 +27,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- O item Câmera dos anexos só aparece se há um aplicativo que tire fotos; no Android 11 em diante a consulta precisa ser declarada. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PapoApplication"
         android:allowBackup="false"
@@ -115,6 +122,16 @@
         <provider
             android:name="chat.papo.mobile.platform.SharedMediaProvider"
             android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!--
+            Recebe, na memória, a foto que o aplicativo de câmera do sistema tira para o anexo Câmera. Não é exportado: só escreve
+            quem o sistema autorizou naquela captura (a concessão é só de escrita), e só no endereço da captura em curso.
+        -->
+        <provider
+            android:name="chat.papo.mobile.platform.PhotoCaptureProvider"
+            android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

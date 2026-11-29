@@ -126,8 +126,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Anexe fotos e vídeos da galeria, ou qualquer arquivo, com prévia antes de
   enviar; GIFs, figurinhas e imagens do teclado ou coladas também entram como
   anexo. Até 10 arquivos, 100 MB cada e 105 MB somados; os arquivos sobem em
-  fluxo, com progresso e botão de cancelar, e uma foto JPEG que leva a sua
-  localização avisa antes de enviar.
+  fluxo, com progresso e botão de cancelar. A localização que uma foto JPEG
+  leva (os dados de GPS do EXIF) é tirada no envio, venha a foto de onde vier;
+  o anexo avisa disso antes de você enviar.
+- Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
+  celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
+  nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão
+  da câmera na primeira vez. Enquanto essa câmera está na frente, o bloqueio
+  do app espera pela foto, por no máximo 3 minutos, em vez de bloquear na hora
+  em que o app sai da tela.
 - Grave uma mensagem de voz no menu do clipe: o app pede o microfone, grava até
   30 minutos e, depois de parar, você pode ouvir, descartar ou enviar. Ela sai
   como uma mensagem só dela, respondendo à mensagem que você estava
@@ -421,8 +428,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
   de prévias de links; vídeos e áudios se salvam com **Baixar**. Vídeos de links
   não entram no visualizador: tocam no cartão ou em tela cheia.
-- Sem câmera no menu de anexos. O aviso de localização vale só para fotos JPEG, e
-  o app não tira a localização. O que vem do teclado tem limite de 20 MB por item.
+- A câmera do menu de anexos tira só fotos, não vídeos, e uma foto acima de
+  20 MB é recusada (use "Foto ou vídeo" para ela). A localização é tirada só de
+  fotos JPEG, e só os dados de GPS do EXIF: outros formatos, e a localização
+  escrita em outro lugar do arquivo (XMP, notas do fabricante), vão como estão.
+  O que vem do teclado tem limite de 20 MB por item.
 - Mensagens que esperam para sair e arquivos anexados a um rascunho se perdem
   quando o app trava ou fecha.
 - Não dá para gravar uma mensagem de voz durante uma chamada de voz, e sair do

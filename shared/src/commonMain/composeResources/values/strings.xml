@@ -483,7 +483,6 @@
     <string name="attach_file">Arquivo</string>
     <string name="attach_badge_gif">GIF</string>
     <string name="attach_unavailable">Arquivo indisponível</string>
-    <string name="attach_has_location">Esta foto tem a sua localização</string>
     <string name="attach_problem_too_many">Uma mensagem leva até %1$s arquivos. O que passou disso não foi adicionado.</string>
     <string name="attach_problem_file_too_large">“%1$s” passa de %2$s MB, o limite de cada arquivo, e não foi adicionado.</string>
     <string name="attach_problem_total_too_large">Os arquivos passam de %1$s MB juntos. O que não coube não foi adicionado: mande o resto em outra mensagem.</string>
@@ -1073,4 +1072,13 @@
     <string name="admin_role_delete_title">Excluir o cargo %1$s?</string>
     <string name="admin_role_delete_body">O cargo sai de todos os membros e das permissões dos canais. Um canal em que ele era o único cargo da lista passa a ficar aberto a todos. Não dá para desfazer.</string>
     <string name="admin_role_delete_confirm">Excluir</string>
+
+    <!-- 0.11.0 · câmera nos anexos -->
+    <string name="attach_camera">Câmera</string>
+    <string name="attach_camera_in_call">Câmera (indisponível com a câmera ligada na chamada)</string>
+    <string name="attach_location_removed">A localização será removida ao enviar</string>
+    <string name="camera_problem_denied">O Papo precisa da câmera para tirar a foto. Toque em Câmera de novo para permitir.</string>
+    <string name="camera_problem_blocked">A câmera está bloqueada para o Papo. Libere a permissão nas configurações do aparelho.</string>
+    <string name="camera_problem_too_large">A foto é grande demais para anexar direto da câmera. Tire-a e escolha-a em Foto ou vídeo.</string>
+    <string name="camera_problem_failed">Não foi possível anexar a foto. Tente de novo.</string>
 </resources>

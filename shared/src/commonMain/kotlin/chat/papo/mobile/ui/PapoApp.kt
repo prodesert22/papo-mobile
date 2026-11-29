@@ -70,6 +70,7 @@ import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
+import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
@@ -262,7 +263,11 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
             }
             is LockState.Unlocked -> {
                 val session = current.session as AppSession
-                CompositionLocalProvider(LocalAudioPlayback provides session.audio, LocalVoiceRecording provides session.voiceRecording) {
+                CompositionLocalProvider(
+                    LocalAudioPlayback provides session.audio,
+                    LocalVoiceRecording provides session.voiceRecording,
+                    LocalCameraInCall provides session.calls.cameraOn,
+                ) {
                     // Na janela flutuante só a imagem da chamada cabe: ela cobre o app, que segue montado por baixo (a pilha de
                     // telas e o que se digitava ficam como estavam para quando a pessoa voltar).
                     val inPip by graph.inPip.collectAsStateWithLifecycle()

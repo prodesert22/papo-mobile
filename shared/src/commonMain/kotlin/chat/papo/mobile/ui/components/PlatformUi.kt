@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.ImageReducer
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PlaybackFailure
@@ -146,6 +147,23 @@ interface PlatformUi {
      * tem área de transferência.
      */
     fun copySecret(text: String): Boolean
+
+    // 0.11.0 · câmera nos anexos
+
+    /**
+     * Devolve a ação que tira uma foto com o aplicativo de câmera do sistema, ou null se o aparelho não tem câmera ou
+     * aplicativo para ela (o item do menu nem aparece). A ação pede a permissão da câmera na primeira vez; sem ela
+     * chama [onProblem] com [CameraProblem.Denied] (o pedido pode vir de novo) ou [CameraProblem.Blocked] (só as
+     * configurações liberam, ver [openAppSettings]). A foto chega a [onPhoto] como um [OutgoingFile] só em memória, nada
+     * vai para o disco; passando do teto de memória ou se perdendo, [onProblem] diz por quê. Se a pessoa desiste, nada é
+     * chamado. Uma captura que o app não esperou mais (travou, ou o app foi recriado e perdeu a memória) vira
+     * [CameraProblem.Failed] sem anexar nada.
+     */
+    @Composable
+    fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)?
+
+    /** Abre a tela do app nas configurações do sistema, onde a pessoa libera uma permissão que negou de vez. */
+    fun openAppSettings()
 }
 
 /** Tamanho máximo de cada imagem ou vídeo recebido pelo teclado ou colado: ele fica na memória até ser enviado ou tirado. */

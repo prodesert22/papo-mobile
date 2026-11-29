@@ -19,7 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Monta, à mão, os bytes de um JPEG com o EXIF que cada teste pede. Nada aqui lê o que o código de produção lê. */
-private object Jpeg {
+internal object Jpeg {
     private const val LATITUDE = 2
     private const val LONGITUDE = 4
 

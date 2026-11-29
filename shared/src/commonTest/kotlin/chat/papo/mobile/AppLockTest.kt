@@ -5,6 +5,7 @@ import chat.papo.mobile.core.crypto.KeyRing
 import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.AppPrefs
 import chat.papo.mobile.security.AuthPrompt
+import chat.papo.mobile.security.CAPTURE_HOLD
 import chat.papo.mobile.security.KeyProtection
 import chat.papo.mobile.security.KeyResult
 import chat.papo.mobile.security.LockChange
@@ -192,6 +193,117 @@ class AppLockTest {
         f.lock.onForeground()
         runCurrent()
         assertIs<LockState.Unlocked>(f.lock.state.value)
+    }
+
+    @Test
+    fun cameraAbertaPeloAppNaoBloqueiaNaHoraNemAoVoltar() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(90.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        // A foto volta: o app reaparece ainda com a captura em curso, e só depois ela é dada por encerrada.
+        f.lock.onForeground()
+        f.lock.releaseCapture()
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        // Sem captura, sair da tela volta a bloquear na hora.
+        f.lock.onBackground()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun cameraEsquecidaAbertaBloqueiaQuandoOTetoVence() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(CAPTURE_HOLD - 1.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertTrue(f.sessions.single().closed)
+    }
+
+    @Test
+    fun voltarDepoisDoTetoDaCameraEncontraOAppBloqueado() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(CAPTURE_HOLD + 1.seconds)
+        f.lock.onForeground()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun capturaEncerradaComOAppForaDaTelaVoltaAContarOTempoDesdeASaida() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(40.seconds)
+        // A câmera foi fechada sem voltar ao app (a pessoa foi para a tela inicial).
+        f.lock.releaseCapture()
+        advanceTimeBy(19.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun capturaEncerradaForaDaTelaComBloqueioNaHoraBloqueiaLogo() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(10.seconds)
+        f.lock.releaseCapture()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun encerrarCapturaQueNaoHaviaNaoMexeNoBloqueio() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.onBackground()
+        advanceTimeBy(30.seconds)
+        f.lock.releaseCapture()
+        advanceTimeBy(29.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
     }
 
     @Test

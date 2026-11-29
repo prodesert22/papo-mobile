@@ -126,8 +126,15 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Attach photos and videos from the gallery, or any file, with a preview before
   sending; GIFs, stickers and images from the keyboard or pasted come in as
   attachments too. Up to 10 files, 100 MB each and 105 MB together; files upload
-  as a stream, with progress and a cancel button, and a JPEG that carries its
-  location warns you before sending.
+  as a stream, with progress and a cancel button. The location a JPEG photo
+  carries (the GPS data in its EXIF) is removed when it is sent, whatever its
+  origin; the attachment says so before you send.
+- Take a photo from the clip menu with **Câmera**: it opens the phone's camera
+  app, and the photo comes back as an attachment. The photo is kept only in
+  memory until it is sent, never as a file on the phone, and may have up to
+  20 MB. The app asks for the camera permission the first time. While that
+  camera is in front, the app lock waits for the photo, for at most 3 minutes,
+  instead of locking the moment the app leaves the screen.
 - Record a voice message from the clip menu: the app asks for the microphone,
   records up to 30 minutes, and after you stop you can listen, discard or send
   it. It goes out as its own message, answering the message you were replying
@@ -422,9 +429,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Save and share in the viewer cover images and GIFs, attached or from link
   previews; videos and audio are saved with **Baixar**. Videos from links are not
   in the viewer: they play in their card or full screen.
-- No camera in the attachment menu. The location warning covers JPEG photos only,
-  and the app does not remove the location. Items from the keyboard are limited
-  to 20 MB each.
+- The camera in the attachment menu takes photos only, not videos, and a photo
+  over 20 MB is refused (use "Foto ou vídeo" for it). The location is removed
+  from JPEG photos only, and only the GPS data of the EXIF: other formats, and
+  location written elsewhere in the file (XMP, maker notes), go as they are.
+  Items from the keyboard are limited to 20 MB each.
 - Messages waiting to be sent, and files attached to a draft, are lost when the
   app locks or closes.
 - A voice message cannot be recorded during a voice call, and leaving the app

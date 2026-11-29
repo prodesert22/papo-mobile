@@ -142,6 +142,20 @@ class CallManagerTest {
     }
 
     @Test
+    fun aCameraDosAnexosSoFicaIndisponivelComACameraDaChamadaLigada() = runTest {
+        val calls = CallManager({ HeldEngine() }, backgroundScope)
+        assertFalse(calls.cameraOn.value)
+
+        calls.join(TestResources.session(engine, this), "v1")
+        runCurrent()
+        assertFalse(calls.cameraOn.value) // em chamada, mas com a câmera desligada
+
+        calls.leave()
+        runCurrent()
+        assertFalse(calls.cameraOn.value)
+    }
+
+    @Test
     fun sairLimpaAChamada() = runTest {
         val calls = CallManager({ HeldEngine() }, backgroundScope)
         calls.join(TestResources.session(engine, this), "v1")

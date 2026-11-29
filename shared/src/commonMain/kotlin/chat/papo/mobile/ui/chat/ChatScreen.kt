@@ -126,6 +126,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ChannelType
 import chat.papo.mobile.chat.EVERYONE_MENTION
 import chat.papo.mobile.chat.EVERYONE_NAME
@@ -160,6 +161,7 @@ import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.ReactionSummaryDto
 import chat.papo.mobile.media.AudioTrack
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.VoiceProblem
 import chat.papo.mobile.media.VoiceRecording
 import chat.papo.mobile.media.owner
@@ -797,7 +799,20 @@ fun ChatScreen(
                             onClose = viewModel::dismissReplyNotReached,
                         )
                     }
-                    state.attachProblem?.let { problem -> NoticeBar(problem.text(), viewModel::dismissAttachProblem) }
+                    state.attachProblem?.let { problem ->
+                        if (problem == AttachmentProblem.Camera(CameraProblem.Blocked)) {
+                            // Negada de vez: só as configurações do aparelho liberam a câmera.
+                            val platform = LocalPlatformUi.current
+                            ActionNoticeBar(
+                                problem.text(),
+                                stringResource(Res.string.voice_open_settings),
+                                onAction = platform::openAppSettings,
+                                onClose = viewModel::dismissAttachProblem,
+                            )
+                        } else {
+                            NoticeBar(problem.text(), viewModel::dismissAttachProblem)
+                        }
+                    }
                     voiceProblem?.let { problem ->
                         if (voice != null && problem == VoiceProblem.MicrophoneBlocked) {
                             // Negado de vez: só as configurações do aparelho liberam o microfone.
@@ -864,6 +879,7 @@ fun ChatScreen(
                 onPickMention = viewModel::pickMention,
                 onAddFiles = viewModel::addFiles,
                 onRemoveFile = viewModel::removeFile,
+                onCameraProblem = viewModel::cameraFailed,
                 onPreviewFile = { previewing = it },
                 onCancelContext = viewModel::cancelContext,
                 onSubmit = viewModel::submit,
@@ -1232,6 +1248,7 @@ private fun Composer(
     onPickMention: (username: String, userId: String) -> Unit,
     onAddFiles: (List<OutgoingFile>) -> Unit,
     onRemoveFile: (OutgoingFile) -> Unit,
+    onCameraProblem: (CameraProblem) -> Unit,
     onPreviewFile: (OutgoingFile) -> Unit,
     onCancelContext: () -> Unit,
     onSubmit: () -> Unit,
@@ -1452,6 +1469,7 @@ private fun Composer(
                 (voice?.state ?: IDLE_VOICE).map { it.owner == voiceOwner }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(false)
             val callActive by (voice?.callActive ?: NO_CALL).collectAsStateWithLifecycle()
+            val cameraInCall by LocalCameraInCall.current.collectAsStateWithLifecycle()
             if (voice != null && voiceHere) {
                 VoiceRecorderBar(voice, onSendVoice)
             } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
@@ -1460,6 +1478,7 @@ private fun Composer(
                         enabled = state.editing == null,
                         freeSlots = MAX_ATTACHMENTS - state.files.size,
                         onFiles = onAddFiles,
+                        onCameraProblem = onCameraProblem,
                         onRecordVoice = voice?.let {
                             {
                                 // O teclado cede o lugar à barra de gravação.
@@ -1469,6 +1488,7 @@ private fun Composer(
                             }
                         },
                         voiceAvailable = !callActive,
+                        cameraInCall = cameraInCall,
                     )
                 } else {
                     // O campo ocuparia o lugar do clipe: a folga mantém o recuo de quando ele existe.

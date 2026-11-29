@@ -28,6 +28,13 @@
   list or the inbox) is highlighted more clearly for a couple of seconds so
   you can find it. Tapping a push notification now goes to its message, not
   only to the conversation.
+- New "Câmera" item in the clip menu: it opens the phone's camera app and the
+  photo comes back as an attachment, kept only in memory until it is sent.
+  While that camera is in front, the app lock waits for the photo (at most 3
+  minutes) instead of locking at once.
+- The location a JPEG photo carries is now removed when the photo is sent,
+  from the gallery, a file, the keyboard or the camera. Before, the app only
+  warned that the photo had it.
 - Reply previews, the inbox, search results, the pinned list and the last
   message of a direct conversation show the server's emojis as images instead
   of `:name:`.

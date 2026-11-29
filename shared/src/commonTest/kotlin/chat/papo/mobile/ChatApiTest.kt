@@ -17,6 +17,8 @@ import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.api.ReactionRequest
 import chat.papo.mobile.data.api.RolePermissionsDto
 import chat.papo.mobile.data.api.SearchRequest
+import chat.papo.mobile.media.exifHasGps
+import chat.papo.mobile.media.scrubExifGps
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -233,6 +235,61 @@ class ChatApiTest {
 
         assertEquals("video.mp4", failure.fileName)
         assertTrue(source.closed) // o fluxo que o envio abriu é fechado mesmo quando a leitura falha no meio
+    }
+
+    /** O corpo inteiro que o servidor recebeu ao enviar [file] e o `Content-Length` declarado. */
+    private suspend fun sentBody(file: OutgoingFile): Pair<ByteArray, Long?> {
+        var declared: Long? = null
+        var body = ByteArray(0)
+        val engine = MockEngine { request ->
+            declared = request.body.contentLength
+            body = request.body.toByteArray()
+            json(message, HttpStatusCode.Created)
+        }
+        apiOn(engine).sendMessage("c1", "", replyTo = null, files = listOf(file))
+        return body to declared
+    }
+
+    @Test
+    fun jpegVaiSemALocalizacaoEOTamanhoDeclaradoContinuaValendo() = runTest {
+        val sample = LocatedJpegs.build(little = true, tail = 300 * 1024)
+        assertTrue(exifHasGps(sample.bytes))
+
+        val (body, declared) = sentBody(bytesFile("foto.jpg", "image/jpeg", sample.bytes))
+
+        // Os 30 primeiros bytes (SOI, JFIF e o cabeçalho do EXIF) a limpeza não toca: acham onde o arquivo começa no corpo.
+        val at = body.indexOfBytes(sample.bytes.copyOf(30))
+        assertTrue(at >= 0)
+        val sent = body.copyOfRange(at, at + sample.bytes.size)
+        assertFalse(exifHasGps(sent))
+        assertContentEquals(sample.bytes.copyOf().also(::scrubExifGps), sent)
+        assertEquals(body.size.toLong(), declared)
+    }
+
+    @Test
+    fun soOTipoJpegPassaPelaLimpezaOsOutrosSaemComoVieram() = runTest {
+        val sample = LocatedJpegs.build(little = true)
+
+        val (body, _) = sentBody(bytesFile("foto.png", "image/png", sample.bytes))
+
+        assertTrue(body.indexOfBytes(sample.bytes) > 0) // inteiro, com a localização
+    }
+
+    @Test
+    fun jpegQueFalhaNoMeioDaLeituraTambemViraFileUnavailable() = runTest {
+        val engine = MockEngine { request ->
+            request.body.toByteArray()
+            json(message, HttpStatusCode.Created)
+        }
+        val sample = LocatedJpegs.build(little = true, tail = 4000).bytes
+        val lost = FileUnavailableException("foto.jpg", IOException("o provedor fechou"))
+        val source = FailingSource(sample, failAfter = 2000, error = lost)
+        val file = OutgoingFile("foto.jpg", "image/jpeg", sample.size.toLong(), open = { ByteReadChannel(source.buffered()) })
+
+        val failure = assertFailsWith<FileUnavailableException> { apiOn(engine).sendMessage("c1", "oi", replyTo = null, files = listOf(file)) }
+
+        assertEquals("foto.jpg", failure.fileName)
+        assertTrue(source.closed)
     }
 
     @Test

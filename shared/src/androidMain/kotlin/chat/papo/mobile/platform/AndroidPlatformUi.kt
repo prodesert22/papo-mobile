@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import chat.papo.mobile.chat.nameFor
 import chat.papo.mobile.data.api.PapoClient
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.ImageReducer
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PlaybackFailure
@@ -110,6 +111,12 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         val launcher = rememberLauncherForActivityResult(contract, describeAll)
         return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     }
+
+    @Composable
+    override fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)? =
+        rememberPhotoCapture(app, host, images, onPhoto, onProblem)
+
+    override fun openAppSettings() = app.openAppSettings()
 
     override val imageReducer: ImageReducer = AndroidImageReducer()
 

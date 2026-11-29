@@ -59,6 +59,9 @@ enum class LockTimeout(val id: String, val duration: Duration) {
  */
 fun secureWindow(lockEnabled: Boolean, pref: Boolean?): Boolean = pref ?: lockEnabled
 
+/** O máximo que o bloqueio automático espera pela câmera do sistema aberta pelo app ([AppLock.holdForCapture]). */
+val CAPTURE_HOLD: Duration = 3.minutes
+
 enum class LockChange { Done, Cancelled, Unavailable, Failed }
 
 /**
@@ -149,7 +152,9 @@ class AppLock(
         backgroundedAt = timeSource.markNow()
         backgroundJob?.cancel()
         backgroundJob = scope.launch {
-            delay(_timeout.value.duration)
+            // Com a câmera que o próprio app abriu na frente, o bloqueio espera por ela, até o teto ([holdForCapture]).
+            delay(maxOf(_timeout.value.duration, captureHoldLeft()))
+            captureHeldUntil = null
             lockIfIdle()
         }
     }
@@ -159,8 +164,41 @@ class AppLock(
         backgroundJob = null
         val since = backgroundedAt ?: return
         backgroundedAt = null
+        // Voltou da câmera dentro do teto: a pessoa não deixou o app, só tirou a foto que ele pediu.
+        if (captureHoldLeft() > Duration.ZERO) return
         if (_lockEnabled.value && since.elapsedNow() >= _timeout.value.duration) {
             scope.launch { lockIfIdle() }
+        }
+    }
+
+    /** Até quando o bloqueio automático espera pela câmera do sistema que o app abriu; nulo sem captura em curso. */
+    private var captureHeldUntil: TimeMark? = null
+
+    private fun captureHoldLeft(): Duration = captureHeldUntil?.let { -it.elapsedNow() }?.coerceAtLeast(Duration.ZERO) ?: Duration.ZERO
+
+    /**
+     * O app abriu a câmera do sistema para tirar uma foto: ela ocupa a tela inteira e tira o app da frente, o que, com o
+     * bloqueio "na hora", fecharia a sessão antes de a foto voltar. Enquanto a captura durar, e por no máximo
+     * [CAPTURE_HOLD], sair da tela não bloqueia, como numa chamada. Passado o teto o bloqueio acontece e a foto se perde.
+     * Só adia o bloqueio automático: [lockNow] e o resto continuam valendo. Chame na thread do grafo.
+     */
+    fun holdForCapture() {
+        captureHeldUntil = timeSource.markNow() + CAPTURE_HOLD
+    }
+
+    /**
+     * A captura acabou (foto, desistência ou falha). Se o app ainda está fora da tela (a câmera foi abandonada aberta), o
+     * tempo do bloqueio volta a contar desde a saída.
+     */
+    fun releaseCapture() {
+        if (captureHeldUntil == null) return
+        captureHeldUntil = null
+        val since = backgroundedAt ?: return
+        if (!_lockEnabled.value) return
+        backgroundJob?.cancel()
+        backgroundJob = scope.launch {
+            delay((_timeout.value.duration - since.elapsedNow()).coerceAtLeast(Duration.ZERO))
+            lockIfIdle()
         }
     }
 
