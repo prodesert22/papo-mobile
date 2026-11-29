@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.AppSession
 import chat.papo.mobile.admin.AdminArea
+import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.account_blocked_users
 import chat.papo.mobile.resources.account_change_password
@@ -66,6 +68,9 @@ import chat.papo.mobile.resources.settings_account_local_summary
 import chat.papo.mobile.resources.settings_android_notifications
 import chat.papo.mobile.resources.settings_android_notifications_summary
 import chat.papo.mobile.resources.settings_appearance
+import chat.papo.mobile.resources.settings_background
+import chat.papo.mobile.resources.settings_background_summary_off
+import chat.papo.mobile.resources.settings_background_summary_on
 import chat.papo.mobile.resources.settings_blocked_summary
 import chat.papo.mobile.resources.settings_devices_summary
 import chat.papo.mobile.resources.settings_password_summary
@@ -88,6 +93,7 @@ import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.appearance.themeSummary
 import chat.papo.mobile.ui.theme.ThemeSpec
 import chat.papo.mobile.update.UpdateCheck
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.compose.resources.stringResource
 
 /** Qual das duas telas de configurações: as do app (do aparelho) ou as do servidor de uma conta. */
@@ -100,6 +106,7 @@ class SettingsNavigation(
     val back: () -> Unit,
     val appearance: () -> Unit,
     val security: () -> Unit,
+    val backgroundNotifications: () -> Unit,
     val deviceData: () -> Unit,
     val about: () -> Unit,
     val editProfile: (accountId: String) -> Unit,
@@ -127,6 +134,8 @@ fun SettingsScreen(
     appTheme: ThemeSpec,
     /** O aviso de nova versão, de que a aba do app mostra a opção. */
     updates: UpdateCheck,
+    /** As notificações em segundo plano, de que a aba do app mostra o item; nulo onde a plataforma não as tem. */
+    background: BackgroundNotifications?,
     accountId: String?,
     page: SettingsPage,
     nav: SettingsNavigation,
@@ -147,17 +156,18 @@ fun SettingsScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, updates, nav)
+            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, updates, background, nav)
         }
     }
 }
 
 @Composable
-private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck, nav: SettingsNavigation) {
+private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck, background: BackgroundNotifications?, nav: SettingsNavigation) {
     val permission = LocalNotificationPermission.current
     val updateState by updates.state.collectAsStateWithLifecycle()
+    val backgroundOn by (background?.enabled ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        appEntries(systemSettings = permission != null).forEach { entry ->
+        appEntries(systemSettings = permission != null, backgroundNotifications = background != null && permission != null).forEach { entry ->
             when (entry) {
                 AppEntry.Appearance -> SettingsItem(
                     Icons.Filled.Palette,
@@ -176,6 +186,12 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
                     stringResource(Res.string.settings_android_notifications),
                     stringResource(Res.string.settings_android_notifications_summary),
                     onClick = { permission?.openSettings() },
+                )
+                AppEntry.BackgroundNotifications -> SettingsItem(
+                    Icons.Filled.NotificationsActive,
+                    stringResource(Res.string.settings_background),
+                    stringResource(if (backgroundOn) Res.string.settings_background_summary_on else Res.string.settings_background_summary_off),
+                    nav.backgroundNotifications,
                 )
                 AppEntry.DeviceData -> SettingsItem(
                     Icons.Filled.Storage,

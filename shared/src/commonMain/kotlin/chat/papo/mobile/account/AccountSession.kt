@@ -74,6 +74,8 @@ class AccountSession(
     accountInfo: () -> NotificationAccountInfo = { NotificationAccountInfo(accountId, null, accountId, multipleAccounts = false) },
     /** O token de push do aparelho; nulo onde a plataforma não tem push, e então a conta não registra o aparelho. */
     pushTokens: PushTokens? = null,
+    /** O registro de push já nasce suspenso: a opção "Notificações em segundo plano" está ligada (ver [PushRegistration]). */
+    pushSuspended: Boolean = false,
     /** Diagnóstico do tempo real desta conta; nulo onde a plataforma não tem um. */
     realtimeLog: DiagnosticLog? = null,
     /** O tempo real desta conta; os testes põem um com a conexão sob controle. */
@@ -165,7 +167,9 @@ class AccountSession(
     val notificationActions: AccountNotificationActions? get() = dispatcher
     /** O registro do aparelho para push no servidor desta conta; só existe se a plataforma tem push. */
     val push: PushRegistration? = pushTokens?.let { tokens ->
-        PushRegistration(PushApi(client), tokens, db.metaQueries, scope, io, hasSession = { client.cookies.get() != null })
+        PushRegistration(
+            PushApi(client), tokens, db.metaQueries, scope, io, startSuspended = pushSuspended, hasSession = { client.cookies.get() != null },
+        )
     }
     /** Quem esta conta bloqueou; a lista é desta sessão e não vale para outra conta. */
     val blocks = BlockList(api, db.chatQueries, ws.state, scope, io)

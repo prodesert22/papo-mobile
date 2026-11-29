@@ -15,6 +15,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!--
+        Notificações em segundo plano (opção desligada por padrão): o serviço mantém o tempo real com o app fora da tela;
+        o receptor o sobe de novo depois de reiniciar o aparelho ou atualizar o app; o pedido de isenção da bateria é feito
+        pela própria pessoa, na tela da opção, e o app não muda nada sozinho.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -79,6 +88,25 @@
             android:name="chat.papo.mobile.platform.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera|mediaProjection" />
+
+        <!--
+            Mantém o tempo real ligado com o app fora da tela quando a pessoa liga as notificações em segundo plano. O tipo
+            remoteMessaging existe a partir do Android 14; antes, o atributo é ignorado e o serviço roda sem tipo.
+        -->
+        <service
+            android:name="chat.papo.mobile.platform.BackgroundSyncService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Sobe o serviço depois de reiniciar o aparelho ou atualizar o app. Não é exportado: só o sistema o chama. -->
+        <receiver
+            android:name="chat.papo.mobile.platform.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!--
             Entrega a outros aplicativos o que o visualizador compartilha, direto da memória (sem arquivo em disco).

@@ -77,6 +77,11 @@ class AccountManager(
     private val notifications: SystemNotifications? = null,
     /** O token de push do aparelho; nulo onde a plataforma ainda não tem push, e então nenhuma conta o registra. */
     private val pushTokens: PushTokens? = null,
+    /**
+     * Verdadeiro enquanto a opção "Notificações em segundo plano" está ligada: as contas tiram o aparelho do servidor e não
+     * registram o push, para cada mensagem avisar uma vez só. Cada mudança chega a todas as contas, uma tentativa por conta.
+     */
+    private val pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
     /** Diagnóstico do tempo real e da renovação da sessão; nulo onde a plataforma não tem um. */
     private val realtimeLog: DiagnosticLog? = null,
 ) {
@@ -103,6 +108,12 @@ class AccountManager(
 
     init {
         scope.launch { for (wake in appearanceWake) writePendingAppearance() }
+        // As sessões que nascem depois já levam o valor de agora; esta mudança alcança as que já existem (a chamada repetida não faz nada).
+        scope.launch {
+            pushSuspended.collect { suspended ->
+                sessions.value.values.forEach { if (suspended) it.push?.suspendRegistration() else it.push?.resumeRegistration() }
+            }
+        }
     }
 
     private val _activeId = MutableStateFlow(prefs.getString(PREF_ACTIVE))
@@ -268,7 +279,7 @@ class AccountManager(
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
             notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
-            pushTokens = pushTokens, realtimeLog = log,
+            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log,
         )
         if (foreground) session.start()
         return session

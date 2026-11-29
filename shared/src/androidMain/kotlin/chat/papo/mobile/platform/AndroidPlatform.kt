@@ -78,6 +78,8 @@ fun createAndroidGraph(
             voiceRecorder = AndroidVoiceRecorder(app, requests, activities),
             voiceClipPlayers = androidVoiceClipPlayerFactory(app),
             realtimeLog = LogcatDiagnosticLog(REALTIME_LOG_TAG),
+            background = AndroidBackgroundService(app, notificationIcon),
+            batteryExemption = AndroidBatteryExemption(app, activities),
         ),
     )
     // O que ficou para outros aplicativos lerem (Compartilhar) não sobrevive ao bloqueio nem ao apagamento dos dados locais.

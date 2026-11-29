@@ -1,7 +1,7 @@
 package chat.papo.mobile.ui.settings
 
 /** Os itens da aba Aplicativo, na ordem em que aparecem. */
-enum class AppEntry { Appearance, Security, AndroidNotifications, DeviceData, UpdateCheck, About }
+enum class AppEntry { Appearance, Security, AndroidNotifications, BackgroundNotifications, DeviceData, UpdateCheck, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
 enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut }
@@ -10,11 +10,15 @@ enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Bloc
 fun settingsPage(requested: SettingsPage, accountId: String?): SettingsPage =
     if (requested == SettingsPage.Server && accountId != null) SettingsPage.Server else SettingsPage.App
 
-/** [systemSettings]: a plataforma sabe abrir as configurações de notificação do sistema; sem isso o item não faz sentido. */
-fun appEntries(systemSettings: Boolean): List<AppEntry> = buildList {
+/**
+ * [systemSettings]: a plataforma sabe abrir as configurações de notificação do sistema; sem isso o item não faz sentido.
+ * [backgroundNotifications]: a plataforma tem o serviço das notificações em segundo plano; sem ele a opção não existe.
+ */
+fun appEntries(systemSettings: Boolean, backgroundNotifications: Boolean = false): List<AppEntry> = buildList {
     add(AppEntry.Appearance)
     add(AppEntry.Security)
     if (systemSettings) add(AppEntry.AndroidNotifications)
+    if (backgroundNotifications) add(AppEntry.BackgroundNotifications)
     add(AppEntry.DeviceData)
     add(AppEntry.UpdateCheck)
     add(AppEntry.About)

@@ -120,6 +120,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -472,6 +473,9 @@ fun ChatScreen(
         if (active) viewModel.onVisible() else viewModel.onHidden()
         onPauseOrDispose {}
     }
+    // Com o app fora da tela ninguém lê a conversa: o tempo real pode continuar de pé (chamada, ou as notificações em
+    // segundo plano), e o que chegar nela tem de avisar e contar como não lido. Ao voltar, o efeito acima a marca de novo.
+    LifecycleStartEffect(viewModel) { onStopOrDispose { viewModel.onHidden() } }
     DisposableEffect(viewModel) { onDispose { viewModel.onHidden() } }
     // A gravação de voz é desta conversa: se ela sair da tela e não voltar logo (girar o aparelho a recria), a gravação é descartada.
     val voice = LocalVoiceRecording.current

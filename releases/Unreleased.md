@@ -37,6 +37,13 @@
   notification itself. A sender's picture that arrives late is added without
   ringing again. A push shown with the app closed still comes ready from the
   server, without picture or actions.
+- New option "Notificações em segundo plano", in the app settings, off by
+  default: it keeps the connection open while the app is off the screen, so
+  messages notify without push, with the server's name, pictures and the two
+  actions. It is for servers without push for this app. While it is on,
+  Android shows a permanent notification with a "Desligar" button, the app
+  uses more battery and stops receiving push from the server, and the app
+  lock locks only the screen: your accounts stay connected behind it.
 
 ## Fixes
 

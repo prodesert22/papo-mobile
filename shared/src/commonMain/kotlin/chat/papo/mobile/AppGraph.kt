@@ -5,6 +5,10 @@ import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
+import chat.papo.mobile.chat.BackgroundNotifications
+import chat.papo.mobile.chat.BackgroundService
+import chat.papo.mobile.chat.BackgroundSession
+import chat.papo.mobile.chat.BatteryExemption
 import chat.papo.mobile.chat.NotificationActionSink
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermission
@@ -12,6 +16,7 @@ import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.pausesRealtimeInBackground
 import chat.papo.mobile.chat.routeNotificationAction
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.DiagnosticLog
@@ -20,6 +25,7 @@ import chat.papo.mobile.core.crypto.KeyRing
 import chat.papo.mobile.data.db.DatabaseFactory
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.db.registry.RegistryDb
+import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.AudioAccounts
 import chat.papo.mobile.media.AudioEngineFactory
 import chat.papo.mobile.media.AudioPlayback
@@ -64,11 +70,16 @@ import chat.papo.mobile.voice.VoiceEngineFactory
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.getString
@@ -115,6 +126,10 @@ class PlatformDeps(
     val voiceClipPlayers: VoiceClipPlayerFactory? = null,
     /** Onde o diagnóstico do tempo real escreve quando alguém o liga; null onde a plataforma não tem um. */
     val realtimeLog: DiagnosticLog? = null,
+    /** O serviço em primeiro plano das "Notificações em segundo plano"; null onde a plataforma não tem, e então a opção não existe. Vale com [notifier]. */
+    val background: BackgroundService? = null,
+    /** A isenção da otimização de bateria, que a tela da opção oferece; null onde a plataforma não tem. */
+    val batteryExemption: BatteryExemption? = null,
 )
 
 /** Os textos da notificação da chamada, de `strings.xml`: o serviço da plataforma não tem texto de interface (regra 10). */
@@ -136,6 +151,9 @@ private suspend fun callNoticeTexts() = CallNoticeTexts(
 
 private val NotInPip: StateFlow<Boolean> = MutableStateFlow(false)
 
+/** O registro de push nunca fica suspenso onde a plataforma não tem as notificações em segundo plano. */
+private val NeverSuspended: StateFlow<Boolean> = MutableStateFlow(false)
+
 /** Estado do app desbloqueado: registro de contas aberto e uma sessão por conta. */
 class AppSession internal constructor(
     val accounts: AccountManager,
@@ -150,6 +168,18 @@ class AppSession internal constructor(
 ) : UnlockedSession {
     /** Em chamada o app não bloqueia sozinho nem desliga o tempo real. */
     override val busy: StateFlow<Boolean> get() = calls.active
+
+    /**
+     * A tela trancou e a sessão fica para o serviço do segundo plano: sai o que só existia para a tela. A chamada acaba (a
+     * tela dela não está mais ao alcance), a gravação e o áudio param, e nenhuma conversa conta como "na tela", para as
+     * notificações não a darem por vista. As contas, o tempo real e os bancos continuam.
+     */
+    override suspend fun onLocked() {
+        calls.leave()
+        voiceRecording?.discard()
+        audio?.stop()
+        accounts.sessionMap.value.values.forEach { it.chat.setViewing(null) }
+    }
 
     override suspend fun close() {
         calls.leave()
@@ -220,36 +250,103 @@ class AppGraph(private val platform: PlatformDeps) {
             try {
                 platform.webPlayerData?.wipe()
             } finally {
-                // Sem sessão as ações das notificações não têm como agir: saem da barra junto com o bloqueio.
-                platform.notifier?.lockActions()
+                // Sem sessão as ações das notificações não têm como agir: saem da barra junto com o bloqueio. Com o serviço do
+                // segundo plano de pé a sessão continua viva atrás da tela trancada e as ações seguem valendo (ver
+                // [notificationActions]); elas saem quando o serviço para e a sessão mantida fecha.
+                if (background?.running?.value != true) platform.notifier?.lockActions()
             }
         },
+        // Com o serviço do segundo plano de pé o bloqueio tranca só a tela (exceção à regra 7, ver `AppLock`).
+        keepWhenLocked = { background?.running?.value == true },
     )
+
+    /** O que o segundo plano precisa do bloqueio; só é lido depois que o grafo existe. */
+    private val backgroundSession = object : BackgroundSession {
+        override val lockEnabled: Boolean get() = lock.lockEnabled.value
+        override val isOpen: Boolean get() = lock.liveSession.value != null
+
+        override suspend fun openWithoutUser(): Boolean {
+            lock.start()
+            return lock.liveSession.value != null
+        }
+    }
+
+    /**
+     * O estado do tempo real de cada conta com sessão aberta, também com a tela trancada e a sessão mantida (o serviço precisa
+     * saber das contas); nulo sem sessão aberta. Não vai para a interface.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val liveLinks: Flow<List<WsState>?> = lock.liveSession.flatMapLatest<UnlockedSession?, List<WsState>?> { live ->
+        val manager = (live as? AppSession)?.accounts ?: return@flatMapLatest flowOf(null)
+        manager.sessionMap.flatMapLatest { sessions ->
+            if (sessions.isEmpty()) flowOf(emptyList()) else combine(sessions.values.map { it.chat.connection }) { it.toList() }
+        }
+    }
+
+    /** As "Notificações em segundo plano"; null onde a plataforma não tem o serviço ou as notificações. */
+    val background: BackgroundNotifications? = platform.background?.takeIf { platform.notifier != null }?.let { service ->
+        BackgroundNotifications(
+            prefs = platform.prefs,
+            service = service,
+            session = backgroundSession,
+            links = liveLinks,
+            permissionGranted = platform.notificationPermission?.granted ?: MutableStateFlow(true),
+            scope = scope,
+        )
+    }
+
+    /** A isenção da otimização de bateria que a tela da opção oferece; null onde a plataforma não tem. */
+    val batteryExemption: BatteryExemption? get() = platform.batteryExemption
+
+    /** A tela está visível; só serve para saber, quando o serviço para, se o tempo real ainda tem quem o veja. */
+    private var visible = false
+
+    init {
+        background?.let { notifications ->
+            notifications.start()
+            scope.launch {
+                notifications.running.collect { running ->
+                    if (running) return@collect
+                    // O serviço parou: a sessão que ficou com a tela trancada fecha como num bloqueio comum, e o tempo real,
+                    // sem tela nem serviço, desliga (menos numa chamada).
+                    lock.releaseKeptSession()
+                    if (!visible) currentSession()?.takeIf { pausesRealtimeInBackground(it.busy.value, serviceRunning = false) }?.accounts?.setForeground(false)
+                }
+            }
+        }
+    }
 
     private fun mediaDir(accountId: String) = "${platform.mediaDirectory}/$accountId"
 
     /** App voltou para a tela: confere o bloqueio e religa o tempo real das contas. */
     fun onForeground() {
+        visible = true
         // A pessoa pode ter mudado a permissão nas configurações do Android enquanto o app estava fora da tela.
         platform.notificationPermission?.refresh()
+        platform.batteryExemption?.refresh()
         updates.onForeground()
         lock.onForeground()
         currentSession()?.accounts?.setForeground(true)
+        background?.onForeground()
     }
 
-    /** App saiu da tela: agenda o bloqueio e desliga o tempo real. */
+    /** App saiu da tela: agenda o bloqueio e desliga o tempo real, a não ser que o serviço do segundo plano o mantenha. */
     fun onBackground() {
+        visible = false
         // Tocar em segundo plano exigiria um serviço de mídia, que o app não tem: o áudio pausa, mesmo com uma chamada aberta.
         currentSession()?.audio?.pause()
         // O Android não deixa capturar o microfone em segundo plano sem um serviço, que o app não tem: a gravação para e fica para a revisão.
         currentSession()?.voiceRecording?.onBackground()
-        currentSession()?.takeIf { !it.busy.value }?.accounts?.setForeground(false)
+        currentSession()
+            ?.takeIf { pausesRealtimeInBackground(it.busy.value, serviceRunning = background?.running?.value == true) }
+            ?.accounts?.setForeground(false)
         lock.onBackground()
     }
 
     /** Encerra o que este grafo abriu fora das sessões: a consulta de versão e o escopo. O app Android o deixa viver até o processo acabar. */
     fun close() {
         updates.close()
+        platform.background?.close()
         scope.cancel()
     }
 
@@ -258,11 +355,13 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /**
      * Quem recebe "Marcar como lida" e "Responder" das notificações: leva a ação à conta dela, ou, com o app bloqueado
-     * (sem sessão), não faz nada e pede para abrir o app ([NotificationActionOutcome.OpenApp]). Chame no escopo do grafo, a
-     * mesma thread das sessões.
+     * (sem sessão), não faz nada e pede para abrir o app ([NotificationActionOutcome.OpenApp]). Com o serviço do segundo
+     * plano de pé a sessão continua viva atrás da tela trancada (exceção à regra 7, ver `AppLock`), e é ela que atende:
+     * as ações já exigem o aparelho desbloqueado. Chame no escopo do grafo, a mesma thread das sessões.
      */
     val notificationActions = NotificationActionSink { action ->
-        routeNotificationAction(action, currentSession()?.accounts?.let { manager -> { id: String -> manager.session(id)?.notificationActions } })
+        val session = currentSession() ?: (lock.liveSession.value as? AppSession).takeIf { background?.running?.value == true }
+        routeNotificationAction(action, session?.accounts?.let { manager -> { id: String -> manager.session(id)?.notificationActions } })
     }
 
     private suspend fun openSession(keys: KeyRing): UnlockedSession = withContext(platform.dispatchers.io) {
@@ -309,6 +408,8 @@ class AppGraph(private val platform: PlatformDeps) {
             posterExtractor = platform.videoPosters,
             notifications = notifications,
             pushTokens = platform.pushTokens?.takeIf { it.available },
+            // Com as notificações em segundo plano o app avisa sozinho: o push do servidor dobraria cada aviso.
+            pushSuspended = background?.enabled ?: NeverSuspended,
             realtimeLog = platform.realtimeLog,
         )
         accounts.load()

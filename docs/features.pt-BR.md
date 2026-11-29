@@ -307,6 +307,22 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   do autor, ou a do webhook, quando o app a obtém em cerca de dois segundos; senão
   a notificação mostra a inicial e não espera. Uma foto de outro site nunca é
   buscada.
+- "Notificações em segundo plano", nas configurações do app, desligada por
+  padrão: mantém a conexão com os seus servidores aberta com o app fora da
+  tela, para as mensagens avisarem sem depender de push. Serve para um servidor
+  sem push, ou sem a credencial de push deste app. Enquanto está ligada, o
+  Android mostra a notificação permanente "Papo conectado para receber
+  notificações", com o botão "Desligar", e o app gasta mais bateria. O app
+  também tira de cada servidor o registro de push deste celular, para cada
+  mensagem avisar uma vez só; desligar a opção registra de novo. A tela oferece
+  pedir ao Android para não restringir a bateria do app: sem isso o Android
+  pode cortar a conexão com o celular parado, e as notificações atrasam.
+  Depois de reiniciar o celular, a conexão volta sozinha só quando o bloqueio
+  do app está desligado; com o bloqueio ligado, uma notificação pede para abrir
+  o app. Com esta opção ligada, o bloqueio do app tranca só a tela: as suas
+  contas continuam conectadas e as chaves delas ficam na memória atrás do
+  bloqueio, então as notificações continuam chegando e os botões delas
+  continuam funcionando, até você desligar a opção.
 - Notificações push com o app fechado ou em segundo plano, quando o servidor tem
   o push ligado e tem a credencial de push do projeto Firebase com que o app foi
   compilado: o app diz ao servidor a que projeto pertence ao se registrar, e um

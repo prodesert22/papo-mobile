@@ -12,7 +12,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-/** A `Application` do app, de onde o receptor tira o grafo: o sistema é quem cria o receptor, e não há outro caminho até lá. */
+/**
+ * A `Application` do app, de onde o receptor (e o [BootReceiver] e o [BackgroundSyncService]) tira o grafo: o sistema é quem
+ * cria cada um deles, e não há outro caminho até lá.
+ */
 interface NotificationActionHost {
     val graph: AppGraph
 }

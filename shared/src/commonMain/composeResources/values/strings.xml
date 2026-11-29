@@ -960,4 +960,27 @@
     <string name="admin_reset_copy">Copiar</string>
     <string name="admin_reset_copied">Copiado</string>
     <string name="admin_reset_copy_failed">Não foi possível copiar o link.</string>
+
+    <!-- 0.11.0 · notificações em segundo plano, sem push -->
+    <string name="settings_background">Notificações em segundo plano</string>
+    <string name="settings_background_summary_on">Ligadas</string>
+    <string name="settings_background_summary_off">Desligadas</string>
+    <string name="settings_background_body">Mantém a conexão com os servidores aberta com o app fora da tela, para avisar das mensagens sem depender de push. Mostra uma notificação permanente e gasta mais bateria.</string>
+    <string name="settings_background_push_note">Ligada, esta opção faz o servidor deixar de mandar push a este aparelho: cada mensagem avisa uma vez só.</string>
+    <string name="settings_background_lock_note">Com o bloqueio do app ligado, a tela continua pedindo a sua digital, mas a sessão e as chaves ficam na memória do aparelho enquanto estas notificações estiverem ligadas.</string>
+    <string name="settings_background_permission_needed">Para avisar das mensagens, o Papo precisa da permissão de notificações.</string>
+    <string name="settings_background_open_settings">Abrir configurações</string>
+    <string name="settings_background_status_title">Conexão</string>
+    <string name="settings_background_status_connected">Conectado desde %1$s</string>
+    <string name="settings_background_status_reconnecting">Reconectando desde %1$s</string>
+    <string name="settings_background_status_off">Sem conexão em segundo plano agora. Abra o Papo para tentar de novo.</string>
+    <string name="settings_background_battery_title">Bateria</string>
+    <string name="settings_background_battery_exempt">O Android não restringe o Papo: a conexão segue de pé com o aparelho parado.</string>
+    <string name="settings_background_battery_restricted">Sem isto o Android pode cortar a conexão com o aparelho parado, e as notificações atrasam até ele acordar. Peça para não restringir o Papo.</string>
+    <string name="settings_background_battery_action">Não restringir</string>
+    <string name="background_notice_channel">Conexão em segundo plano</string>
+    <string name="background_notice_reopen_channel">Aviso para reabrir o Papo</string>
+    <string name="background_notice_text">Papo conectado para receber notificações</string>
+    <string name="background_notice_stop">Desligar</string>
+    <string name="background_notice_reopen">Abra o Papo para voltar a receber notificações</string>
 </resources>

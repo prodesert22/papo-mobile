@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.lock_disable_prompt_title
 import chat.papo.mobile.resources.lock_enable_prompt_subtitle
@@ -22,6 +23,7 @@ import chat.papo.mobile.resources.settings_capture
 import chat.papo.mobile.resources.settings_capture_allow
 import chat.papo.mobile.resources.settings_capture_block
 import chat.papo.mobile.resources.settings_capture_body
+import chat.papo.mobile.resources.settings_background_lock_note
 import chat.papo.mobile.resources.settings_lock
 import chat.papo.mobile.resources.settings_lock_body
 import chat.papo.mobile.resources.settings_lock_failed
@@ -50,23 +52,25 @@ import chat.papo.mobile.security.UserAuthAvailability
 import chat.papo.mobile.security.secureWindow
 import chat.papo.mobile.ui.notifications.RadioChoice
 import chat.papo.mobile.ui.notifications.RadioGroup
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** Segurança e privacidade: o bloqueio do app, as capturas de tela e o que as notificações mostram. */
 @Composable
-fun SecurityScreen(lock: AppLock, notifications: NotificationPrivacy, onBack: () -> Unit) {
+fun SecurityScreen(lock: AppLock, notifications: NotificationPrivacy, background: BackgroundNotifications?, onBack: () -> Unit) {
     SettingsDetailScaffold(stringResource(Res.string.settings_privacy), onBack) {
-        LockSection(lock)
+        LockSection(lock, background)
         CaptureSection(lock)
         NotificationContentSection(notifications)
     }
 }
 
 @Composable
-private fun LockSection(lock: AppLock) {
+private fun LockSection(lock: AppLock, background: BackgroundNotifications?) {
     val scope = rememberCoroutineScope()
     val lockEnabled by lock.lockEnabled.collectAsStateWithLifecycle()
+    val backgroundOn by (background?.enabled ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
     val timeout by lock.timeout.collectAsStateWithLifecycle()
     var availability by remember { mutableStateOf(lock.userAuthAvailability()) }
     var changing by remember { mutableStateOf(false) }
@@ -105,6 +109,15 @@ private fun LockSection(lock: AppLock) {
             }
         },
     )
+    // A exceção à regra 7: com as notificações em segundo plano a tela tranca, mas a sessão e as chaves ficam na memória.
+    if (lockEnabled && backgroundOn) {
+        Text(
+            stringResource(Res.string.settings_background_lock_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsPadding, vertical = 4.dp),
+        )
+    }
     if (lockEnabled) {
         Text(
             stringResource(Res.string.settings_lock_timeout),

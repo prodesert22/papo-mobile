@@ -44,6 +44,28 @@ class SettingsEntriesTest {
     }
 
     @Test
+    fun comOServicoDoSegundoPlanoAAbaDoAplicativoOferecePertoDasNotificacoesDoAndroid() {
+        assertEquals(
+            listOf(
+                AppEntry.Appearance,
+                AppEntry.Security,
+                AppEntry.AndroidNotifications,
+                AppEntry.BackgroundNotifications,
+                AppEntry.DeviceData,
+                AppEntry.UpdateCheck,
+                AppEntry.About,
+            ),
+            appEntries(systemSettings = true, backgroundNotifications = true),
+        )
+    }
+
+    @Test
+    fun semOServicoDoSegundoPlanoAOpcaoNaoExiste() {
+        assertFalse(AppEntry.BackgroundNotifications in appEntries(systemSettings = true, backgroundNotifications = false))
+        assertFalse(AppEntry.BackgroundNotifications in appEntries(systemSettings = true))
+    }
+
+    @Test
     fun aAbaServidorDeUmaContaComSessaoTemTodosOsItensEMostraOSairPorUltimo() {
         assertEquals(
             listOf(

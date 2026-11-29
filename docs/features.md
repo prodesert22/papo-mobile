@@ -307,6 +307,21 @@ release notes in [releases/](../releases/) describe each version's changes.
   its author's picture, or the webhook's, when the app gets it within about two
   seconds; otherwise the notification shows the initial and does not wait. A
   picture on another site is never fetched.
+- "Notificações em segundo plano", in the app settings, off by default: keeps
+  the connection to your servers open while the app is off the screen, so
+  messages notify without depending on push. It is for a server without push,
+  or without the push credential of this app. While it is on, Android shows a
+  permanent "Papo conectado para receber notificações" notification, with a
+  "Desligar" button, and the app uses more battery. The app also removes this
+  phone's push registration from each server, so a message notifies once;
+  turning the option off registers again. The screen offers to ask Android not
+  to restrict the app's battery use: without that, Android may cut the
+  connection while the phone is idle and notifications arrive late. After the
+  phone restarts, the connection comes back by itself only when the app lock
+  is off; with the lock on, a notification asks you to open the app. With this
+  option on, the app lock locks only the screen: your accounts stay connected
+  and their keys stay in memory behind the lock, so notifications keep
+  arriving and their buttons keep working, until you turn the option off.
 - Push notifications with the app closed or in the background, when the server
   has push turned on and has the push credential of the Firebase project the app
   was built with: the app tells the server which project it belongs to when it

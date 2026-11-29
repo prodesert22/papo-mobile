@@ -25,7 +25,10 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -39,6 +42,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Backend falso: usuários por servidor, senha de servidor opcional, sessão por cookie. */
 internal class FakeBackend(private val serverPassword: String? = null) {
@@ -168,7 +172,12 @@ class AccountManagerTest {
         private val dispatchers = AppDispatchers(dispatcher, dispatcher, dispatcher)
         val store = AccountStore(RegistryDb(driver), dispatcher)
 
-        fun manager(scope: TestScope, notifications: SystemNotifications? = null, pushTokens: PushTokens? = null) = AccountManager(
+        fun manager(
+            scope: TestScope,
+            notifications: SystemNotifications? = null,
+            pushTokens: PushTokens? = null,
+            pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
+        ) = AccountManager(
             store = store,
             engine = backend.engine,
             prefs = prefs,
@@ -178,6 +187,7 @@ class AccountManagerTest {
             deleteLocalData = { deleted += it },
             notifications = notifications,
             pushTokens = pushTokens,
+            pushSuspended = pushSuspended,
         ).also { it.setForeground(false) } // sem tempo real: o motor falso não fala WebSocket
     }
 
@@ -380,6 +390,69 @@ class AccountManagerTest {
 
         // `bia` nunca registrou nada: o `DELETE` dela tenta o token de agora, e `ana` (outro servidor) não é tocada.
         assertEquals(listOf("PUT ana tok-1", "DELETE bia tok-1", "logout bia"), f.backend.pushLog)
+    }
+
+    // Notificações em segundo plano: o push das contas fica suspenso e volta
+
+    /** O que o servidor viu de cada conta depois de [from], sem a ordem entre contas. */
+    private fun Fixture.pushSince(from: Int) = backend.pushLog.drop(from).toSet()
+
+    @Test
+    fun ligarAOpcaoTiraOAparelhoDeCadaContaUmaVezEDesligarRegistraDeNovo() = runTest {
+        val f = Fixture(this)
+        val suspended = MutableStateFlow(false)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = suspended).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.session(ana.account.id)!!.push!!.start()
+        manager.session(bia.account.id)!!.push!!.start()
+        TestResources.settle(this) { f.backend.pushLog.size == 2 }
+
+        suspended.value = true
+        TestResources.settle(this) { f.backend.pushLog.size == 4 }
+        runCurrent()
+        assertEquals(setOf("DELETE ana tok-1", "DELETE bia tok-1"), f.pushSince(2))
+
+        suspended.value = false
+        TestResources.settle(this) { f.backend.pushLog.size == 6 }
+        assertEquals(setOf("PUT ana tok-1", "PUT bia tok-1"), f.pushSince(4))
+
+        // Cada mudança chegou uma vez a cada conta: nada além disso.
+        assertFailsWith<TimeoutCancellationException> { TestResources.waitUntil(250.milliseconds) { f.backend.pushLog.size > 6 } }
+    }
+
+    @Test
+    fun comAOpcaoLigadaUmaContaNovaNaoRegistraOAparelho() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = MutableStateFlow(true)).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+
+        manager.session(ana.account.id)!!.push!!.start()
+        runCurrent()
+
+        assertFailsWith<TimeoutCancellationException> { TestResources.waitUntil(250.milliseconds) { f.backend.pushLog.isNotEmpty() } }
+    }
+
+    @Test
+    fun sairDeUmaContaComAOpcaoLigadaNaoFazOutraDoMesmoServidorRegistrarDeNovo() = runTest {
+        val f = Fixture(this)
+        val suspended = MutableStateFlow(false)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = suspended).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.session(ana.account.id)!!.push!!.start()
+        manager.session(bia.account.id)!!.push!!.start()
+        TestResources.settle(this) { f.backend.pushLog.size == 2 }
+        suspended.value = true
+        TestResources.settle(this) { f.backend.pushLog.size == 4 }
+        runCurrent()
+
+        manager.remove(bia.account.id)
+        runCurrent()
+
+        // `bia` sai (o `DELETE` do app já tinha passado, e o de saída tenta de novo) e `ana` não registra: segue suspensa.
+        assertEquals(listOf("logout bia"), f.backend.pushLog.drop(4).filter { it.startsWith("logout") })
+        assertEquals(emptySet<String>(), f.backend.pushLog.drop(4).filter { it.startsWith("PUT") }.toSet())
     }
 
     // Conta que abre o toque numa notificação de push

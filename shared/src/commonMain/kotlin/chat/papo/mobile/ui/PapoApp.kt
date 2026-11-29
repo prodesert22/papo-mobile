@@ -103,6 +103,7 @@ import chat.papo.mobile.ui.about.LicensesScreen
 import chat.papo.mobile.ui.channel.ChannelSettingsScreen
 import chat.papo.mobile.ui.channel.ChannelSettingsViewModel
 import chat.papo.mobile.ui.settings.AccountLocalScreen
+import chat.papo.mobile.ui.settings.BackgroundNotificationsScreen
 import chat.papo.mobile.ui.settings.DeviceDataScreen
 import chat.papo.mobile.ui.settings.DevicesScreen
 import chat.papo.mobile.ui.settings.SecurityScreen
@@ -152,6 +153,10 @@ private data class ServerThemeRoute(val accountId: String)
 /** Bloqueio, capturas de tela e conteúdo das notificações. */
 @Serializable
 private data object SecurityRoute
+
+/** A opção das notificações em segundo plano, sem push. */
+@Serializable
+private data object BackgroundNotificationsRoute
 
 /** O que fica guardado neste aparelho e como. */
 @Serializable
@@ -495,12 +500,14 @@ private fun Unlocked(
                 appVersion = appVersion,
                 appTheme = appTheme,
                 updates = graph.updates,
+                background = graph.background,
                 accountId = accountId,
                 page = if (route.serverTab) SettingsPage.Server else SettingsPage.App,
                 nav = SettingsNavigation(
                     back = { navController.popBackStack() },
                     appearance = { navController.navigate(AppearanceRoute) },
                     security = { navController.navigate(SecurityRoute) },
+                    backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
@@ -516,7 +523,19 @@ private fun Unlocked(
             )
         }
         composable<SecurityRoute> {
-            SecurityScreen(lock, graph.notificationPrivacy, onBack = { navController.popBackStack() })
+            SecurityScreen(lock, graph.notificationPrivacy, graph.background, onBack = { navController.popBackStack() })
+        }
+        composable<BackgroundNotificationsRoute> {
+            // Sem o serviço na plataforma a opção não existe e esta rota nunca é aberta.
+            graph.background?.let { background ->
+                BackgroundNotificationsScreen(
+                    background,
+                    graph.batteryExemption,
+                    graph.notificationPermission,
+                    lock,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
         composable<DeviceDataRoute> {
             DeviceDataScreen(onBack = { navController.popBackStack() })
