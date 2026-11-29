@@ -58,3 +58,5 @@
 - Reading a conversation now clears its older push notifications from the
   shade, not only the one you tapped. It needs a server that tags each push
   with its conversation; on older servers nothing changes.
+- An empty notification group with the account's name no longer stays in the
+  shade after its last conversation is read or its message is deleted.

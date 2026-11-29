@@ -120,8 +120,9 @@ class AndroidSystemNotifier(
     }
 
     override fun cancelConversation(accountId: String, conversationId: String) {
-        manager.cancel(tag(accountId, conversationId), NOTIFICATION_ID)
-        dropSummaryIfAlone(accountId)
+        val tag = tag(accountId, conversationId)
+        manager.cancel(tag, NOTIFICATION_ID)
+        dropSummaryIfAlone(accountId, gone = tag)
     }
 
     override fun cancelPushes(accountId: String, conversationId: String) {
@@ -299,11 +300,14 @@ class AndroidSystemNotifier(
         manager.notify(tag, NOTIFICATION_ID, summary.build())
     }
 
-    /** Saiu a última conversa da conta: o resumo sozinho não diz nada. */
-    private fun dropSummaryIfAlone(accountId: String) {
+    /**
+     * Saiu a última conversa da conta: o resumo sozinho não diz nada. O sistema cancela de forma assíncrona, então a conversa
+     * que acabou de sair ([gone]) ainda pode vir na lista das ativas e não conta.
+     */
+    private fun dropSummaryIfAlone(accountId: String, gone: String) {
         val summary = summaryTag(accountId)
         val active = activeOf(accountId)
-        if (active.isNotEmpty() && active.all { it.tag == summary }) manager.cancel(summary, NOTIFICATION_ID)
+        if (active.any { it.tag == summary } && active.none { it.tag != summary && it.tag != gone }) manager.cancel(summary, NOTIFICATION_ID)
     }
 
     private fun activeOf(accountId: String): List<StatusBarNotification> {
