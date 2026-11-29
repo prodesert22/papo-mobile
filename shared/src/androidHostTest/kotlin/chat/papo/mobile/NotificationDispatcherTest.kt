@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.ReadMark
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.db.account.AccountDb
@@ -73,6 +74,13 @@ class NotificationDispatcherTest {
 
         override fun cancelConversation(accountId: String, conversationId: String) {
             calls += Call.Cancel(accountId, conversationId)
+        }
+
+        /** As conversas cujos pushes foram tirados, à parte das chamadas acima. */
+        val pushCancels = ArrayList<Pair<String, String>>()
+
+        override fun cancelPushes(accountId: String, conversationId: String) {
+            pushCancels += accountId to conversationId
         }
 
         override fun cancelAccount(accountId: String) = Unit
@@ -776,6 +784,38 @@ class NotificationDispatcherTest {
         val last = f.notifier.posts.last()
         assertEquals(listOf("nova"), last.messages.map { it.text })
         assertFalse(f.notifier.calls.any { it is Call.Cancel })
+    }
+
+    @Test
+    fun cadaLeituraTiraOsPushesDaConversaMesmoSobrandoMensagemNaNotificacaoDoApp() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = "velha", at = "2026-01-01T10:00:00Z"))
+        f.send(message("m2", channel = "d1", content = "nova", at = "2026-01-01T10:05:00Z"))
+        runCurrent()
+
+        f.marks.tryEmit(ReadMark("d1", "m1", "2026-01-01T10:00:00Z"))
+        runCurrent()
+        f.marks.tryEmit(ReadMark("c1", "m9", null))
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "d1", "conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun abrirAConversaTiraOsPushesDela() = runTest {
+        val f = fixture()
+
+        f.viewing.value = "c1"
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun aMarcaDoPushDeUmaConversaComecaPeloCanal() {
+        assertEquals("papo:c1:", pushTagPrefix("c1"))
+        assertTrue("papo:c1:m1".startsWith(pushTagPrefix("c1")))
+        assertFalse("papo:c10:m1".startsWith(pushTagPrefix("c1")))
     }
 
     @Test

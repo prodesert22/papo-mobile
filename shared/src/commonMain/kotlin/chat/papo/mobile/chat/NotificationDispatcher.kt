@@ -126,7 +126,14 @@ class NotificationDispatcher(
         scope.launch { for (job in outbox) runSafely(job) }
         scope.launch { events.collect(::onEvent) }
         scope.launch { readMarks.collect(::onReadMark) }
-        scope.launch { viewing.collect { id -> if (id != null) cancel(id) } }
+        scope.launch {
+            viewing.collect { id ->
+                if (id != null) {
+                    cancel(id)
+                    cancelPushes(id)
+                }
+            }
+        }
         scope.launch { inbox.state.collect { onInbox(it) } }
     }
 
@@ -287,6 +294,9 @@ class NotificationDispatcher(
     }
 
     private fun onReadMark(mark: ReadMark) {
+        // Os pushes da conversa saem a cada leitura: a marca deles não tem a hora da mensagem para comparar com a leitura,
+        // e quem lê está no fim da conversa.
+        cancelPushes(mark.channelId)
         // Sem nada guardado desta sessão a notificação pode ser de antes (o app travou e voltou): a leitura a tira.
         val conversation = conversations[mark.channelId] ?: return cancel(mark.channelId)
         val markAt = mark.createdAt?.let(::isoMicros)?.let { MessagePosition(it, mark.messageId) }
@@ -307,6 +317,11 @@ class NotificationDispatcher(
 
     private fun refreshOrCancel(conversationId: String, conversation: Conversation) {
         if (conversation.tracked.isEmpty()) cancel(conversationId) else schedulePost(conversationId)
+    }
+
+    /** Tira as notificações de push da conversa que o Android mostrou sozinho, com o app fora da tela. */
+    private fun cancelPushes(conversationId: String) {
+        outbox.trySend { notifier.cancelPushes(accountId, conversationId) }
     }
 
     private fun cancel(conversationId: String) {

@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.ConversationNotification
 import chat.papo.mobile.chat.NotificationLine
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.app_name
 import chat.papo.mobile.resources.notif_hidden_text
@@ -107,6 +108,13 @@ class AndroidSystemNotifier(
     override fun cancelConversation(accountId: String, conversationId: String) {
         manager.cancel(tag(accountId, conversationId), NOTIFICATION_ID)
         dropSummaryIfAlone(accountId)
+    }
+
+    override fun cancelPushes(accountId: String, conversationId: String) {
+        val prefix = pushTagPrefix(conversationId)
+        for (active in manager.activeNotifications) {
+            if (active.packageName == app.packageName && active.tag?.startsWith(prefix) == true) manager.cancel(active.tag, active.id)
+        }
     }
 
     override fun cancelAccount(accountId: String) {

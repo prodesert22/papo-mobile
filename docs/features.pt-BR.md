@@ -305,9 +305,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   silenciar.
 - A contagem de menções lê até 500 notificações por conta e mostra "99+" além
   disso. O que você lê em outro aparelho só chega ao celular quando o app
-  reconecta ou volta para a frente, porque o servidor não avisa; uma notificação
-  de push que já está na barra fica lá até você abrir ou dispensar. Um canal em
-  "nada" no servidor não recebe
+  reconecta ou volta para a frente, porque o servidor não avisa. As notificações
+  de push de uma conversa saem da barra quando você lê essa conversa neste
+  celular, nos servidores que marcam cada push com a conversa; num servidor que
+  não marca, e quando você lê em outro aparelho, um push que já está na barra
+  fica lá até você abrir ou dispensar. Um canal em "nada" no servidor não recebe
   notificações dele, então fica sem número.
 - Sem administração do servidor além de mudar o nome e a descrição de um
   canal.

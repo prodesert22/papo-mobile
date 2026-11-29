@@ -307,8 +307,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - The mention count reads up to 500 notifications per account and shows "99+"
   beyond that. Reading on another device reaches the phone only when the app
   reconnects or comes back to the front, because the server does not announce
-  it; a push notification already in the shade stays until you open or dismiss
-  it. A channel set to "nothing" on the server
+  it. Push notifications of a conversation leave the shade when you read that
+  conversation on this phone, on servers that tag each push with its
+  conversation; on a server that does not, and when you read on another device,
+  a push already in the shade stays until you open or dismiss it. A channel set
+  to "nothing" on the server
   gets no notifications from it, so it shows no count.
 - No server administration beyond renaming a channel and changing its
   description.

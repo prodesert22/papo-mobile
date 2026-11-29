@@ -60,6 +60,12 @@ data class ConversationNotification(
 )
 
 /**
+ * O começo da marca (`tag`) que o servidor põe na notificação de push de cada mensagem da conversa [conversationId]:
+ * `papo:<canal>:<mensagem>`. Cada mensagem tem a sua, e as de uma conversa se acham por este começo.
+ */
+fun pushTagPrefix(conversationId: String): String = "papo:$conversationId:"
+
+/**
  * Notificações do sistema (a área de notificações do aparelho). A implementação mora na plataforma, e quem decide se
  * uma mensagem notifica é o [NotificationDispatcher]; aqui só se mostra e se tira. Todas as operações têm como chave a
  * conta, nunca só a conversa.
@@ -73,6 +79,13 @@ interface SystemNotifier {
 
     /** Tira a notificação da conversa [conversationId] da conta [accountId], se existe. */
     fun cancelConversation(accountId: String, conversationId: String)
+
+    /**
+     * Tira as notificações de push da conversa [conversationId] que o sistema mostrou sozinho (as que o servidor marcou
+     * com [pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o mesmo id em outra conta
+     * só existiria no mesmo servidor, onde é a mesma conversa. Push de servidor que não marca as notificações não é tirado.
+     */
+    fun cancelPushes(accountId: String, conversationId: String)
 
     /** Tira todas as notificações da conta [accountId]; os canais dela continuam. */
     fun cancelAccount(accountId: String)
