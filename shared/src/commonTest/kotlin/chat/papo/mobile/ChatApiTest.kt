@@ -679,6 +679,41 @@ class ChatApiTest {
     }
 
     @Test
+    fun anexoEmFluxoEntregaOCorpoEmPedacosComOTamanhoAnunciado() = runTest {
+        val content = ByteArray(300_000) { (it % 251).toByte() }
+        val seen = mutableListOf<Recorded>()
+        val api = api(seen) { respond(content, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, content.size.toString())) }
+
+        val (size, read) = api.attachmentStream("f1") { body, size ->
+            val buffer = ByteArray(8_192)
+            val out = mutableListOf<Byte>()
+            while (true) {
+                val n = body.readAvailable(buffer, 0, buffer.size)
+                if (n < 0) break
+                for (i in 0 until n) out += buffer[i]
+            }
+            size to out.toByteArray()
+        }
+
+        assertEquals(content.size.toLong(), size)
+        assertContentEquals(content, read)
+        assertEquals("/attachments/f1", seen.single().request.url.encodedPath)
+    }
+
+    @Test
+    fun anexoEmFluxoComErroNaoEntregaCorpoNenhum() = runTest {
+        val api = api(mutableListOf()) {
+            json("""{"type":"t","title":"Proibido","status":403,"detail":"sem acesso"}""", HttpStatusCode.Forbidden)
+        }
+        var read = false
+
+        val error = assertFailsWith<ApiException> { api.attachmentStream("f1") { _, _ -> read = true } }
+
+        assertTrue(error.isForbidden)
+        assertFalse(read)
+    }
+
+    @Test
     fun anexoSemQuemAcompanheNaoMudaNada() = runTest {
         val api = api(mutableListOf()) { respond(byteArrayOf(4, 5, 6), HttpStatusCode.OK) }
         assertContentEquals(byteArrayOf(4, 5, 6), api.attachment("f1"))

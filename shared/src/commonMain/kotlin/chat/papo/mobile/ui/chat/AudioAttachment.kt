@@ -78,6 +78,7 @@ import chat.papo.mobile.resources.msg_download
 import chat.papo.mobile.resources.video_download_failed
 import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.media.failureActions
+import chat.papo.mobile.ui.media.LocalChatTransfers
 import chat.papo.mobile.ui.media.rememberAttachmentDownload
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -146,7 +147,8 @@ private fun AudioPlayerCard(
         audio.stateOf(track.key).collect { value = it }
     }
     val speed by audio.speed.collectAsState()
-    val download = rememberAttachmentDownload(session, attachment)
+    // Na conversa, o progresso e o cancelar ficam no popup dela; o cartão só mostra que baixa.
+    val download = rememberAttachmentDownload(session, attachment, LocalChatTransfers.current)
     val failure = mine?.failure
     // 410: o anexo foi bloqueado pela moderação. Gravá-lo troca o cartão pelo aviso.
     LaunchedEffect(failure) {

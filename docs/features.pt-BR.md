@@ -533,10 +533,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   vídeo** e o **Compartilhar vídeo** estão no menu de quando você segura a
   mensagem e na barra de cima do player em tela cheia. Áudios se
   salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
-  cartão ou em tela cheia. Enquanto um arquivo baixa para ser salvo ou
-  compartilhado, o botão vira um anel que enche e a barra de cima mostra quanto
-  já chegou ("12,3 MB de 33,1 MB"). Salvar ou compartilhar um vídeo o lê inteiro
-  para a memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
+  cartão ou em tela cheia. No visualizador, enquanto um arquivo baixa para ser
+  salvo ou compartilhado, o botão vira um anel que enche e a barra de cima
+  mostra quanto já chegou ("12,3 MB de 33,1 MB"). Numa conversa, o **Baixar** de
+  um arquivo ou áudio e o **Baixar vídeo** ou **Compartilhar vídeo** do menu da
+  mensagem mostram um popup flutuante com o nome do arquivo, uma barra de quanto
+  já chegou e **Cancelar**; cancelar não deixa nada em Downloads. Salvar grava
+  direto em Downloads conforme o arquivo chega, então arquivos grandes também se
+  salvam; compartilhar um vídeo ainda o lê inteiro para a memória, então um muito
+  grande pode falhar. O cartão de um vídeo
   segue a proporção do quadro da capa, então um vídeo sem tamanho vindo do
   servidor não mostra mais barras dos lados.
 - Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para

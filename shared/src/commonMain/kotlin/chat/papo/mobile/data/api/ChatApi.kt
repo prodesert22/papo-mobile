@@ -6,6 +6,9 @@ import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.contentLength
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -352,6 +355,17 @@ class ChatApi(private val client: PapoClient) {
         if (!response.status.isSuccess()) throw response.toApiException()
         return response.readRawBytes()
     }
+
+    /**
+     * O arquivo do anexo [fileId] em fluxo, sem juntá-lo inteiro na memória: [read] recebe o corpo enquanto ele chega e o
+     * tamanho que o servidor anunciou (null sem `Content-Length`), e o pedido fica aberto até [read] voltar. Uma resposta de
+     * erro vira [ApiException] antes de [read].
+     */
+    suspend fun <T> attachmentStream(fileId: String, read: suspend (body: ByteReadChannel, size: Long?) -> T): T =
+        http.prepareGet { url(path("/attachments/$fileId")) }.execute { response ->
+            if (!response.status.isSuccess()) throw response.toApiException()
+            read(response.bodyAsChannel(), response.contentLength())
+        }
 
     suspend fun attachmentThumbnail(fileId: String): ByteArray = bytes("/attachments/$fileId/thumbnail")
 

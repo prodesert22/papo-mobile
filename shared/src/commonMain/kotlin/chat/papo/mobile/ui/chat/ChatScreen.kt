@@ -239,7 +239,12 @@ import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.media.ChatTransfers
+import chat.papo.mobile.ui.media.LocalChatTransfers
+import chat.papo.mobile.ui.media.TransferPopup
 import chat.papo.mobile.ui.media.saveAttachment
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.CompositionLocalProvider
 import chat.papo.mobile.ui.media.shareAttachment
 import chat.papo.mobile.ui.components.OfflineIcon
 import chat.papo.mobile.ui.components.PapoDropdownMenu
@@ -372,6 +377,8 @@ fun ChatScreen(
     val filePlatform = LocalPlatformUi.current
     val fileScope = rememberCoroutineScope()
     var fileNotice by remember { mutableStateOf<StringResource?>(null) }
+    // Os downloads pedidos na conversa (Baixar de arquivo e áudio, Baixar e Compartilhar vídeo): popup com barra e cancelar.
+    val transfers = remember(fileScope) { ChatTransfers(fileScope) { fileNotice = it } }
     // Muda a cada resposta começada (deslizando ou pelo menu): o compositor põe o foco no campo e abre o teclado.
     var replyFocus by remember { mutableIntStateOf(0) }
     val startReply: (Message) -> Unit = { message ->
@@ -710,7 +717,7 @@ fun ChatScreen(
                         val everyoneAuthor = authorCanEveryone(permissions, message.authorId, message.webhookId)
                         // Só quem o app conhece tem perfil: mensagem de webhook e autor removido não levam a nada.
                         val profileId = message.authorId?.takeIf { message.webhookId == null && it in users }
-                        Column {
+                        MessageColumn(transfers) {
                             if (newDay && (older != null || state.reachedStart)) DaySeparator(message)
                             MessageItem(
                                 session = session,
@@ -854,6 +861,7 @@ fun ChatScreen(
                     }
                     state.error?.let { error -> NoticeBar(error.text(), viewModel::dismissError) }
                     fileNotice?.let { notice -> NoticeBar(stringResource(notice)) { fileNotice = null } }
+                    TransferPopup(transfers)
                 }
                 // Num trecho antigo quem leva de volta ao fim é a `OlderHistoryBar`.
                 if (!detached && (unseen > 0 || farFromBottom)) {
@@ -936,12 +944,14 @@ fun ChatScreen(
             onShowReactors = { message.reactions.firstOrNull()?.let { reactorsOf = ReactorsRequest(message.id, it) } },
             videos = message.attachments.filter(::isSavableVideo),
             onSaveVideo = { attachment ->
-                fileScope.launch {
-                    fileNotice = if (saveAttachment(filePlatform, session, message.id, attachment)) Res.string.viewer_saved else Res.string.viewer_save_failed
+                transfers.start("save:${message.id}:${attachment.id}", attachment.fileName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
+                    saveAttachment(filePlatform, session, message.id, attachment, onProgress)
                 }
             },
             onShareVideo = { attachment ->
-                fileScope.launch { if (!shareAttachment(filePlatform, session, message.id, attachment)) fileNotice = Res.string.viewer_share_failed }
+                transfers.start("share:${message.id}:${attachment.id}", attachment.fileName, done = null, failed = Res.string.viewer_share_failed) { onProgress ->
+                    shareAttachment(filePlatform, session, message.id, attachment, onProgress)
+                }
             },
         )
     }
@@ -1092,6 +1102,12 @@ private fun OlderHistoryBar(busy: Boolean, onLatest: () -> Unit) {
             TextButton(onClick = onLatest, enabled = !busy) { Text(stringResource(Res.string.chat_go_to_latest)) }
         }
     }
+}
+
+/** Uma mensagem da lista, com os downloads da conversa ([LocalChatTransfers]) à mão dos cartões de arquivo e de áudio dela. */
+@Composable
+private fun MessageColumn(transfers: ChatTransfers, content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(LocalChatTransfers provides transfers) { Column(content = content) }
 }
 
 @Composable

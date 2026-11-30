@@ -532,13 +532,17 @@ release notes in [releases/](../releases/) describe each version's changes.
   name or **Baixar** line; the video's **Baixar vídeo** and **Compartilhar
   vídeo** are in the menu you get by holding the message, and in the full-screen
   player's top bar. Audio is saved with **Baixar**. Videos from links are
-  not in the viewer: they play in their card or full screen. While a file
-  downloads to be saved or shared, its button turns into a ring that fills up
-  and the top bar shows how much arrived ("12.3 MB of 33.1 MB"). Saving or
-  sharing a video reads it whole into memory, so a very large one may fail. A
-  video card
-  takes the proportion of the video's cover frame, so a video with no size from
-  the server no longer shows side bars.
+  not in the viewer: they play in their card or full screen. In the viewer,
+  while a file downloads to be saved or shared, its button turns into a ring
+  that fills up and the top bar shows how much arrived ("12.3 MB of 33.1 MB").
+  In a conversation, **Baixar** on a file or audio and **Baixar vídeo** or
+  **Compartilhar vídeo** in the message menu show a floating popup with the
+  file name, a bar of how much arrived and **Cancelar**; cancelling leaves
+  nothing in Downloads. Saving goes straight to Downloads as the file arrives,
+  so large files are saved too; sharing a video still reads it whole into
+  memory, so a very large one may fail. A video card takes the proportion of
+  the video's cover frame, so a video with no size from the server no longer
+  shows side bars.
 - A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
   The location is removed from JPEG photos (the GPS data of the EXIF) and from
   MP4 and MOV videos (the `©xyz` and `loci` boxes of the `moov`, up to 16 MB of

@@ -10,6 +10,7 @@ import chat.papo.mobile.media.ImageReducer
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PlaybackFailure
 import chat.papo.mobile.voice.VideoTrackHandle
+import io.ktor.utils.io.ByteReadChannel
 
 /** O que a interface precisa da plataforma e não existe no Compose comum. */
 interface PlatformUi {
@@ -66,6 +67,13 @@ interface PlatformUi {
 
     /** Grava um arquivo na pasta de downloads do usuário. */
     suspend fun saveToDownloads(name: String, mimeType: String, bytes: ByteArray): Boolean
+
+    /**
+     * Grava na pasta de downloads o que vem de [source], em pedaços, sem juntar o arquivo inteiro na memória: serve a arquivos
+     * grandes. [onCopied] recebe quantos bytes já foram gravados. O arquivo só aparece para os outros apps quando termina; se a
+     * leitura falha ou é cancelada, o que foi gravado é apagado. Devolve se gravou tudo.
+     */
+    suspend fun saveToDownloads(name: String, mimeType: String, source: ByteReadChannel, onCopied: (Long) -> Unit): Boolean
 
     /**
      * Decodifica [bytes] em memória, sem criar arquivo, e reduz o lado maior a [maxPx] (nunca amplia).

@@ -8,7 +8,16 @@
   button turns into a ring that fills up and the top bar shows how much has
   arrived, such as "12,3 MB de 33,1 MB".
 
+- In a conversation, **Baixar** on a file or audio and **Baixar vídeo** or
+  **Compartilhar vídeo** in the message menu show a floating popup with the
+  file name, a bar of how much has arrived and a **Cancelar** button.
+
 ## Fixes
+
+- Saving a large file with **Baixar** or **Salvar** could fail for lack of
+  memory, because the whole file was read before being written. It now goes
+  straight to Downloads as it arrives, and a cancelled or failed download
+  leaves nothing there.
 
 - Opening a video full screen and closing it again no longer downloads it again
   from the start: full screen takes over the card's player, with what it had
