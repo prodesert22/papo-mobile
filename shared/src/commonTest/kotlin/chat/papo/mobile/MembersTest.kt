@@ -1,10 +1,14 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.ChannelGrant
 import chat.papo.mobile.chat.MemberListing
 import chat.papo.mobile.chat.MemberStatus
+import chat.papo.mobile.chat.PermissionSnapshot
 import chat.papo.mobile.chat.Presence
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.groupMembers
+import chat.papo.mobile.chat.membersOf
+import chat.papo.mobile.chat.restrictsReading
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -274,5 +278,156 @@ class MembersTest {
         val statuses = found(users, "an", presence).members.associate { it.user.username to it.status }
 
         assertEquals(mapOf("ana" to MemberStatus.Busy, "anabela" to MemberStatus.Offline, "anita" to MemberStatus.Away), statuses)
+    }
+
+    // Membros de um canal
+
+    private val channel = "c-1"
+
+    private fun grant(role: String, read: Boolean, voice: Boolean = false) =
+        ChannelGrant(roleId = role, read = read, send = false, delete = false, voice = voice)
+
+    /** Dono "owner" conhecido e todos os cargos conhecidos, a menos que o teste diga o contrário. */
+    private fun access(
+        grants: Map<String, List<ChannelGrant>>?,
+        userRoles: Map<String, Set<String>> = emptyMap(),
+        ownerKnown: Boolean = true,
+        usersComplete: Boolean = true,
+    ) = PermissionSnapshot(
+        ownerId = "owner",
+        ownerKnown = ownerKnown,
+        roles = emptyMap(),
+        userRoles = userRoles,
+        usersComplete = usersComplete,
+        grants = grants,
+    )
+
+    private val everyone = listOf(user("owner", "dona"), user("ana", "ana"), user("bia", "bia"))
+
+    private fun readers(snapshot: PermissionSnapshot, channelId: String? = channel, users: List<User> = everyone) =
+        membersOf(channelId, users, snapshot).map { it.id }
+
+    @Test
+    fun donoDoServidorEListadoEmCanalRestritoSemCargo() {
+        val snapshot = access(mapOf(channel to listOf(grant("r-ler", read = true))))
+
+        assertEquals(listOf("owner"), readers(snapshot))
+    }
+
+    @Test
+    fun canalAbertoListaTodos() {
+        val snapshot = access(mapOf(channel to emptyList()))
+
+        assertEquals(listOf("owner", "ana", "bia"), readers(snapshot))
+    }
+
+    @Test
+    fun cargoComLeituraListaEOutroSemEntradaOuSemLeituraSai() {
+        val snapshot = access(
+            mapOf(channel to listOf(grant("r-ler", read = true), grant("r-so-envia", read = false))),
+            userRoles = mapOf("ana" to setOf("r-ler"), "bia" to setOf("r-so-envia")),
+        )
+
+        assertEquals(listOf("owner", "ana"), readers(snapshot))
+    }
+
+    @Test
+    fun cargoSemEntradaNoCanalNaoConcedeNada() {
+        val snapshot = access(
+            mapOf(channel to listOf(grant("r-ler", read = true))),
+            userRoles = mapOf("ana" to setOf("r-outro")),
+        )
+
+        assertEquals(listOf("owner"), readers(snapshot))
+    }
+
+    @Test
+    fun canalDeVozUsaALeituraENaoAEntradaNaChamada() {
+        val snapshot = access(
+            mapOf(channel to listOf(grant("r-ler", read = true), grant("r-voz", read = false, voice = true))),
+            userRoles = mapOf("ana" to setOf("r-ler"), "bia" to setOf("r-voz")),
+        )
+
+        assertEquals(listOf("owner", "ana"), readers(snapshot))
+    }
+
+    @Test
+    fun usuarioSemCargosConhecidosContinuaNaLista() {
+        val snapshot = access(
+            mapOf(channel to listOf(grant("r-ler", read = true))),
+            userRoles = mapOf("ana" to setOf("r-ler")),
+            usersComplete = false,
+        )
+
+        assertEquals(listOf("owner", "ana", "bia"), readers(snapshot))
+    }
+
+    @Test
+    fun semSaberQuemEODonoNinguemSai() {
+        val snapshot = access(mapOf(channel to listOf(grant("r-ler", read = true))), ownerKnown = false)
+
+        assertEquals(listOf("owner", "ana", "bia"), readers(snapshot))
+    }
+
+    @Test
+    fun semCanalAbertoTodosFicam() {
+        val snapshot = access(mapOf(channel to listOf(grant("r-ler", read = true))))
+
+        assertEquals(listOf("owner", "ana", "bia"), readers(snapshot, channelId = null))
+    }
+
+    @Test
+    fun canalSemEntradasConhecidasComoUmaDmListaTodos() {
+        val snapshot = access(mapOf(channel to listOf(grant("r-ler", read = true))))
+
+        assertEquals(listOf("owner", "ana", "bia"), readers(snapshot, channelId = "dm-1"))
+    }
+
+    @Test
+    fun semPermissoesLidasTodosFicam() {
+        assertEquals(listOf("owner", "ana", "bia"), readers(PermissionSnapshot.EMPTY))
+    }
+
+    @Test
+    fun aListaAcompanhaAMudancaDeCargosEDeEntradas() {
+        val restricted = mapOf(channel to listOf(grant("r-ler", read = true)))
+        val before = access(restricted, userRoles = mapOf("ana" to setOf("r-ler")))
+        assertEquals(listOf("owner", "ana"), readers(before))
+
+        val roleGained = before.copy(userRoles = before.userRoles + ("bia" to setOf("r-ler")))
+        assertEquals(listOf("owner", "ana", "bia"), readers(roleGained))
+
+        val roleLost = roleGained.copy(userRoles = roleGained.userRoles + ("ana" to emptySet()))
+        assertEquals(listOf("owner", "bia"), readers(roleLost))
+
+        val opened = roleLost.copy(grants = mapOf(channel to emptyList()))
+        assertEquals(listOf("owner", "ana", "bia"), readers(opened))
+    }
+
+    @Test
+    fun buscaEContagemTrabalhamSobreOsMembrosDoCanal() {
+        val snapshot = access(
+            mapOf(channel to listOf(grant("r-ler", read = true))),
+            userRoles = mapOf("ana" to setOf("r-ler")),
+        )
+
+        val listing = groupMembers(membersOf(channel, everyone, snapshot), emptyMap(), "", me) as MemberListing.Grouped
+        val search = groupMembers(membersOf(channel, everyone, snapshot), emptyMap(), "bia", me) as MemberListing.Found
+
+        assertEquals(2, listing.total)
+        assertEquals(2, listing.sections.sumOf { it.count })
+        assertEquals(2, search.total)
+        assertTrue(search.isEmpty)
+    }
+
+    @Test
+    fun restricaoDeLeituraSoComEntradasConhecidas() {
+        val restricted = access(mapOf(channel to listOf(grant("r-ler", read = true))))
+
+        assertTrue(restrictsReading(channel, restricted))
+        assertFalse(restrictsReading(channel, access(mapOf(channel to emptyList()))))
+        assertFalse(restrictsReading("dm-1", restricted))
+        assertFalse(restrictsReading(null, restricted))
+        assertFalse(restrictsReading(channel, PermissionSnapshot.EMPTY))
     }
 }

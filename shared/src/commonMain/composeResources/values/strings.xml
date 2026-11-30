@@ -413,6 +413,7 @@
         <item quantity="one">%1$d membro</item>
         <item quantity="other">%1$d membros</item>
     </plurals>
+    <string name="members_channel_readers">Quem pode ver #%1$s</string>
     <string name="members_search">Buscar membro</string>
     <string name="members_none">Ninguém encontrado.</string>
     <string name="members_section_online">Disponível — %1$d</string>

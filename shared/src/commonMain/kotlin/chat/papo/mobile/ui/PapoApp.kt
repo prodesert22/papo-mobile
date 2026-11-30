@@ -843,7 +843,7 @@ private fun ParkedChatContent(
         // A gaveta fica dentro da conversa: o voltar do sistema a fecha antes de fechar o painel.
         val members = rememberDrawerState(DrawerValue.Closed)
         val membersScope = rememberCoroutineScope()
-        MembersDrawer(session = accountSession, state = members, onOpenProfile = openProfile) {
+        MembersDrawer(session = accountSession, channelId = chat.channelId, state = members, onOpenProfile = openProfile) {
             ChatScreen(
                 session = accountSession,
                 viewModel = vm,

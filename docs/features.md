@@ -217,9 +217,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation, to open their profile: banner, avatar, presence, status, roles,
   description and the date they joined. From the profile you can open a direct
   conversation with them or copy their `@username`.
-- A member list for the server: the button at the top of a channel opens a panel
-  from the right edge with everyone grouped by presence and a search by name.
-  Tap a person to open their profile.
+- A member list for the channel: the button at the top of a channel opens a panel
+  from the right edge with the people who can read that channel, grouped by
+  presence, and a search by name. A channel open to everyone lists the whole
+  server; a restricted one says "Quem pode ver #canal" and lists the owner and
+  the roles allowed to read it, updated as roles change. While the app still
+  does not know someone's roles, that person stays on the list. Tap a person to
+  open their profile.
 - Edit your own profile: nickname, status message, description and typing
   phrase, with your avatar and banner chosen from the gallery through a pencil button
   on each image, laid out like a profile card. A picked picture opens an editor where you
@@ -449,8 +453,6 @@ release notes in [releases/](../releases/) describe each version's changes.
   and the server does not check the current password, so the app only asks you
   to confirm. The check on the new password in the app is basic (8 characters, a
   capital letter and a symbol); the server may ask for more.
-- The member list shows everyone on the server, not only the people who can read
-  the channel you are in.
 - A webhook's avatar is shown when it is stored on the server or, for a message
   that brings its own author picture (a bridge from Discord, for instance), when
   that picture is on Discord's image servers (`cdn.discordapp.com`,

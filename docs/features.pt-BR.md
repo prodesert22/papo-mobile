@@ -216,9 +216,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversa direta, para abrir o perfil: banner, avatar, presença, recado, cargos,
   descrição e a data em que a pessoa entrou. Do perfil dá para abrir uma conversa
   direta com ela ou copiar o `@usuário`.
-- Lista de membros do servidor: o botão no topo de um canal abre um painel que
-  entra pela borda direita, com todos agrupados por presença e busca por nome.
-  Toque em alguém para abrir o perfil.
+- Lista de membros do canal: o botão no topo de um canal abre um painel que
+  entra pela borda direita, com quem pode ler aquele canal, agrupado por
+  presença, e busca por nome. Um canal aberto a todos lista o servidor inteiro;
+  um restrito diz "Quem pode ver #canal" e lista o dono e os cargos que podem
+  lê-lo, atualizado quando os cargos mudam. Enquanto o app ainda não sabe os
+  cargos de alguém, a pessoa fica na lista. Toque em alguém para abrir o perfil.
 - Edição do próprio perfil: apelido, recado, descrição e frase de digitação, com
   avatar e banner escolhidos da galeria por um lápis sobre cada imagem, no formato
   de um cartão de perfil. A imagem escolhida abre um editor em que você move, amplia
@@ -446,8 +449,6 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   não confere a senha atual, então o app só pede confirmação. A checagem da senha
   nova no app é básica (8 caracteres, uma maiúscula e um símbolo); o servidor pode
   exigir mais.
-- A lista de membros mostra todos do servidor, não só quem pode ler o canal em
-  que você está.
 - O avatar de um webhook aparece quando está guardado no servidor ou, numa
   mensagem que traz a própria imagem de autor (uma ponte do Discord, por
   exemplo), quando essa imagem está nos servidores de imagens do Discord
