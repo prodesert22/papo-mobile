@@ -6,6 +6,7 @@ import chat.papo.mobile.data.api.OutgoingFile
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -21,6 +22,7 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /** Por que uma mensagem não saiu: o servidor recusou ou ela nem chegou até ele. */
 enum class SendFailure {
@@ -136,11 +138,19 @@ fun matchPending(
  *  - qualquer falha, ou resposta que não se sabe se criou a mensagem, pausa a fila daquele canal;
  *  - nada é reenviado sozinho (o POST não tem chave de idempotência, e um 429 pede calma): só [retry].
  *
+ * Com um [store], as mensagens sem anexos sobrevivem ao fim da sessão: [restore] as devolve à fila na abertura
+ * da próxima. O que estava na fila ([PendingStatus.Queued]) nunca saiu e segue; o que estava saindo
+ * ([PendingStatus.Sending]) pode ter chegado e vira [PendingStatus.Uncertain]; o resto fica como estava. Para um
+ * [PendingStatus.Queued] guardado nunca ter saído de fato, o disco já diz "saindo" antes de o primeiro byte
+ * de uma mensagem sair (ver [send]). Nada sai antes de [restore] terminar, para a ordem dos canais valer.
+ *
  * Use da thread da sessão, como o resto do [ChatStore]; só o progresso do envio chega de outra.
  */
 class Outbox(
     private val scope: CoroutineScope,
     private val now: () -> Instant = { Clock.System.now() },
+    /** Onde a fila fica guardada entre sessões; nulo, ela vive só na memória. */
+    private val store: OutboxStore? = null,
     /** Envia a mensagem e guarda o resultado. Chama o segundo argumento a cada avanço do envio dos bytes. */
     private val deliver: suspend (PendingMessage, (sent: Long, total: Long?) -> Unit) -> Unit,
 ) {
@@ -149,14 +159,54 @@ class Outbox(
     /** Em ordem de envio, de todos os canais. */
     val pending: StateFlow<List<PendingMessage>> = _pending.asStateFlow()
 
-    private var sequence = 0
     private val pumping = HashSet<String>()
     private val flights = HashMap<String, Flight>()
 
+    /** Vale quando a fila do disco já foi lida; sem [store] não há o que esperar. */
+    private val restored = CompletableDeferred<Unit>().also { if (store == null) it.complete(Unit) }
+
+    /**
+     * Devolve à fila as mensagens que a sessão anterior deixou no disco, antes das que o usuário já mandou nesta,
+     * e põe a fila para andar. Chame uma vez por sessão; sem [store] não faz nada.
+     */
+    suspend fun restore() {
+        val store = store ?: return
+        try {
+            val stored = try {
+                store.load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return // o banco não leu: segue só com a memória, sem gravar por cima do que ficou lá
+            }
+            val saved = stored.map { if (it.status == PendingStatus.Sending) it.copy(status = PendingStatus.Uncertain) else it }
+            _pending.update { current ->
+                val known = current.mapTo(HashSet()) { it.localId }
+                saved.filter { it.localId !in known } + current
+            }
+            // Direto, sem [persist]: ainda não vale. Leva ao disco o que era Sending (agora Uncertain) e o que foi mandado durante a leitura.
+            store.save(_pending.value)
+        } finally {
+            restored.complete(Unit)
+        }
+        _pending.value.map { it.channelId }.distinct().forEach(::pump)
+    }
+
+    /**
+     * Grava já o que ainda espera o disco e só volta quando ele tem o estado mais novo. Quem fecha a sessão chama
+     * antes de fechar o banco: as gravações do [store] rodam no escopo da sessão e o fechamento as cancela, então
+     * uma mensagem mandada instantes antes do bloqueio ainda não estaria no disco e se perderia.
+     */
+    suspend fun flush() {
+        store?.flush()
+    }
+
     /** Põe a mensagem no fim da fila do canal; ela sai assim que chegar a vez. Devolve o id local dela. */
     fun enqueue(channelId: String, content: String, replyToId: String?, files: List<OutgoingFile>): String {
-        val entry = PendingMessage("local-${++sequence}", channelId, content.trim(), replyToId, files, now())
+        // Aleatório: o id também vai para o disco, e um contador que recomeça a cada sessão repetiria os de antes.
+        val entry = PendingMessage("local-${Uuid.random()}", channelId, content.trim(), replyToId, files, now())
         _pending.update { it + entry }
+        persist()
         pump(channelId)
         return entry.localId
     }
@@ -204,16 +254,27 @@ class Outbox(
 
     private fun find(localId: String) = _pending.value.firstOrNull { it.localId == localId }
 
-    private fun update(localId: String, change: (PendingMessage) -> PendingMessage) =
+    private fun update(localId: String, change: (PendingMessage) -> PendingMessage) {
         _pending.update { list -> list.map { if (it.localId == localId) change(it) else it } }
+        persist()
+    }
 
-    private fun remove(localId: String) = _pending.update { list -> list.filterNot { it.localId == localId } }
+    private fun remove(localId: String) {
+        _pending.update { list -> list.filterNot { it.localId == localId } }
+        persist()
+    }
+
+    /** Entrega a fila ao disco. Só depois de [restore]: antes, ela não tem o que o disco guarda e o apagaria. */
+    private fun persist() {
+        if (restored.isCompleted) store?.save(_pending.value)
+    }
 
     /** Garante que há quem envie a fila do canal. A fila só anda enquanto a primeira do canal espera a vez. */
     private fun pump(channelId: String) {
         if (!pumping.add(channelId)) return
         scope.launch {
             try {
+                restored.await()
                 while (true) {
                     val next = _pending.value.firstOrNull { it.channelId == channelId }
                     if (next == null || next.status != PendingStatus.Queued) break
@@ -230,6 +291,11 @@ class Outbox(
         val upload = UploadProgress()
         // Com todos os tamanhos conhecidos o corpo tem total e a barra começa em zero; senão ela fica indeterminada (null).
         update(id) { it.copy(status = PendingStatus.Sending, progress = if (it.files.isEmpty() || it.files.any { f -> f.size == null }) null else 0f) }
+        // O disco precisa dizer "saindo" antes de o primeiro byte sair: se o processo morrer no meio do envio, a próxima
+        // sessão não pode achar a mensagem ainda na fila e mandá-la de novo. Com anexos nada vai ao disco.
+        if (entry.files.isEmpty()) store?.flush()
+        // Enquanto o disco gravava, o usuário pode ter retirado a mensagem, ou o tempo real a ter confirmado: não há mais o que mandar.
+        if (find(id)?.status != PendingStatus.Sending) return
         try {
             supervisorScope {
                 // O envio roda à parte para ser cancelado sozinho, sem levar a fila junto.
@@ -263,10 +329,14 @@ class Outbox(
     /** O progresso só vira estado a cada 1%, para um arquivo grande não refazer a tela milhares de vezes. */
     private fun publishProgress(localId: String, upload: UploadProgress) {
         val fraction = upload.fraction ?: return
-        update(localId) {
-            val shown = it.progress ?: 0f
-            val advance = fraction - shown >= PROGRESS_STEP || (fraction >= 1f && shown < 1f)
-            if (it.status == PendingStatus.Sending && advance) it.copy(progress = fraction) else it
+        // Sem [update]: o progresso só existe com anexos, que não vão ao disco, e esta chamada vem de outra thread.
+        _pending.update { list ->
+            list.map {
+                if (it.localId != localId) return@map it
+                val shown = it.progress ?: 0f
+                val advance = fraction - shown >= PROGRESS_STEP || (fraction >= 1f && shown < 1f)
+                if (it.status == PendingStatus.Sending && advance) it.copy(progress = fraction) else it
+            }
         }
     }
 

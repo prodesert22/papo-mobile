@@ -9,6 +9,13 @@
   #canal" line, and everyone in a channel open to all. It follows role changes
   while it is open.
 
+## Messages
+
+- Text messages waiting to be sent are no longer lost when the app locks or
+  closes. One that had not left goes out after you unlock; one that was
+  leaving comes back as unconfirmed, for you to send again or discard.
+  Messages with files are still lost.
+
 ## Fixes
 
 - Taking a photo with "Câmera" could close the app by itself: on Android 11

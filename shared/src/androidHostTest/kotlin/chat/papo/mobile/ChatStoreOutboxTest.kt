@@ -1,7 +1,10 @@
 package chat.papo.mobile
 
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.ChatStore
+import chat.papo.mobile.chat.OutboxStore
+import chat.papo.mobile.chat.PendingMessage
 import chat.papo.mobile.chat.PendingStatus
 import chat.papo.mobile.chat.SendFailure
 import chat.papo.mobile.data.api.ChatApi
@@ -21,8 +24,14 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,6 +49,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A fila de envio de ponta a ponta no [chat.papo.mobile.chat.ChatStore]: pedidos HTTP de verdade (motor
@@ -483,6 +493,185 @@ class ChatStoreOutboxTest {
         assertNull(chat.storedMessage("c2", "m1")) // de outro canal
         assertNull(chat.storedMessage("c1", "nao-existe"))
         assertTrue(requests.isEmpty())
+    }
+
+    /** Um escopo de sessão que o teste pode cancelar: é o que o bloqueio faz ao fechar a sessão. */
+    private fun TestScope.sessionScope() = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+
+    /** Abre uma sessão sobre [db]: ao reabrir o mesmo banco, a fila que a anterior deixou nele volta. */
+    private fun TestScope.openSession(db: AccountDb, scope: CoroutineScope): ChatStore {
+        val client = PapoClient(engine, ServerUrl("https://papo.test"), MemoryCookieStore("jwt"))
+        return ChatStore(
+            myUserId = "u1",
+            db = db,
+            api = ChatApi(client),
+            ws = WsClient(client, scope),
+            scope = scope,
+            io = StandardTestDispatcher(testScheduler),
+        ).also { it.conversationOpened("c1") }
+    }
+
+    private fun AccountDb.storedOutbox() = OutboxStore.decode(metaQueries.get(OutboxStore.KEY).executeAsOneOrNull())
+
+    @Test
+    fun mensagemQueEstavaSaindoQuandoASessaoFechouVoltaIncertaENaoSaiDeNovo() = runTest {
+        val db = AccountDb(TestResources.driver())
+        val closing = sessionScope()
+        val before = openSession(db, closing)
+        holdAll()
+        val gate = hold("oi") // a resposta nunca chega: o bloqueio fecha a sessão no meio do envio
+        before.enqueue("c1", "oi", null, emptyList())
+        started.receive()
+        assertEquals(listOf<PendingStatus>(PendingStatus.Sending), db.storedOutbox().map { it.status }) // já no disco antes da resposta
+        closing.cancel()
+
+        val after = openSession(db, backgroundScope)
+        after.outbox.first { it.isNotEmpty() }
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertEquals(listOf<PendingStatus>(PendingStatus.Uncertain), after.outbox.value.map { it.status })
+        assertEquals(1, posts.get()) // nada saiu sozinho
+
+        // O histórico traz a mensagem: ela foi criada, então a entrada some, do vídeo e do disco, sem outro envio.
+        historyPage = page("criada", "oi", Clock.System.now().toString())
+        after.refreshLatest("c1")
+        runCurrent()
+        assertTrue(after.outbox.value.isEmpty())
+        assertTrue(db.storedOutbox().isEmpty())
+        assertEquals(1, posts.get())
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun aMensagemQueEsperavaNaFilaSaiUmaVezSoDepoisQueAIncertaEResolvida() = runTest {
+        val db = AccountDb(TestResources.driver())
+        val closing = sessionScope()
+        val before = openSession(db, closing)
+        holdAll()
+        val gate = hold("a")
+        before.enqueue("c1", "a", null, emptyList())
+        before.enqueue("c1", "b", null, emptyList())
+        started.receive()
+        closing.cancel()
+
+        val after = openSession(db, backgroundScope)
+        after.outbox.first { it.size == 2 }
+        advanceTimeBy(1.hours)
+        runCurrent()
+        // A incerta segura a de trás, como numa sessão só.
+        assertEquals(listOf(PendingStatus.Uncertain, PendingStatus.Queued), after.outbox.value.map { it.status })
+        assertEquals(1, posts.get())
+
+        historyPage = page("criada", "a", Clock.System.now().toString())
+        after.refreshLatest("c1")
+        assertEquals("b", started.receive())
+        after.outbox.first { it.isEmpty() }
+        advanceTimeBy(1.hours)
+        runCurrent()
+
+        assertEquals(2, posts.get()) // a e b, cada uma uma vez
+        assertTrue(db.storedOutbox().isEmpty())
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun mensagemQueNuncaSaiuSaiUmaVezSoAoReabrirEOSucessoLimpaODisco() = runTest {
+        val db = AccountDb(TestResources.driver())
+        val at = Clock.System.now()
+        db.metaQueries.put(
+            OutboxStore.KEY,
+            OutboxStore.encode(listOf(PendingMessage("local-antiga", "c1", "x", null, emptyList(), at, PendingStatus.Queued))),
+        )
+
+        val chat = openSession(db, backgroundScope)
+        assertEquals("x", started.receive())
+        chat.outbox.first { it.isEmpty() }
+        runCurrent()
+
+        assertEquals(1, posts.get())
+        assertEquals(listOf("x"), chat.messages("c1", 10).first().map { it.content })
+        assertTrue(db.storedOutbox().isEmpty())
+
+        // Uma terceira sessão não tem o que reenviar.
+        val again = openSession(db, sessionScope())
+        runCurrent()
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertTrue(again.outbox.value.isEmpty())
+        assertEquals(1, posts.get())
+    }
+
+    @Test
+    fun mensagemRecusadaVoltaRecusadaComOTextoDoServidorENaoSaiSozinha() = runTest {
+        val db = AccountDb(TestResources.driver())
+        val closing = sessionScope()
+        val before = openSession(db, closing)
+        behavior = { problem(HttpStatusCode.UnprocessableEntity, "não pode") }
+        before.enqueue("c1", "oi", null, emptyList())
+        before.outbox.first { it.firstOrNull()?.status is PendingStatus.Failed }
+        runCurrent() // a gravação do estado novo
+        closing.cancel()
+
+        val after = openSession(db, backgroundScope)
+        after.outbox.first { it.isNotEmpty() }
+        advanceTimeBy(1.hours)
+        runCurrent()
+
+        assertEquals(listOf<PendingStatus>(PendingStatus.Failed(SendFailure.Rejected, "não pode")), after.outbox.value.map { it.status })
+        assertEquals(1, posts.get())
+    }
+
+    @Test
+    fun mensagemComAnexoFicaSoNaMemoriaEOTextoDeQuemNaoTemSegueNoDisco() = runTest {
+        val db = AccountDb(TestResources.driver())
+        val chat = openSession(db, backgroundScope)
+        holdAll()
+        val gate = hold("com arquivo")
+        chat.enqueue("c1", "com arquivo", null, listOf(file()))
+        chat.enqueue("c1", "só texto", null, emptyList()) // espera atrás da primeira
+        started.receive()
+        runCurrent()
+
+        assertEquals(2, chat.outbox.value.size)
+        assertEquals(listOf("só texto"), db.storedOutbox().map { it.content })
+        assertTrue("com arquivo" !in db.metaQueries.get(OutboxStore.KEY).executeAsOne())
+        gate.complete(Unit)
+    }
+
+    /**
+     * O fechamento do bloqueio como é no app: threads de verdade, um banco em arquivo e, ao fechar a sessão,
+     * `scope.cancel()` e o banco fechado logo em seguida; a sessão nova abre o mesmo arquivo no mesmo processo.
+     */
+    @Test
+    fun fecharASessaoNoMesmoProcessoDevolveAMensagemQueEstavaSaindo() = runTest {
+        val file = java.io.File.createTempFile("outbox", ".db").also { it.deleteOnExit() }
+        fun open(create: Boolean) = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}").also { if (create) AccountDb.Schema.create(it) }
+        fun session(driver: JdbcSqliteDriver, scope: CoroutineScope): ChatStore {
+            val client = PapoClient(engine, ServerUrl("https://papo.test"), MemoryCookieStore("jwt"))
+            return ChatStore("u1", AccountDb(driver), ChatApi(client), WsClient(client, scope), scope, Dispatchers.IO)
+        }
+        withContext(Dispatchers.Default) {
+            holdAll()
+            val gate = hold("oi") // sem rede: o envio fica pendurado
+            val closing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val firstDriver = open(create = true)
+            session(firstDriver, closing).enqueue("c1", "oi", null, emptyList())
+            withTimeout(10.seconds) { started.receive() }
+
+            closing.cancel() // AccountSession.close()
+            firstDriver.close()
+
+            val reopened = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val secondDriver = open(create = false)
+            val after = session(secondDriver, reopened)
+            withTimeout(10.seconds) { after.outbox.first { it.isNotEmpty() } }
+
+            assertEquals(listOf<PendingStatus>(PendingStatus.Uncertain), after.outbox.value.map { it.status })
+            assertEquals(1, posts.get())
+            gate.complete(Unit)
+            reopened.cancel()
+            secondDriver.close()
+        }
     }
 
     private fun page(id: String, content: String, at: String) =

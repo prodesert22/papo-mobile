@@ -124,6 +124,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   mesmas sugestões com `:` de uma mensagem.
 - As mensagens aparecem assim que você as envia e saem uma de cada vez; a que
   falha fica com o motivo e um botão para reenviar, e nunca é reenviada sozinha.
+  As mensagens de texto que ainda esperam sobrevivem ao app travar ou fechar
+  (guardadas no banco cifrado da conta): a que não tinha saído sai depois que
+  você desbloqueia, e a que estava saindo volta sem confirmação, para você
+  reenviar ou descartar, porque ela pode já estar no servidor.
 - Um rascunho para cada conversa, com a mensagem que você estava respondendo.
 - Anexe fotos e vídeos da galeria, ou qualquer arquivo, com prévia antes de
   enviar; GIFs, figurinhas e imagens do teclado ou coladas também entram como
@@ -489,8 +493,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   fotos JPEG, e só os dados de GPS do EXIF: outros formatos, e a localização
   escrita em outro lugar do arquivo (XMP, notas do fabricante), vão como estão.
   O que vem do teclado tem limite de 20 MB por item.
-- Mensagens que esperam para sair e arquivos anexados a um rascunho se perdem
-  quando o app trava ou fecha.
+- Mensagens com arquivos que esperam para sair e arquivos anexados a um
+  rascunho se perdem quando o app trava ou fecha; só as mensagens de texto
+  ficam guardadas.
 - Não dá para gravar uma mensagem de voz durante uma chamada de voz, e sair do
   app para a gravação: ela fica guardada para você ouvir e enviar quando voltar.
   Ela é descartada quando você sai da conversa ou o app trava. A permissão do

@@ -767,7 +767,8 @@ class ChatStore(
 
     // Fila de envio
 
-    private val queue = Outbox(scope) { message, onProgress -> deliver(message, onProgress) }
+    /** As mensagens sem anexos ficam no banco cifrado da conta e voltam à fila na próxima sessão ([Outbox.restore]). */
+    private val queue = Outbox(scope, store = OutboxStore(meta, scope, io)) { message, onProgress -> deliver(message, onProgress) }
 
     /** Pedidos de releitura dos canais; o `debounce` junta os que chegam em rajada (um `channel_update` por permissão mudada). */
     private val channelRefreshRequests = RequestChannel<Unit>(RequestChannel.CONFLATED)
@@ -776,6 +777,7 @@ class ChatStore(
     init {
         scope.launch { refreshChannelsOnRequest() }
         scope.launch { forgetUnreadableChannels() }
+        scope.launch { queue.restore() }
     }
 
     @OptIn(FlowPreview::class)
@@ -785,6 +787,9 @@ class ChatStore(
 
     /** O que o usuário mandou e o servidor ainda não confirmou, de todos os canais, na ordem do envio. */
     val outbox: StateFlow<List<PendingMessage>> get() = queue.pending
+
+    /** Leva ao banco a fila de envio que ainda espera gravação; a sessão chama antes de fechar o banco ([Outbox.flush]). */
+    suspend fun flushOutbox() = queue.flush()
 
     /** Põe a mensagem na fila de envio do canal, que segue mesmo se a tela sair. Devolve o id local dela. */
     fun enqueue(channelId: String, content: String, replyTo: String?, files: List<OutgoingFile>): String =

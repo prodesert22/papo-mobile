@@ -124,7 +124,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   offers the same `:` suggestions as a message.
 - Messages show as soon as you send them and go out one at a time; one that
   fails stays with the reason and a button to send it again, and is never sent
-  again on its own.
+  again on its own. Text messages still waiting survive the app locking or
+  closing (kept in the account's encrypted database): one that had not left
+  goes out after you unlock, and one that was leaving comes back as unconfirmed,
+  for you to send again or discard, because it may already be on the server.
 - A draft for each conversation, with the message you were replying to.
 - Attach photos and videos from the gallery, or any file, with a preview before
   sending; GIFs, stickers and images from the keyboard or pasted come in as
@@ -492,8 +495,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   from JPEG photos only, and only the GPS data of the EXIF: other formats, and
   location written elsewhere in the file (XMP, maker notes), go as they are.
   Items from the keyboard are limited to 20 MB each.
-- Messages waiting to be sent, and files attached to a draft, are lost when the
-  app locks or closes.
+- Messages with files waiting to be sent, and files attached to a draft, are
+  lost when the app locks or closes; only text messages are kept.
 - A voice message cannot be recorded during a voice call, and leaving the app
   stops the recording: it is kept to listen to and send when you come back. It
   is discarded when you leave the conversation or the app locks. The microphone

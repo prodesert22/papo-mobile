@@ -233,6 +233,8 @@ class AppSession internal constructor(
         } catch (e: Exception) {
             // perde só a última escolha
         }
+        // Antes de fechar os bancos: uma mensagem mandada instantes antes do bloqueio ainda espera a gravação, e fechar a cancela.
+        accounts.flushOutboxes()
         accounts.close()
         scope.cancel()
         registry.close()

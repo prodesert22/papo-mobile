@@ -192,6 +192,22 @@ class AccountManager(
     /** Grava já o que ainda espera o escritor (antes de fechar o registro). */
     suspend fun flushAppearance() = writePendingAppearance()
 
+    /**
+     * Grava já a fila de envio de cada conta (antes de [close], que fecha os bancos): o que o usuário mandou instantes antes
+     * do bloqueio ainda pode esperar a gravação, que o fechamento cancelaria. Uma conta que falha não impede as outras.
+     */
+    suspend fun flushOutboxes() = withContext(NonCancellable) {
+        sessions.value.values.forEach { session ->
+            try {
+                session.chat.flushOutbox()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Sem isto a mensagem volta só se já estava gravada; o fechamento da sessão não pode parar por isso.
+            }
+        }
+    }
+
     private suspend fun writePendingAppearance() = appearanceWriter.withLock {
         val labels = pendingLabels.getAndUpdate { emptyMap() }
         val colors = pendingColors.getAndUpdate { emptyMap() }
