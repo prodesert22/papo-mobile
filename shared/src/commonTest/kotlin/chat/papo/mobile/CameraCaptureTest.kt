@@ -1,7 +1,10 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.media.CameraItem
+import chat.papo.mobile.media.RecordedVideo
 import chat.papo.mobile.media.capturedPhoto
+import chat.papo.mobile.media.decideVideo
+import chat.papo.mobile.media.videoFileName
 import chat.papo.mobile.media.cameraItem
 import chat.papo.mobile.media.photoFileName
 import io.ktor.utils.io.readRemaining
@@ -51,6 +54,41 @@ class CameraCaptureTest {
 
         assertNull(file.preview(72))
         assertEquals(72, asked)
+    }
+
+    @Test
+    fun onomeDoVideoTemADataEAHoraLocaisComZeros() {
+        assertEquals("video-20260102-030405.mp4", videoFileName(Instant.parse("2026-01-02T03:04:05Z"), TimeZone.UTC))
+        assertEquals("video-20261128-233000.mp4", videoFileName(Instant.parse("2026-11-29T02:30:00Z"), TimeZone.of("America/Sao_Paulo")))
+    }
+
+    @Test
+    fun valeAEntradaDoAppSeTemBytesMesmoQueACameraDevolvaOutroEndereco() {
+        assertEquals(RecordedVideo.Own("meu"), decideVideo(completed = true, own = "meu", ownHasBytes = true, returned = null))
+        assertEquals(RecordedVideo.Own("meu"), decideVideo(completed = true, own = "meu", ownHasBytes = true, returned = "meu"))
+        assertEquals(RecordedVideo.Own("meu"), decideVideo(completed = true, own = "meu", ownHasBytes = true, returned = "outro"))
+    }
+
+    @Test
+    fun entradaVaziaDoAppUsaOEnderecoDevolvidoSeForOutro() {
+        // A câmera ignorou o endereço de saída e gravou em outro lugar.
+        assertEquals(RecordedVideo.Returned("outro"), decideVideo(completed = true, own = "meu", ownHasBytes = false, returned = "outro"))
+        // O app nem conseguiu criar a entrada, mas a câmera devolveu um vídeo.
+        assertEquals(RecordedVideo.Returned("outro"), decideVideo(completed = true, own = null, ownHasBytes = false, returned = "outro"))
+    }
+
+    @Test
+    fun semBytesNemOutroEnderecoNaoHaVideo() {
+        assertEquals(RecordedVideo.None, decideVideo(completed = true, own = "meu", ownHasBytes = false, returned = null))
+        // O endereço devolvido é o da própria entrada vazia: não é "outro".
+        assertEquals(RecordedVideo.None, decideVideo(completed = true, own = "meu", ownHasBytes = false, returned = "meu"))
+        assertEquals(RecordedVideo.None, decideVideo<String>(completed = true, own = null, ownHasBytes = false, returned = null))
+    }
+
+    @Test
+    fun desistirNuncaAnexaNada() {
+        assertEquals(RecordedVideo.Cancelled, decideVideo(completed = false, own = "meu", ownHasBytes = true, returned = "outro"))
+        assertEquals(RecordedVideo.Cancelled, decideVideo<String>(completed = false, own = null, ownHasBytes = false, returned = null))
     }
 
     @Test

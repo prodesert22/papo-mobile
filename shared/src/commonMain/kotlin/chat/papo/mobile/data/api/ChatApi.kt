@@ -20,7 +20,9 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
+import chat.papo.mobile.media.carriesMp4Location
 import chat.papo.mobile.media.withoutLocation
+import chat.papo.mobile.media.withoutMp4Location
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -368,7 +370,8 @@ class ChatApi(private val client: PapoClient) {
 /**
  * Abre os arquivos de um envio, que o motor HTTP lê na thread dele, e é quem os fecha: uma leitura interrompida
  * (cancelamento, rede que caiu) não fecha o fluxo do provedor. Guarda a falha do primeiro arquivo que não abriu. Um JPEG
- * sai sem a localização do EXIF (ver [withoutLocation]), seja qual for a origem dele: galeria, arquivo, teclado ou câmera.
+ * sai sem a localização do EXIF (ver [withoutLocation]), e um MP4 ou MOV sem a da caixa `©xyz` ou `loci` (ver
+ * [withoutMp4Location]), seja qual for a origem dele: galeria, arquivo, teclado ou câmera. Nos dois o tamanho não muda.
  */
 private class OpenedFiles {
     @Volatile var failure: FileUnavailableException? = null
@@ -388,10 +391,12 @@ private class OpenedFiles {
             throw FileUnavailableException(file.name, e).also { failure = failure ?: it }
         }
         channels += channel
-        if (!file.mimeType.equals(JPEG_TYPE, ignoreCase = true)) return channel
         // A cópia falha longe do motor, que pode encontrar o canal já fechado e tomá-lo por terminado: a falha fica guardada aqui.
-        return scrubbing.withoutLocation(channel) { cause ->
-            failure = failure ?: cause.fileFailure() ?: FileUnavailableException(file.name, cause)
+        val onFailure = { cause: Throwable -> failure = failure ?: cause.fileFailure() ?: FileUnavailableException(file.name, cause) }
+        return when {
+            file.mimeType.equals(JPEG_TYPE, ignoreCase = true) -> scrubbing.withoutLocation(channel, onFailure)
+            carriesMp4Location(file.mimeType) -> scrubbing.withoutMp4Location(channel, onFailure)
+            else -> channel
         }
     }
 

@@ -146,6 +146,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   text in the message field and its files go in the same message. Pictures
   given as a link are not loaded by the phone in the preview: the server
   downloads them when the message is sent. One embed per message.
+- Record a video from the clip menu with **Vídeo**: it opens the phone's camera
+  app for up to 150 seconds and 100 MB, and the video comes back as an
+  attachment. The camera saves it in the phone's gallery, in `Movies/Papo`,
+  like any video you record; giving up removes that entry.
 - Take a photo from the clip menu with **Câmera**: it opens the phone's camera
   app, and the photo comes back as an attachment. The photo is kept only in
   memory until it is sent, never as a file on the phone, and may have up to
@@ -499,10 +503,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Save and share in the viewer cover images and GIFs, attached or from link
   previews; videos and audio are saved with **Baixar**. Videos from links are not
   in the viewer: they play in their card or full screen.
-- The camera in the attachment menu takes photos only, not videos, and a photo
-  over 20 MB is refused (use "Foto ou vídeo" for it). The location is removed
-  from JPEG photos only, and only the GPS data of the EXIF: other formats, and
-  location written elsewhere in the file (XMP, maker notes), go as they are.
+- A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
+  The location is removed from JPEG photos (the GPS data of the EXIF) and from
+  MP4 and MOV videos (the `©xyz` and `loci` boxes of the `moov`, up to 16 MB of
+  it): other formats, and location written elsewhere in the file (XMP, maker
+  notes, iPhone `mdta` keys), go as they are.
   Items from the keyboard are limited to 20 MB each.
 - Messages with files waiting to be sent, and files attached to a draft, are
   lost when the app locks or closes; only text messages are kept.

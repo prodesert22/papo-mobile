@@ -1094,7 +1094,11 @@
     <string name="camera_problem_blocked">A câmera está bloqueada para o Papo. Libere a permissão nas configurações do aparelho.</string>
     <string name="camera_problem_too_large">A foto é grande demais para anexar direto da câmera. Tire-a e escolha-a em Foto ou vídeo.</string>
     <string name="camera_problem_failed">Não foi possível anexar a foto. Tente de novo.</string>
-    <string name="camera_capture_notice">Aguardando a foto da câmera</string>
+    <string name="attach_video">Vídeo</string>
+    <string name="attach_video_in_call">Vídeo (indisponível com a câmera ligada na chamada)</string>
+    <string name="camera_problem_video_denied">O Papo precisa da câmera para gravar o vídeo. Toque em Vídeo de novo para permitir.</string>
+    <string name="camera_problem_video_failed">Não foi possível anexar o vídeo. Se a câmera o gravou, ele está na galeria: escolha-o em Foto ou vídeo.</string>
+    <string name="camera_capture_notice">Aguardando a foto ou o vídeo da câmera</string>
 
     <!-- 0.11.0 · administração: webhooks -->
     <string name="webhooks_new">Novo webhook</string>

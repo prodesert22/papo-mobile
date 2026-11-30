@@ -27,10 +27,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- O item Câmera dos anexos só aparece se há um aplicativo que tire fotos; no Android 11 em diante a consulta precisa ser declarada. -->
+    <!-- Os itens Câmera e Vídeo dos anexos só aparecem se há um aplicativo que tire fotos e um que grave vídeos; no Android 11 em diante a consulta precisa ser declarada. -->
     <queries>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
     </queries>
 

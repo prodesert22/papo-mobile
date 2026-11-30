@@ -146,6 +146,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversa. O texto do campo de mensagem e os arquivos dele vão na mesma
   mensagem. Imagens dadas por link não são carregadas pelo celular na prévia:
   o servidor as baixa quando a mensagem é enviada. Um embed por mensagem.
+- Grave um vídeo pelo menu do clipe com **Vídeo**: abre o app de câmera do
+  celular por até 150 segundos e 100 MB, e o vídeo volta como anexo. A câmera o
+  salva na galeria do celular, em `Movies/Papo`, como qualquer vídeo que você
+  grava; desistir apaga essa entrada.
 - Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
   celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
   nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão
@@ -497,10 +501,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
   de prévias de links; vídeos e áudios se salvam com **Baixar**. Vídeos de links
   não entram no visualizador: tocam no cartão ou em tela cheia.
-- A câmera do menu de anexos tira só fotos, não vídeos, e uma foto acima de
-  20 MB é recusada (use "Foto ou vídeo" para ela). A localização é tirada só de
-  fotos JPEG, e só os dados de GPS do EXIF: outros formatos, e a localização
-  escrita em outro lugar do arquivo (XMP, notas do fabricante), vão como estão.
+- Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para
+  ela). A localização é tirada de fotos JPEG (os dados de GPS do EXIF) e de
+  vídeos MP4 e MOV (as caixas `©xyz` e `loci` da `moov`, até 16 MB dela):
+  outros formatos, e a localização escrita em outro lugar do arquivo (XMP,
+  notas do fabricante, chaves `mdta` do iPhone), vão como estão.
   O que vem do teclado tem limite de 20 MB por item.
 - Mensagens com arquivos que esperam para sair e arquivos anexados a um
   rascunho se perdem quando o app trava ou fecha; só as mensagens de texto

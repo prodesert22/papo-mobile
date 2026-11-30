@@ -80,12 +80,16 @@ import chat.papo.mobile.resources.attach_problem_file_too_large
 import chat.papo.mobile.resources.attach_problem_too_many
 import chat.papo.mobile.resources.attach_problem_total_too_large
 import chat.papo.mobile.resources.attach_unavailable
+import chat.papo.mobile.resources.attach_video
+import chat.papo.mobile.resources.attach_video_in_call
 import chat.papo.mobile.resources.attach_voice
 import chat.papo.mobile.resources.attach_voice_in_call
 import chat.papo.mobile.resources.camera_problem_blocked
 import chat.papo.mobile.resources.camera_problem_denied
 import chat.papo.mobile.resources.camera_problem_failed
 import chat.papo.mobile.resources.camera_problem_too_large
+import chat.papo.mobile.resources.camera_problem_video_denied
+import chat.papo.mobile.resources.camera_problem_video_failed
 import chat.papo.mobile.resources.chat_attach
 import chat.papo.mobile.resources.chat_remove_attachment
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -108,11 +112,11 @@ private val NO_CAMERA_IN_CALL: StateFlow<Boolean> = MutableStateFlow(false)
 
 /**
  * O clipe do compositor: abre um menu com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
- * na primeira vez; só aparece onde há câmera), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
+ * na primeira vez; só aparece onde há câmera), o vídeo (o mesmo, gravando um vídeo que fica na galeria e é anexado de lá), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
  * de armazenamento), o seletor de arquivos e, com [onRecordVoice], a gravação de um áudio (que pede o microfone). [freeSlots]
  * são as vagas que restam na mensagem, o teto do seletor de fotos; o que passar disso é recusado com aviso por quem recebe
  * os arquivos. Sem [voiceAvailable] (o microfone é de uma chamada) o item de gravar aparece desligado, e com [cameraInCall]
- * (a câmera é da chamada) o da câmera também. [onCameraProblem] recebe o que impediu a foto de chegar. Com [onEmbed] o menu
+ * (a câmera é da chamada) o da câmera e o do vídeo também. [onCameraProblem] recebe o que impediu a foto ou o vídeo de chegar. Com [onEmbed] o menu
  * leva também ao editor de embed.
  */
 @Composable
@@ -131,6 +135,8 @@ internal fun AttachButton(
     val pickFile = platform.rememberFilePicker(onFiles)
     val takePhoto = platform.rememberCameraCapture(onPhoto = { onFiles(listOf(it)) }, onProblem = onCameraProblem)
     val camera = cameraItem(available = takePhoto != null, cameraInCall = cameraInCall)
+    val recordVideo = platform.rememberVideoCapture(onVideo = { onFiles(listOf(it)) }, onProblem = onCameraProblem)
+    val video = cameraItem(available = recordVideo != null, cameraInCall = cameraInCall)
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) {
@@ -146,6 +152,18 @@ internal fun AttachButton(
                     onClick = {
                         open = false
                         takePhoto?.invoke()
+                    },
+                )
+            }
+            if (video != CameraItem.Hidden) {
+                val videoFree = video == CameraItem.Enabled
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (videoFree) Res.string.attach_video else Res.string.attach_video_in_call)) },
+                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null) },
+                    enabled = videoFree,
+                    onClick = {
+                        open = false
+                        recordVideo?.invoke()
                     },
                 )
             }
@@ -225,6 +243,8 @@ internal fun AttachmentProblem.text(): String = when (this) {
             CameraProblem.Blocked -> Res.string.camera_problem_blocked
             CameraProblem.TooLarge -> Res.string.camera_problem_too_large
             CameraProblem.Failed -> Res.string.camera_problem_failed
+            CameraProblem.VideoDenied -> Res.string.camera_problem_video_denied
+            CameraProblem.VideoFailed -> Res.string.camera_problem_video_failed
         },
     )
 }

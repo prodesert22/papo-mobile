@@ -140,6 +140,18 @@ class PhotoCaptureStore(
         return capture.token
     }
 
+    /**
+     * Uma gravação de vídeo começou. A câmera do sistema grava na galeria e devolve só o endereço do vídeo, então nada fica na
+     * memória do app: só [inFlight] sobe, para o serviço e a espera do bloqueio valerem também para o vídeo (o resultado
+     * precisa voltar para a atividade). Uma captura de foto que ficou aberta é apagada. [cancel] encerra a espera.
+     */
+    @Synchronized
+    fun beginVideo() {
+        active?.buffer?.close()
+        active = null
+        _inFlight.value = true
+    }
+
     private val _inFlight = MutableStateFlow(false)
 
     /** Há uma captura em curso: a câmera do sistema está (ou esteve há pouco) na frente do app, a pedido dele. */
@@ -174,7 +186,10 @@ class PhotoCaptureStore(
         return PhotoFinish.Taken(buffer.take())
     }
 
-    /** Descarta a captura em curso e os bytes dela: a pessoa desistiu, o app travou ou os dados locais foram apagados. */
+    /**
+     * Descarta a captura em curso e os bytes dela: a pessoa desistiu, o app travou ou os dados locais foram apagados. Também
+     * encerra a espera de um vídeo ([beginVideo]), que não tem bytes aqui.
+     */
     @Synchronized
     fun cancel() {
         active?.buffer?.close()
