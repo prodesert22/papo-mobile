@@ -521,8 +521,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor não serve mais que isso: uma prévia personalizada com miniatura e
   imagem mostra só a miniatura.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
-  de prévias de links; vídeos e áudios se salvam com **Baixar**. Vídeos de links
-  não entram no visualizador: tocam no cartão ou em tela cheia.
+  de prévias de links, e para vídeos anexados (a barra de cima do visualizador
+  mostra o nome do arquivo com o tamanho em letra menor logo abaixo); o cartão
+  de um vídeo na conversa não tem a linha com o nome e **Baixar**. Áudios se
+  salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
+  cartão ou em tela cheia. Salvar ou compartilhar um vídeo o lê inteiro para a
+  memória, então um arquivo muito grande pode falhar.
 - Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para
   ela). A localização é tirada de fotos JPEG (os dados de GPS do EXIF) e de
   vídeos MP4 e MOV (as caixas `©xyz` e `loci` da `moov`, até 16 MB dela):

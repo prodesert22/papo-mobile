@@ -104,6 +104,7 @@ import chat.papo.mobile.resources.viewer_saved
 import chat.papo.mobile.resources.viewer_share
 import chat.papo.mobile.resources.viewer_share_failed
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.components.PlatformImage
 import chat.papo.mobile.ui.components.VideoPlayerState
 import chat.papo.mobile.ui.components.rememberMediaImage
@@ -271,11 +272,14 @@ internal fun MediaViewer(session: AccountSession, message: Message, viewing: Vie
                 title = current.title,
                 counter = if (items.size > 1) stringResource(Res.string.viewer_counter, page + 1, items.size) else null,
                 onDismiss = onDismiss,
+                subtitle = when (current) {
+                    is ViewerItem.Video -> current.attachment.sizeBytes
+                    is ViewerItem.Image -> current.attachment.sizeBytes
+                    is ViewerItem.EmbedImage -> 0L
+                }.takeIf { it > 0 }?.let(::formatBytes),
             ) {
-                if (current !is ViewerItem.Video) {
-                    ActionButton(saveAction, Icons.Filled.Download, Res.string.viewer_save)
-                    ActionButton(shareAction, Icons.Filled.Share, Res.string.viewer_share)
-                }
+                ActionButton(saveAction, Icons.Filled.Download, Res.string.viewer_save)
+                ActionButton(shareAction, Icons.Filled.Share, Res.string.viewer_share)
             }
         }
         notice?.let { Notice(it, Modifier.align(Alignment.BottomCenter)) }
@@ -312,13 +316,17 @@ private fun ViewerWindow(onDismiss: () -> Unit, content: @Composable BoxScope.()
     }
 }
 
-/** A barra de cima dos visualizadores: fechar, o título e, se houver, o contador e as ações, sobre um degradê escuro que lê sobre qualquer mídia. */
+/**
+ * A barra de cima dos visualizadores: fechar, o título (com, se houver, o [subtitle] logo abaixo, em letra menor: o tamanho do
+ * arquivo), o contador e as ações, sobre um degradê escuro que lê sobre qualquer mídia.
+ */
 @Composable
 internal fun ViewerTopBar(
     title: String,
     counter: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -334,6 +342,7 @@ internal fun ViewerTopBar(
         }
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
             if (counter != null) Text(counter, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
         }
         actions()
@@ -409,9 +418,9 @@ private suspend fun originalBytes(session: AccountSession, messageId: String, at
 private class ExportFile(val name: String, val mimeType: String, val bytes: ByteArray)
 
 /**
- * A imagem de [item] para exportar, ou null se não deu para obtê-la (ou se a página não é uma imagem). O anexo sai pelo
- * original e o embed pela imagem do cache cifrado da conta, que o cartão já encheu: nada em disco antes de a pessoa
- * escolher o destino.
+ * O que [item] exporta (a imagem ou o vídeo da página), ou null se não deu para obtê-lo. O anexo de imagem sai pelo
+ * original e o embed pela imagem do cache cifrado da conta, que o cartão já encheu; o vídeo vem do servidor. Nada em disco antes
+ * de a pessoa escolher o destino.
  */
 private suspend fun exportFile(session: AccountSession, messageId: String, item: ViewerItem): ExportFile? = when (item) {
     is ViewerItem.Image -> originalBytes(session, messageId, item.attachment.id)
@@ -420,7 +429,9 @@ private suspend fun exportFile(session: AccountSession, messageId: String, item:
         val file = embedImageFile(item.embed, bytes)
         ExportFile(file.fileName, file.mimeType, bytes)
     }
-    is ViewerItem.Video -> null
+    // O vídeo vem inteiro do servidor, como o Baixar do cartão de arquivo, e só vai para a memória: sem cópia no cache nem em disco.
+    is ViewerItem.Video -> session.guardGone(messageId, item.attachment.id) { session.api.attachment(item.attachment.id) }
+        .let { ExportFile(item.attachment.fileName, item.attachment.mimeType, it) }
 }
 
 /** A imagem do embed [embedId], do cache cifrado da conta (o cartão a pôs lá) ou, se saiu dele, do servidor. */

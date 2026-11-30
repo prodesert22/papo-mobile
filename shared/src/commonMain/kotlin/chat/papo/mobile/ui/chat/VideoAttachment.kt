@@ -7,8 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,13 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,7 +36,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.data.api.AttachmentDto
@@ -55,14 +50,10 @@ import chat.papo.mobile.media.posterSource
 import chat.papo.mobile.media.videoCardAspect
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_sensitive
-import chat.papo.mobile.resources.msg_download
-import chat.papo.mobile.resources.video_download_failed
 import chat.papo.mobile.resources.video_poster_loading
-import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.components.rememberMediaImage
 import chat.papo.mobile.ui.media.VideoHost
 import chat.papo.mobile.ui.media.cardKey
-import chat.papo.mobile.ui.media.rememberAttachmentDownload
 import org.jetbrains.compose.resources.stringResource
 
 /** Medidas máximas do cartão do vídeo na lista: as mesmas da imagem. */
@@ -92,7 +83,6 @@ internal fun VideoAttachment(
     // A chave inclui o estado: virar sensível depois de aberto esconde de novo.
     val sensitive = moderationView(attachment.moderationStatus) == ModerationView.Sensitive
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
-    val download = rememberAttachmentDownload(session, attachment)
     val aspect = videoCardAspect(media.width, media.height, attachment.thumbnailWidth, attachment.thumbnailHeight)
     val source = posterSource(attachment, revealed)
     // O nome decide a chave do cache; o `fetch` só roda se a capa ainda não está lá, e então só pelo caminho da fonte.
@@ -153,32 +143,6 @@ internal fun VideoAttachment(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-            }
-        }
-        if (revealed) {
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    Text(
-                        if (download.failed) stringResource(Res.string.video_download_failed) else formatBytes(attachment.sizeBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (download.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
-                }
-                TextButton(
-                    onClick = download::start,
-                    enabled = !download.downloading,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                ) {
-                    if (download.downloading) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(Res.string.msg_download), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

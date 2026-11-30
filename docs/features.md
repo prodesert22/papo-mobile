@@ -522,8 +522,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   serve more: a custom preview with both a thumbnail and an image shows only the
   thumbnail.
 - Save and share in the viewer cover images and GIFs, attached or from link
-  previews; videos and audio are saved with **Baixar**. Videos from links are not
-  in the viewer: they play in their card or full screen.
+  previews, and attached videos (the viewer's top bar shows the file name with
+  its size in smaller type below it); a video card in the conversation has no
+  name or **Baixar** line. Audio is saved with **Baixar**. Videos from links are
+  not in the viewer: they play in their card or full screen. Saving or sharing a
+  video reads it whole into memory, so a very large one may fail.
 - A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
   The location is removed from JPEG photos (the GPS data of the EXIF) and from
   MP4 and MOV videos (the `©xyz` and `loci` boxes of the `moov`, up to 16 MB of
