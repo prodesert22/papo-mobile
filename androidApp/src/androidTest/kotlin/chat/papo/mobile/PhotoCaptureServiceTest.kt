@@ -52,10 +52,38 @@ class PhotoCaptureServiceTest {
         assertFalse(running())
     }
 
+    @Test
+    fun comACapturaEmCursoOServicoFicaEmPrimeiroPlanoEDesceComEla() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            PhotoCapture.store.begin()
+            PhotoCaptureService.start(context)
+        }
+        waitFor { foreground() == true }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            PhotoCapture.store.cancel()
+            PhotoCaptureService.stop(context)
+        }
+        waitFor { !running() }
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        val limit = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            if (System.currentTimeMillis() > limit) throw AssertionError("a condição não valeu em 10 s")
+            Thread.sleep(50)
+        }
+    }
+
     @Suppress("DEPRECATION") // getRunningServices ainda devolve os serviços do próprio app
-    private fun running(): Boolean = context.getSystemService(ActivityManager::class.java)
+    private fun service() = context.getSystemService(ActivityManager::class.java)
         .getRunningServices(Int.MAX_VALUE)
-        .any { it.service.className == PhotoCaptureService::class.java.name && it.service.packageName == context.packageName }
+        .firstOrNull { it.service.className == PhotoCaptureService::class.java.name && it.service.packageName == context.packageName }
+
+    private fun running(): Boolean = service() != null
+
+    /** Nulo sem o serviço; verdadeiro se ele está em primeiro plano. */
+    private fun foreground(): Boolean? = service()?.foreground
 
     private companion object {
         /** Mais que o prazo do sistema para `startForeground` (5 s nas versões antigas, 10 s nas novas). */

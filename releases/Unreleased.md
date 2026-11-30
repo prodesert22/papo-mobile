@@ -1,4 +1,6 @@
 ## Fixes
 
-- The app no longer closes by itself when a photo from "Câmera" ends right
-  after it starts, for instance when the phone has no camera app to open.
+- Taking a photo with "Câmera" could close the app by itself: on Android 11
+  to 13, and on any phone when the photo ended right after it started (for
+  instance with no camera app to open). The camera's waiting notice no
+  longer does that.
