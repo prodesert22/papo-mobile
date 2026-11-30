@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -55,6 +57,8 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.conversation_panel_resume
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -189,6 +193,9 @@ private val PanelShadow = 12.dp
 /** Até quantos pixels do canto aberto o painel é desenhado encostado nele, para nunca deixar uma fresta da lista à esquerda. */
 private const val OPEN_EDGE_SNAP_PX = 4f
 
+/** Quanto tempo o painel pode ficar parado entre aberto e fechado, sem dedo na tela, antes de terminar o caminho sozinho. */
+private const val STUCK_MILLIS = 250L
+
 /** O painel que anda sozinho (um toque, o voltar do sistema): o mesmo deslize das telas, 300 ms. */
 private val PanelSlide = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
 
@@ -257,6 +264,21 @@ fun ConversationPanelHost(
         state.snapTo(PanelValue.Closed)
     }
 
+    // Nada deve deixar o painel parado entre aberto e fechado, com uma faixa da lista à esquerda da conversa. Se ele ficar
+    // assim, sem dedo na tela e sem andar, por um instante, termina o caminho até o lado mais perto. A animação sai do
+    // `collectLatest` (que a cancelaria ao primeiro passo, porque a posição muda), e um arraste que a pegue no meio só a
+    // interrompe.
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        snapshotFlow { pressed to state.offset }.collectLatest { (down, offset) ->
+            val closed = state.anchors.positionOf(PanelValue.Closed)
+            if (down || offset.isNaN() || closed.isNaN() || offset <= 1f || offset >= closed - 1f) return@collectLatest
+            delay(STUCK_MILLIS)
+            val target = if (offset < closed / 2) PanelValue.Open else PanelValue.Closed
+            scope.launch { state.animateTo(target, PanelSlide) }
+        }
+    }
+
     // O voltar do sistema, botão ou gesto, com o painel aberto fecha o painel. Durante o gesto nada se mexe: o painel só
     // desliza para fora quando a volta é confirmada (o app não usa o gesto previsivo, ver `enableOnBackInvokedCallback`
     // no manifesto). A conversa pode ter os dela por cima (a gaveta de emoji, a de membros) e esses valem primeiro: são
@@ -298,8 +320,23 @@ fun ConversationPanelHost(
                     },
                 )
             }
+            // Se há dedo na tela, olhado antes de qualquer filho e sem consumir nada.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            }
             .nestedScroll(connection)
-            .anchoredDraggable(state = state, orientation = Orientation.Horizontal, enabled = parked != null, flingBehavior = fling),
+            // Um toque parado com o painel deslizando não o agarra (o padrão do Compose agarra e para a animação ali): o toque
+            // vai para a conversa (o campo de mensagem abre o teclado) e o deslize vai até o fim. Arrastar de fato ainda pega
+            // o painel no meio, depois da folga de toque.
+            .anchoredDraggable(
+                state = state,
+                orientation = Orientation.Horizontal,
+                enabled = parked != null,
+                startDragImmediately = false,
+                flingBehavior = fling,
+            ),
     ) {
         val resume = stringResource(Res.string.conversation_panel_resume)
         Box(
