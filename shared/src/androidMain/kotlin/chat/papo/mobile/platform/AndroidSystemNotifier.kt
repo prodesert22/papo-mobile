@@ -244,7 +244,7 @@ class AndroidSystemNotifier(
             return
         }
         val history = historyOf(activePush(push))
-        val lines = mergeLine(history.lines, pushLine(push))
+        val lines = mergeLine(history.lines, withKnownSender(history.lines, pushLine(push)))
         val me = Person.Builder().setName(getString(Res.string.notif_you)).setKey(SELF_KEY).build()
         manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, alert = true))
     }
@@ -255,6 +255,21 @@ class AndroidSystemNotifier(
         val text = notificationPreview(push.text.text, getString(Res.string.notif_hidden_text))
         val person = Person.Builder().setName(author).setKey(PUSH_PERSON_KEY + author).build()
         return ShownLine(push.messageId, NotificationCompat.MessagingStyle.Message(text, push.sentAtMillis ?: System.currentTimeMillis(), person))
+    }
+
+    /**
+     * A linha de um push com a pessoa que a notificação já mostra com o mesmo nome, se houver: a mesma chave e a mesma foto.
+     * Sem isso o Android trata a linha do push (só com o nome que o servidor manda) como outra pessoa, e o mesmo autor aparece
+     * duas vezes, uma com foto e outra com a inicial. O nome do push é o que o servidor mostra (o nome de usuário, ou o nome
+     * do autor do webhook); dentro de uma conversa, o mesmo nome é o mesmo autor. Quem é a própria conta não entra.
+     */
+    private fun withKnownSender(shown: List<ShownLine>, line: ShownLine): ShownLine {
+        val name = line.message.person?.name?.toString() ?: return line
+        val known = shown.lastOrNull { shownLine ->
+            val person = shownLine.message.person
+            person != null && person.key != SELF_KEY && person.name?.toString() == name
+        }?.message?.person ?: return line
+        return ShownLine(line.id, NotificationCompat.MessagingStyle.Message(line.message.text, line.message.timestamp, known))
     }
 
     /**
@@ -279,7 +294,8 @@ class AndroidSystemNotifier(
         if (style == null) {
             ids = (lineIds(old.extras) + push.messageId).takeLast(NotificationDispatcher.MAX_LINES)
         } else {
-            val lines = mergeLine(shownLines(old, style), pushLine(push))
+            val shown = shownLines(old, style)
+            val lines = mergeLine(shown, withKnownSender(shown, pushLine(push)))
             val last = lines.last().message
             builder.setStyle(restyled(style, lines)).setContentText(last.text).setWhen(last.timestamp)
             ids = lines.map { it.id }
@@ -311,8 +327,12 @@ class AndroidSystemNotifier(
         val lines = shownLines(old, style)
         val at = lines.indexOfFirst { it.id == push.messageId }
         if (at < 0) return
+        // A linha pode já ter a pessoa que a notificação mostra com o mesmo nome ([withKnownSender]), com chave e foto. Sem uma
+        // foto nova, trocá-la por uma pessoa só com o nome separaria o mesmo autor em dois.
+        val current = lines[at].message.person
+        if (authorIcon == null && current?.name?.toString() == detail.line.author) return
         val person = Person.Builder().setName(detail.line.author)
-        detail.line.authorKey?.let(person::setKey)
+        (detail.line.authorKey ?: current?.key?.takeIf { current.name?.toString() == detail.line.author })?.let(person::setKey)
         authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
         val message = NotificationCompat.MessagingStyle.Message(detail.line.text, lines[at].message.timestamp, person.build())
         val refined = lines.toMutableList().also { it[at] = ShownLine(push.messageId, message) }
