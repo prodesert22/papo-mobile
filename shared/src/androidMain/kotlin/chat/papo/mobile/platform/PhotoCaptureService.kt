@@ -32,8 +32,14 @@ class PhotoCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // O sistema exige o primeiro plano depois de `startForegroundService`, mesmo que seja para sair em seguida.
         val entered = enterForeground()
+        inForeground = entered
         if (!entered || !PhotoCapture.store.inFlight.value) leave()
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        inForeground = false
+        super.onDestroy()
     }
 
     /** O tempo do serviço curto acabou (Android 14); a captura que ainda estiver aberta segue sem a proteção. */
@@ -53,22 +59,23 @@ class PhotoCaptureService : Service() {
     }
 
     private fun leave() {
+        inForeground = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    internal companion object {
-        const val NOTIFICATION_ID = 4205
+    companion object {
+        internal const val NOTIFICATION_ID = 4205
         private const val CHANNEL_ID = "papo.capture"
 
         /** O ícone de uma cor da barra de status, que mora nos recursos do app; o grafo o entrega antes de qualquer captura. */
         @Volatile
         @DrawableRes
-        var smallIcon: Int = android.R.drawable.stat_sys_upload
+        internal var smallIcon: Int = android.R.drawable.stat_sys_upload
 
         /** O texto da notificação, já lido de `strings.xml` (regra 10); sem ele, só o nome do app aparece. */
         @Volatile
-        var text: String? = null
+        internal var text: String? = null
 
         /** Sobe o serviço para a captura que acabou de começar. Chame com o app ainda na tela; uma recusa do sistema não impede a captura. */
         fun start(context: Context) {
@@ -79,8 +86,20 @@ class PhotoCaptureService : Service() {
             }
         }
 
-        /** A captura acabou: o serviço desce. */
+        /**
+         * O serviço já entrou em primeiro plano. Até lá ele não pode ser parado de fora: um `stopService` antes de
+         * `startForeground` faz o sistema derrubar o processo (`ForegroundServiceDidNotStartInTimeException`). Só a thread
+         * principal mexe nele (o serviço e quem observa a captura rodam nela).
+         */
+        @Volatile
+        private var inForeground = false
+
+        /**
+         * A captura acabou: o serviço desce. Se ele ainda não começou (a captura acabou logo depois de pedir o serviço), não há
+         * o que parar: ao começar ele entra em primeiro plano, vê que não há captura em curso e sai sozinho.
+         */
         fun stop(context: Context) {
+            if (!inForeground) return
             try {
                 context.stopService(Intent(context, PhotoCaptureService::class.java))
             } catch (_: Exception) {
