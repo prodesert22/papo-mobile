@@ -21,5 +21,8 @@ class OutgoingFile(
     val unavailable: Boolean = false,
 )
 
+/** O mesmo arquivo com outro [name]: o conteúdo continua sendo aberto do mesmo lugar. */
+fun OutgoingFile.renamed(name: String) = OutgoingFile(name, mimeType, size, open, preview, unavailable)
+
 /** Um arquivo a enviar não pôde ser aberto ou lido. [fileName] é o nome dele, para a mensagem ao usuário. */
 class FileUnavailableException(val fileName: String, cause: Throwable? = null) : Exception("arquivo indisponível: $fileName", cause)

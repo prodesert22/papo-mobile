@@ -284,6 +284,41 @@ class UpdateCheckTest {
     }
 
     @Test
+    fun appAbertoDoZeroPerguntaMesmoDentroDaJanela() = test {
+        updates.onForeground().join()
+        now += hour
+        updates.onForeground().join()
+        assertEquals(1, requests.size)
+
+        updates.onOpened().join()
+        assertEquals(2, requests.size)
+        // A abertura conta como consulta: a volta do segundo plano logo depois espera a janela.
+        updates.onForeground().join()
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun appAbertoDoZeroMostraDeNovoAFaixaFechada() = test {
+        updates.onForeground().join()
+        updates.dismiss()
+        assertNull(state.banner)
+
+        updates.onOpened().join()
+
+        assertEquals("0.11.0", state.banner?.version)
+    }
+
+    @Test
+    fun appAbertoDoZeroComOAvisoDesligadoNaoPergunta() = test {
+        updates.setEnabled(false)
+
+        updates.onOpened().join()
+
+        assertEquals(0, requests.size)
+        assertNull(state.banner)
+    }
+
+    @Test
     fun relogioQueVoltouParaAntesDaUltimaConsultaPergunta() = test {
         updates.onForeground().join()
         now -= 5 * hour

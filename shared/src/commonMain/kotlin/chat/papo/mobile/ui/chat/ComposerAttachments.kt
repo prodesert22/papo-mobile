@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +29,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import chat.papo.mobile.ui.components.PapoDropdownMenu
+import chat.papo.mobile.ui.components.PapoAnchoredCard
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.chat.MAX_ATTACHMENTS_TOTAL_MB
@@ -71,6 +73,7 @@ import chat.papo.mobile.resources.attach_badge_gif
 import chat.papo.mobile.resources.attach_file
 import chat.papo.mobile.resources.attach_camera
 import chat.papo.mobile.resources.attach_camera_in_call
+import chat.papo.mobile.resources.attach_embed
 import chat.papo.mobile.resources.attach_location_removed
 import chat.papo.mobile.resources.attach_photo_video
 import chat.papo.mobile.resources.attach_preview_open
@@ -78,12 +81,16 @@ import chat.papo.mobile.resources.attach_problem_file_too_large
 import chat.papo.mobile.resources.attach_problem_too_many
 import chat.papo.mobile.resources.attach_problem_total_too_large
 import chat.papo.mobile.resources.attach_unavailable
+import chat.papo.mobile.resources.attach_video
+import chat.papo.mobile.resources.attach_video_in_call
 import chat.papo.mobile.resources.attach_voice
 import chat.papo.mobile.resources.attach_voice_in_call
 import chat.papo.mobile.resources.camera_problem_blocked
 import chat.papo.mobile.resources.camera_problem_denied
 import chat.papo.mobile.resources.camera_problem_failed
 import chat.papo.mobile.resources.camera_problem_too_large
+import chat.papo.mobile.resources.camera_problem_video_denied
+import chat.papo.mobile.resources.camera_problem_video_failed
 import chat.papo.mobile.resources.chat_attach
 import chat.papo.mobile.resources.chat_remove_attachment
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -105,12 +112,14 @@ val LocalCameraInCall = staticCompositionLocalOf<StateFlow<Boolean>> { NO_CAMERA
 private val NO_CAMERA_IN_CALL: StateFlow<Boolean> = MutableStateFlow(false)
 
 /**
- * O clipe do compositor: abre um menu com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
- * na primeira vez; só aparece onde há câmera), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
+ * O clipe do compositor: abre um menu, em três grupos (o que já existe: galeria e arquivo; o que se cria na hora: câmera, vídeo e
+ * áudio; e o embed), com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
+ * na primeira vez; só aparece onde há câmera), o vídeo (o mesmo, gravando um vídeo que fica na galeria e é anexado de lá), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
  * de armazenamento), o seletor de arquivos e, com [onRecordVoice], a gravação de um áudio (que pede o microfone). [freeSlots]
  * são as vagas que restam na mensagem, o teto do seletor de fotos; o que passar disso é recusado com aviso por quem recebe
  * os arquivos. Sem [voiceAvailable] (o microfone é de uma chamada) o item de gravar aparece desligado, e com [cameraInCall]
- * (a câmera é da chamada) o da câmera também. [onCameraProblem] recebe o que impediu a foto de chegar.
+ * (a câmera é da chamada) o da câmera e o do vídeo também. [onCameraProblem] recebe o que impediu a foto ou o vídeo de chegar. Com [onEmbed] o menu
+ * leva também ao editor de embed.
  */
 @Composable
 internal fun AttachButton(
@@ -121,58 +130,125 @@ internal fun AttachButton(
     onRecordVoice: (() -> Unit)? = null,
     voiceAvailable: Boolean = true,
     cameraInCall: Boolean = false,
+    onEmbed: (() -> Unit)? = null,
 ) {
     val platform = LocalPlatformUi.current
     val pickMedia = platform.rememberMediaPicker(freeSlots, onFiles)
     val pickFile = platform.rememberFilePicker(onFiles)
     val takePhoto = platform.rememberCameraCapture(onPhoto = { onFiles(listOf(it)) }, onProblem = onCameraProblem)
     val camera = cameraItem(available = takePhoto != null, cameraInCall = cameraInCall)
+    val recordVideo = platform.rememberVideoCapture(onVideo = { onFiles(listOf(it)) }, onProblem = onCameraProblem)
+    val video = cameraItem(available = recordVideo != null, cameraInCall = cameraInCall)
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) {
             Icon(Icons.Filled.AttachFile, contentDescription = stringResource(Res.string.chat_attach))
         }
-        PapoDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (camera != CameraItem.Hidden) {
-                val cameraFree = camera == CameraItem.Enabled
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (cameraFree) Res.string.attach_camera else Res.string.attach_camera_in_call)) },
-                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                    enabled = cameraFree,
-                    onClick = {
-                        open = false
-                        takePhoto?.invoke()
-                    },
-                )
+        PapoAnchoredCard(expanded = open, onDismissRequest = { open = false }) {
+            // Do que já existe para o que se cria na hora, e por último o que se monta: galeria e arquivo; câmera, vídeo e áudio; embed.
+            val cameraFree = camera == CameraItem.Enabled
+            val videoFree = video == CameraItem.Enabled
+            val actions = buildList {
+                add(AttachAction(Icons.Filled.PhotoLibrary, stringResource(Res.string.attach_photo_video), AttachGroup.Existing, onClick = pickMedia))
+                add(AttachAction(Icons.AutoMirrored.Filled.InsertDriveFile, stringResource(Res.string.attach_file), AttachGroup.Existing, onClick = pickFile))
+                if (camera != CameraItem.Hidden) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.PhotoCamera, stringResource(Res.string.attach_camera), AttachGroup.Capture, cameraFree,
+                            note = if (cameraFree) null else stringResource(Res.string.attach_camera_in_call),
+                        ) { takePhoto?.invoke() },
+                    )
+                }
+                if (video != CameraItem.Hidden) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.Videocam, stringResource(Res.string.attach_video), AttachGroup.Capture, videoFree,
+                            note = if (videoFree) null else stringResource(Res.string.attach_video_in_call),
+                        ) { recordVideo?.invoke() },
+                    )
+                }
+                if (onRecordVoice != null) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.Mic, stringResource(Res.string.attach_voice), AttachGroup.Capture, voiceAvailable,
+                            note = if (voiceAvailable) null else stringResource(Res.string.attach_voice_in_call),
+                        ) { onRecordVoice() },
+                    )
+                }
+                if (onEmbed != null) add(AttachAction(Icons.Filled.ViewAgenda, stringResource(Res.string.attach_embed), AttachGroup.Compose, onClick = onEmbed))
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_photo_video)) },
-                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickMedia()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_file)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickFile()
-                },
-            )
-            if (onRecordVoice != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (voiceAvailable) Res.string.attach_voice else Res.string.attach_voice_in_call)) },
-                    leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null) },
-                    enabled = voiceAvailable,
-                    onClick = {
+            Column(Modifier.width(AttachMenuWidth).padding(horizontal = 8.dp, vertical = 8.dp)) {
+                actions.forEachIndexed { index, action ->
+                    // Um respiro a mais entre os grupos.
+                    if (index > 0 && actions[index - 1].group != action.group) Spacer(Modifier.height(6.dp))
+                    AttachTile(action, onPick = {
                         open = false
-                        onRecordVoice()
-                    },
+                        action.onClick()
+                    })
+                }
+                // Por que um item está desligado: a câmera é da chamada (a da foto e a do vídeo dizem o mesmo, então só uma aparece) ou o microfone é.
+                val notes = listOfNotNull(
+                    actions.firstOrNull { it.group == AttachGroup.Capture && it.icon != Icons.Filled.Mic && it.note != null }?.note,
+                    actions.firstOrNull { it.icon == Icons.Filled.Mic }?.note,
                 )
+                for (note in notes) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+/** A largura do menu do clipe: uma coluna de itens, cada um com o ícone e o nome ao lado. */
+private val AttachMenuWidth = 232.dp
+
+/** O que um item do clipe agrupa: o que já existe, o que se cria na hora e o que se monta; cada grupo tem a sua cor. */
+private enum class AttachGroup { Existing, Capture, Compose }
+
+/** Um item do clipe: o ícone, o nome, o grupo, se está ligado e, desligado, por quê ([note]). */
+private class AttachAction(
+    val icon: ImageVector,
+    val label: String,
+    val group: AttachGroup,
+    val enabled: Boolean = true,
+    val note: String? = null,
+    val onClick: () -> Unit,
+)
+
+/** Um item do clipe: o ícone num círculo da cor do grupo e o nome ao lado. Desligado, fica apagado e não responde ao toque. */
+@Composable
+private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val (container, content) = when (action.group) {
+        AttachGroup.Existing -> scheme.primaryContainer to scheme.onPrimaryContainer
+        AttachGroup.Capture -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        AttachGroup.Compose -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+    }
+    val fade = if (action.enabled) 1f else 0.38f
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = action.enabled, role = Role.Button, onClick = onPick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(38.dp).background(container.copy(alpha = fade), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(action.icon, contentDescription = null, tint = content.copy(alpha = fade), modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            action.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface.copy(alpha = fade),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -211,6 +287,8 @@ internal fun AttachmentProblem.text(): String = when (this) {
             CameraProblem.Blocked -> Res.string.camera_problem_blocked
             CameraProblem.TooLarge -> Res.string.camera_problem_too_large
             CameraProblem.Failed -> Res.string.camera_problem_failed
+            CameraProblem.VideoDenied -> Res.string.camera_problem_video_denied
+            CameraProblem.VideoFailed -> Res.string.camera_problem_video_failed
         },
     )
 }
@@ -299,7 +377,7 @@ private val SCRIM = Color.Black.copy(alpha = 0.55f)
 
 /** A prévia de [file] em [px]; esta função é a dona da imagem e a fecha ao trocar ou sair da composição. */
 @Composable
-private fun rememberPreview(file: OutgoingFile, px: Int): State<PlatformImage?> {
+internal fun rememberPreview(file: OutgoingFile, px: Int): State<PlatformImage?> {
     val image = produceState<PlatformImage?>(null, file, px) {
         value = try {
             file.preview(px)

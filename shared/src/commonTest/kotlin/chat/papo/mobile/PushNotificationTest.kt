@@ -137,8 +137,18 @@ class PushNotificationTest {
     }
 
     @Test
-    fun corpoQueSoTemOAutorOuSemTituloFicaInteiro() {
-        assertEquals(PushText("Ana", "Ana: "), splitPush("Ana", "Ana: "))
+    fun mensagemSemTextoChegaComOTextoVazio() {
+        // Só anexo ou embed: a prévia vazia deixa `autor: `, e o espaço do fim pode se perder no caminho.
+        assertEquals(PushText("Ana", ""), splitPush("Ana", "Ana: "))
+        assertEquals(PushText("Ana", ""), splitPush("Ana", "Ana:"))
+        assertEquals(PushText("Ana", ""), splitPush("Ana", "Ana:  \n"))
+        assertEquals(PushText("Ana", "Ana:x"), splitPush("Ana", "Ana:x"))
+    }
+
+    @Test
+    fun semTituloOuComOutroAutorOCorpoFicaInteiro() {
+        assertEquals(PushText("", "Ana: "), splitPush("", "Ana: "))
+        assertEquals(PushText("Bia", "Ana: "), splitPush("Bia", "Ana: "))
         assertEquals(PushText("", "Ana: oi"), splitPush("", "Ana: oi"))
         assertEquals(PushText("", "  : oi"), splitPush("  ", "  : oi"))
     }

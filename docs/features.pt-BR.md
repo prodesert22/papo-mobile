@@ -76,6 +76,20 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
 
+## Idioma
+
+- A interface está em português, inglês e espanhol. "Idioma", nas configurações
+  do app, escolhe um deles só para o Papo, em qualquer versão do Android, ou
+  "Idioma do aparelho" para seguir o celular: com um idioma do celular que o app
+  não tem, ele fica em português. A tela é refeita quando você troca. Datas e
+  horas seguem o idioma escolhido e o relógio de 12 ou 24 horas do celular. Os
+  canais de notificação de cada conta (menções e respostas, mensagens diretas,
+  mensagens) são renomeados quando o idioma muda. Os nomes dos emojis ficam como
+  estão (português e inglês).
+- O que as outras pessoas escrevem, os nomes do servidor e os nomes dos
+  arquivos que a câmera cria ("foto-…jpg", "video-…mp4") não são traduzidos.
+  Algumas mensagens do servidor vêm no idioma dele.
+
 ## Sobre o app
 
 - "Sobre o Papo Mobile", nas configurações do app, mostra a versão e o build,
@@ -84,10 +98,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   que o app inclui, com as licenças.
 - Links só abrem fora do app quando usam `http` ou `https`.
 - O app avisa quando sai uma versão final mais nova: uma faixa no topo da lista
-  de canais, que dá para fechar, uma linha em "Sobre o Papo Mobile" com o botão
+  de canais, que dá para fechar (ela volta na próxima vez que você abre o app do
+  zero), uma linha em "Sobre o Papo Mobile" com o botão
   "Verificar agora" e um ponto no ícone de configurações. Para saber, ele
-  pergunta ao GitHub qual é a última release do projeto, no máximo uma vez por
-  dia, quando você abre o app; esse pedido mostra o endereço do seu celular ao
+  pergunta ao GitHub qual é a última release do projeto toda vez que você abre
+  o app do zero (e não quando ele volta do segundo plano, que pergunta no máximo
+  uma vez por dia); esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
   configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
   a página da release no navegador; não baixa nem instala nada.
@@ -124,6 +140,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   mesmas sugestões com `:` de uma mensagem.
 - As mensagens aparecem assim que você as envia e saem uma de cada vez; a que
   falha fica com o motivo e um botão para reenviar, e nunca é reenviada sozinha.
+  As mensagens de texto que ainda esperam sobrevivem ao app travar ou fechar
+  (guardadas no banco cifrado da conta): a que não tinha saído sai depois que
+  você desbloqueia, e a que estava saindo volta sem confirmação, para você
+  reenviar ou descartar, porque ela pode já estar no servidor.
 - Um rascunho para cada conversa, com a mensagem que você estava respondendo.
 - Anexe fotos e vídeos da galeria, ou qualquer arquivo, com prévia antes de
   enviar; GIFs, figurinhas e imagens do teclado ou coladas também entram como
@@ -134,6 +154,18 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
   regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
   mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
+- Envie um embed pelo menu do clipe com **Embed**: uma tela com todas as
+  partes de um cartão (título e o link dele, descrição, nome do site, cor,
+  autor com link e ícone, até 25 campos lado a lado ou não, imagem ou miniatura
+  por link ou da galeria, link de vídeo e rodapé), os limites do servidor
+  contados enquanto você digita e uma prévia ao vivo desenhada como o cartão da
+  conversa. O texto do campo de mensagem e os arquivos dele vão na mesma
+  mensagem. Imagens dadas por link não são carregadas pelo celular na prévia:
+  o servidor as baixa quando a mensagem é enviada. Um embed por mensagem.
+- Grave um vídeo pelo menu do clipe com **Vídeo**: abre o app de câmera do
+  celular por até 150 segundos e 100 MB, e o vídeo volta como anexo. A câmera o
+  salva na galeria do celular, em `Movies/Papo`, como qualquer vídeo que você
+  grava; desistir apaga essa entrada.
 - Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
   celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
   nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão
@@ -165,8 +197,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   voltar também o fecham. Cada conta guarda a sua última conversa, e depois que o
   app trava nenhuma conversa fica esperando fora da tela. Ao abrir o app,
   destravá-lo ou voltar a ele com a lista de canais à vista, uma conversa da
-  conta selecionada aparece no painel: a que estava aberta nela, ou então o
-  primeiro canal de texto da lista, assim que os canais chegam do servidor.
+  conta selecionada aparece no painel: a que estava aberta nela, mesmo depois
+  de o app ser fechado (cada conta a guarda no seu banco cifrado), ou então o
+  primeiro canal de texto da lista, assim que os canais chegam do servidor. Uma
+  conversa guardada que foi apagada, ou que você não pode mais ler, cai nesse
+  primeiro canal.
   Quem volta numa conversa ou noutra tela fica nela; sem canal de texto que você
   possa ler, sem conexão ou com a sessão encerrada, a lista de canais fica. As mensagens que chegam numa
   conversa esperando fora da tela continuam não lidas.
@@ -216,9 +251,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversa direta, para abrir o perfil: banner, avatar, presença, recado, cargos,
   descrição e a data em que a pessoa entrou. Do perfil dá para abrir uma conversa
   direta com ela ou copiar o `@usuário`.
-- Lista de membros do servidor: o botão no topo de um canal abre um painel que
-  entra pela borda direita, com todos agrupados por presença e busca por nome.
-  Toque em alguém para abrir o perfil.
+- Lista de membros do canal: o botão no topo de um canal abre um painel que
+  entra pela borda direita, com quem pode ler aquele canal, agrupado por
+  presença, e busca por nome. Um canal aberto a todos lista o servidor inteiro;
+  um restrito diz "Quem pode ver #canal" e lista o dono e os cargos que podem
+  lê-lo, atualizado quando os cargos mudam. Enquanto o app ainda não sabe os
+  cargos de alguém, a pessoa fica na lista. Toque em alguém para abrir o perfil.
 - Edição do próprio perfil: apelido, recado, descrição e frase de digitação, com
   avatar e banner escolhidos da galeria por um lápis sobre cada imagem, no formato
   de um cartão de perfil. A imagem escolhida abre um editor em que você move, amplia
@@ -320,7 +358,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   digital: o push ganha o mesmo visual para quem já apareceu numa notificação,
   e fica com o texto do servidor (nome de usuário e mensagem) e uma inicial
   para os demais. Ocultar o conteúdo das notificações desliga e apaga o cache.
-  Tocar numa notificação abre a mensagem, depois
+  Uma mensagem sem texto diz o que ela traz ("📷 Foto", "🎥 Vídeo", "🎤
+  Mensagem de voz", "📄 nome do arquivo", "📷 3 fotos" ou o título do embed), e
+  uma foto, GIF ou vídeo sem texto mostra a imagem na notificação, guardada só
+  na memória do app e não mostrada depois que o app trava; anexos sensíveis
+  nunca a mostram. Um push sem texto que o app não consegue resolver (app
+  travado) diz "Enviou um anexo ou embed". Tocar numa notificação abre a
+  mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
@@ -446,8 +490,6 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   não confere a senha atual, então o app só pede confirmação. A checagem da senha
   nova no app é básica (8 caracteres, uma maiúscula e um símbolo); o servidor pode
   exigir mais.
-- A lista de membros mostra todos do servidor, não só quem pode ler o canal em
-  que você está.
 - O avatar de um webhook aparece quando está guardado no servidor ou, numa
   mensagem que traz a própria imagem de autor (uma ponte do Discord, por
   exemplo), quando essa imagem está nos servidores de imagens do Discord
@@ -467,8 +509,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   tem chamadas em conversas diretas. Sua câmera e sua tela não podem ser
   transmitidas ao mesmo tempo, e os outros veem a sua câmera como uma tela
   transmitida.
-- Emojis em APNG mostram só o primeiro quadro, e os GIFs ficam parados quando o
-  celular está com as animações removidas.
+- Imagens animadas (GIF, WebP animado e APNG) ficam paradas quando o celular
+  está com as animações removidas, e um APNG maior que 1024 × 1024 mostra só o
+  primeiro quadro.
 - Vídeos e áudios pausam quando você sai do app e não continuam em segundo plano.
   Um vídeo tocando na mensagem para, e perde o ponto, quando sai da tela.
 - O YouTube precisa do WebView do sistema Android 133 ou mais novo; com um mais
@@ -478,17 +521,31 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor não serve mais que isso: uma prévia personalizada com miniatura e
   imagem mostra só a miniatura.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
-  de prévias de links; vídeos e áudios se salvam com **Baixar**. Vídeos de links
-  não entram no visualizador: tocam no cartão ou em tela cheia.
-- A câmera do menu de anexos tira só fotos, não vídeos, e uma foto acima de
-  20 MB é recusada (use "Foto ou vídeo" para ela). A localização é tirada só de
-  fotos JPEG, e só os dados de GPS do EXIF: outros formatos, e a localização
-  escrita em outro lugar do arquivo (XMP, notas do fabricante), vão como estão.
+  de prévias de links, e para vídeos anexados (a barra de cima do visualizador
+  mostra o nome do arquivo com o tamanho em letra menor logo abaixo); o cartão
+  de um vídeo na conversa não tem a linha com o nome e **Baixar**; o **Baixar
+  vídeo** e o **Compartilhar vídeo** estão no menu de quando você segura a
+  mensagem e na barra de cima do player em tela cheia. Áudios se
+  salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
+  cartão ou em tela cheia. Salvar ou compartilhar um vídeo o lê inteiro para a
+  memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
+  segue a proporção do quadro da capa, então um vídeo sem tamanho vindo do
+  servidor não mostra mais barras dos lados.
+- Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para
+  ela). A localização é tirada de fotos JPEG (os dados de GPS do EXIF) e de
+  vídeos MP4 e MOV (as caixas `©xyz` e `loci` da `moov`, até 16 MB dela):
+  outros formatos, e a localização escrita em outro lugar do arquivo (XMP,
+  notas do fabricante, chaves `mdta` do iPhone), vão como estão.
   O que vem do teclado tem limite de 20 MB por item.
-- Mensagens que esperam para sair e arquivos anexados a um rascunho se perdem
-  quando o app trava ou fecha.
+- Mensagens com arquivos que esperam para sair e arquivos anexados a um
+  rascunho se perdem quando o app trava ou fecha; só as mensagens de texto
+  ficam guardadas.
 - Não dá para gravar uma mensagem de voz durante uma chamada de voz, e sair do
   app para a gravação: ela fica guardada para você ouvir e enviar quando voltar.
   Ela é descartada quando você sai da conversa ou o app trava. A permissão do
   microfone recusada de vez precisa ser dada nas configurações do celular.
-- A interface está em português.
+- A interface tem só português, inglês e espanhol. Os nomes dos canais de
+  notificação de uma conta mudam para o idioma novo só na próxima vez que a
+  conta notifica, não na hora em que o idioma muda. Uma menção a alguém que o
+  app não conhece aparece como "@?" no texto copiado e como "@usuário",
+  "@user" ou "@usuario" na tela.

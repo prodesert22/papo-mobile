@@ -413,6 +413,7 @@
         <item quantity="one">%1$d membro</item>
         <item quantity="other">%1$d membros</item>
     </plurals>
+    <string name="members_channel_readers">Quem pode ver #%1$s</string>
     <string name="members_search">Buscar membro</string>
     <string name="members_none">Ninguém encontrado.</string>
     <string name="members_section_online">Disponível — %1$d</string>
@@ -638,7 +639,23 @@
     <!-- Notificações: sistema -->
     <string name="notif_system_attachment">Anexo</string>
     <string name="notif_system_unknown_user">usuário</string>
-    <string name="notif_system_empty">Nova mensagem</string>
+    <!-- O que a notificação diz de uma mensagem sem texto; %1$d é a quantidade, %1$s o nome do arquivo. -->
+    <string name="notif_att_photo">📷 Foto</string>
+    <string name="notif_att_photos">📷 %1$d fotos</string>
+    <string name="notif_att_gif">GIF</string>
+    <string name="notif_att_gifs">%1$d GIFs</string>
+    <string name="notif_att_video">🎥 Vídeo</string>
+    <string name="notif_att_videos">🎥 %1$d vídeos</string>
+    <string name="notif_att_voice">🎤 Mensagem de voz</string>
+    <string name="notif_att_voices">🎤 %1$d mensagens de voz</string>
+    <string name="notif_att_audio">🎵 Áudio</string>
+    <string name="notif_att_audios">🎵 %1$d áudios</string>
+    <string name="notif_att_file">📄 Arquivo</string>
+    <string name="notif_att_file_named">📄 %1$s</string>
+    <string name="notif_att_files">📄 %1$d arquivos</string>
+    <string name="notif_att_mixed">📎 %1$d anexos</string>
+    <string name="notif_att_embed">Embed</string>
+    <string name="notif_push_attachment">Enviou um anexo ou embed</string>
     <string name="notif_system_channel_mentions">Menções e respostas</string>
     <string name="notif_system_channel_dms">Mensagens diretas</string>
     <string name="notif_system_channel_messages">Mensagens</string>
@@ -1093,7 +1110,11 @@
     <string name="camera_problem_blocked">A câmera está bloqueada para o Papo. Libere a permissão nas configurações do aparelho.</string>
     <string name="camera_problem_too_large">A foto é grande demais para anexar direto da câmera. Tire-a e escolha-a em Foto ou vídeo.</string>
     <string name="camera_problem_failed">Não foi possível anexar a foto. Tente de novo.</string>
-    <string name="camera_capture_notice">Aguardando a foto da câmera</string>
+    <string name="attach_video">Vídeo</string>
+    <string name="attach_video_in_call">Vídeo (indisponível com a câmera ligada na chamada)</string>
+    <string name="camera_problem_video_denied">O Papo precisa da câmera para gravar o vídeo. Toque em Vídeo de novo para permitir.</string>
+    <string name="camera_problem_video_failed">Não foi possível anexar o vídeo. Se a câmera o gravou, ele está na galeria: escolha-o em Foto ou vídeo.</string>
+    <string name="camera_capture_notice">Aguardando a foto ou o vídeo da câmera</string>
 
     <!-- 0.11.0 · administração: webhooks -->
     <string name="webhooks_new">Novo webhook</string>
@@ -1252,4 +1273,80 @@
 
     <!-- 0.11.0 · ações nas notificações push -->
     <string name="notif_action_unlock_subtitle">Confirme que é você para continuar</string>
+
+    <!-- 0.11.0 · envio de embed -->
+    <string name="attach_embed">Embed</string>
+    <string name="embed_editor_title">Novo embed</string>
+    <string name="embed_editor_send">Enviar</string>
+    <string name="embed_editor_counter">%1$d/%2$d</string>
+    <string name="embed_editor_total">Texto do embed: %1$d de %2$d caracteres</string>
+    <string name="embed_editor_message_note">O texto escrito no compositor, a resposta e os arquivos escolhidos saem junto, na mesma mensagem.</string>
+    <string name="embed_editor_discard_title">Descartar o embed?</string>
+    <string name="embed_editor_discard_body">O que você preencheu será perdido.</string>
+    <string name="embed_editor_discard">Descartar</string>
+    <string name="embed_editor_section_preview">Prévia</string>
+    <string name="embed_editor_preview_empty">A prévia aparece quando o embed tiver algum conteúdo.</string>
+    <string name="embed_editor_preview_note">O app não baixa imagens de outros sites: as que você informa por endereço aparecem aqui só como um aviso, e o servidor as baixa quando a mensagem é enviada.</string>
+    <string name="embed_editor_image_from">imagem de %1$s</string>
+    <string name="embed_editor_video_from">vídeo de %1$s</string>
+    <string name="embed_editor_section_text">Texto</string>
+    <string name="embed_editor_title_label">Título</string>
+    <string name="embed_editor_url_label">Link do título (URL)</string>
+    <string name="embed_editor_description_label">Descrição</string>
+    <string name="embed_editor_site_label">Nome do site</string>
+    <string name="embed_editor_section_color">Cor</string>
+    <string name="embed_editor_color_label">Cor (#RRGGBB)</string>
+    <string name="embed_editor_color_none">Sem cor</string>
+    <string name="embed_editor_color_pick">Usar a cor %1$s</string>
+    <string name="embed_editor_section_author">Autor</string>
+    <string name="embed_editor_author_name_label">Nome do autor</string>
+    <string name="embed_editor_author_url_label">Link do autor (URL)</string>
+    <string name="embed_editor_author_icon_label">Ícone do autor (URL https)</string>
+    <string name="embed_editor_section_fields">Campos</string>
+    <string name="embed_editor_fields_count">%1$d de %2$d campos</string>
+    <string name="embed_editor_field_add">Adicionar campo</string>
+    <string name="embed_editor_field_name_label">Nome do campo</string>
+    <string name="embed_editor_field_value_label">Valor do campo</string>
+    <string name="embed_editor_field_inline">Lado a lado com o seguinte</string>
+    <string name="embed_editor_field_remove">Remover campo</string>
+    <string name="embed_editor_field_up">Subir campo</string>
+    <string name="embed_editor_field_down">Descer campo</string>
+    <string name="embed_editor_section_media">Imagens e vídeo</string>
+    <string name="embed_editor_media_note">O cartão mostra uma imagem só: com a miniatura e a imagem preenchidas, vale a miniatura.</string>
+    <string name="embed_editor_image">Imagem</string>
+    <string name="embed_editor_thumbnail">Miniatura</string>
+    <string name="embed_editor_media_url_label">Endereço (URL https)</string>
+    <string name="embed_editor_media_pick">Escolher da galeria</string>
+    <string name="embed_editor_media_picked">Da galeria: %1$s</string>
+    <string name="embed_editor_media_remove">Remover a imagem escolhida</string>
+    <string name="embed_editor_video_url_label">Vídeo (URL https)</string>
+    <string name="embed_editor_video_type">Tipo do vídeo</string>
+    <string name="embed_editor_section_footer">Rodapé</string>
+    <string name="embed_editor_footer_label">Texto do rodapé</string>
+    <string name="embed_problem_too_long">Passa do limite de %1$d caracteres.</string>
+    <string name="embed_problem_bad_url">Use um endereço http:// ou https:// de um site, sem usuário nem porta.</string>
+    <string name="embed_problem_not_https">O servidor só baixa por https://.</string>
+    <string name="embed_problem_bad_color">Use o formato #RRGGBB.</string>
+    <string name="embed_problem_needs_name">Escreva o nome do autor; sem ele o autor não aparece.</string>
+    <string name="embed_problem_field_incomplete">Preencha o nome e o valor, ou remova o campo.</string>
+    <string name="embed_problem_needs_video_type">Escolha o tipo do vídeo.</string>
+    <string name="embed_problem_bad_image_type">Use uma imagem JPEG, PNG, WebP ou GIF.</string>
+    <string name="embed_problem_unavailable">O arquivo escolhido não está mais disponível.</string>
+    <string name="embed_problem_too_many_fields">No máximo %1$d campos.</string>
+    <string name="embed_problem_total_too_long">O texto do embed passa de %1$d caracteres, somando título, descrição, autor, rodapé e campos.</string>
+    <string name="embed_problem_attachments">Os arquivos do embed e os do compositor passam dos limites de uma mensagem (10 arquivos, 100 MB cada, 105 MB juntos). Tire alguma imagem.</string>
+    <string name="embed_problem_empty">Preencha ao menos um destes: título, descrição, autor, rodapé, um campo, imagem ou vídeo.</string>
+    <string name="embed_pending_untitled">Embed</string>
+
+    <!-- 0.12.0 · idioma do app -->
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Idioma do aparelho</string>
+    <string name="settings_language_name_pt">Português</string>
+    <string name="settings_language_name_en">English</string>
+    <string name="settings_language_name_es">Español</string>
+
+    <!-- 0.12.0 · perfil -->
+    <string name="profile_banner_loading">Carregando o banner</string>
+    <string name="msg_save_video">Baixar vídeo</string>
+    <string name="msg_share_video">Compartilhar vídeo</string>
 </resources>

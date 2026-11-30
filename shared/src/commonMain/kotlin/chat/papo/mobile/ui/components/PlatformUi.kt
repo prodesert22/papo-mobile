@@ -164,6 +164,17 @@ interface PlatformUi {
     @Composable
     fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)?
 
+    /**
+     * Devolve a ação que grava um vídeo com o aplicativo de câmera do sistema, ou null se o aparelho não tem câmera ou
+     * aplicativo para gravar vídeo. Pede a câmera como [rememberCameraCapture] ([CameraProblem.VideoDenied] no lugar do
+     * [CameraProblem.Denied]). Ao contrário da foto, o vídeo fica salvo na galeria do aparelho (o app cria a entrada dele e a
+     * dá à câmera para gravar; se a pessoa desiste ou nada é gravado, a entrada é apagada): [onVideo] recebe um
+     * [OutgoingFile] aberto em fluxo a partir dele, como o de "Foto ou vídeo", que nunca é lido inteiro para a memória. Se
+     * não há vídeo, [onProblem] recebe [CameraProblem.VideoFailed]; se a pessoa desiste, nada é chamado.
+     */
+    @Composable
+    fun rememberVideoCapture(onVideo: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)?
+
     /** Abre a tela do app nas configurações do sistema, onde a pessoa libera uma permissão que negou de vez. */
     fun openAppSettings()
 }

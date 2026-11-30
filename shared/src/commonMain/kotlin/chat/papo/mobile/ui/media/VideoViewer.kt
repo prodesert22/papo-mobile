@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +45,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
+import chat.papo.mobile.ui.components.formatBytes
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.ServerUrl
@@ -55,6 +59,11 @@ import chat.papo.mobile.media.PlaybackFailure
 import chat.papo.mobile.media.playableAttachment
 import chat.papo.mobile.media.relayVideo
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.viewer_share_failed
+import chat.papo.mobile.resources.viewer_share
+import chat.papo.mobile.resources.viewer_saved
+import chat.papo.mobile.resources.viewer_save_failed
+import chat.papo.mobile.resources.viewer_save
 import chat.papo.mobile.resources.action_retry
 import chat.papo.mobile.resources.msg_download
 import chat.papo.mobile.resources.video_download_failed
@@ -189,6 +198,30 @@ internal fun VideoViewer(
     val platform = LocalPlatformUi.current
     val uriHandler = LocalUriHandler.current
     val download = video.attachment?.let { rememberAttachmentDownload(session, it) }
+    // Salvar e Compartilhar do vídeo anexado, como no visualizador de imagem: o de um link não tem arquivo do servidor para entregar.
+    val scope = rememberCoroutineScope()
+    var notice by remember { mutableStateOf<StringResource?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(NOTICE_MS)
+            notice = null
+        }
+    }
+    val exportable = video.attachment?.let { attachment -> video.messageId?.let { attachment to it } }
+    val saveAction = remember(session, exportable?.first?.id) {
+        exportable?.let { (attachment, messageId) ->
+            ViewerAction(scope, onDone = { ok -> notice = if (ok) Res.string.viewer_saved else Res.string.viewer_save_failed }) {
+                saveAttachment(platform, session, messageId, attachment)
+            }
+        }
+    }
+    val shareAction = remember(session, exportable?.first?.id) {
+        exportable?.let { (attachment, messageId) ->
+            ViewerAction(scope, onDone = { ok -> if (!ok) notice = Res.string.viewer_share_failed }) {
+                shareAttachment(platform, session, messageId, attachment)
+            }
+        }
+    }
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<PlaybackFailure?>(null) }
     val playerState = remember { VideoPlayerState() }
@@ -253,8 +286,17 @@ internal fun VideoViewer(
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                ViewerTopBar(title = video.media.title, counter = null, onDismiss = onDismiss)
+                ViewerTopBar(
+                    title = video.media.title,
+                    counter = null,
+                    onDismiss = onDismiss,
+                    subtitle = video.attachment?.sizeBytes?.takeIf { it > 0 }?.let(::formatBytes),
+                ) {
+                    saveAction?.let { ActionButton(it, Icons.Filled.Download, Res.string.viewer_save) }
+                    shareAction?.let { ActionButton(it, Icons.Filled.Share, Res.string.viewer_share) }
+                }
             }
+            notice?.let { Notice(it, Modifier.align(Alignment.BottomCenter)) }
         }
     }
 }

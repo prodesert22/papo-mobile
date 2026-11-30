@@ -55,6 +55,39 @@ fun rememberMediaImage(
         }
     }
 
+/** Uma imagem que se busca: [Loading] até chegar, [Empty] sem nome, ausente ou com falha, [Ready] com a imagem. */
+sealed interface MediaLoad {
+    data object Loading : MediaLoad
+
+    data object Empty : MediaLoad
+
+    class Ready(val image: ImageBitmap) : MediaLoad
+}
+
+/** Como [rememberMediaImage], mas diz quando ainda busca, para a tela mostrar o carregamento. */
+@Composable
+fun rememberMediaLoad(
+    session: AccountSession,
+    name: String?,
+    holdFailures: Boolean = false,
+    fetch: suspend () -> ByteArray?,
+): State<MediaLoad> =
+    produceState<MediaLoad>(if (name == null) MediaLoad.Empty else MediaLoad.Loading, session.accountId, name) {
+        if (name == null) {
+            value = MediaLoad.Empty
+            return@produceState
+        }
+        value = MediaLoad.Loading
+        value = try {
+            val bytes = session.media.get(name, holdFailures, fetch)
+            bytes?.let { MediaLoad.Ready(withContext(Dispatchers.Default) { it.decodeToImageBitmap() }) } ?: MediaLoad.Empty
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            MediaLoad.Empty
+        }
+    }
+
 /**
  * Como [rememberMediaImage], mas decodificada pela plataforma ([PlatformUi.decodeImage]), então uma
  * imagem animada anima. Esta função é a dona da imagem: fecha-a ao trocar ou sair da composição, e só

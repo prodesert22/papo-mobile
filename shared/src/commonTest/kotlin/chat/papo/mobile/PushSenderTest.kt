@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.AttachmentThumbnails
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.AvatarSource
 import chat.papo.mobile.chat.Channel
@@ -10,11 +11,11 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.InboxState
 import chat.papo.mobile.chat.InboxView
+import chat.papo.mobile.chat.MessageParts
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
 import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationItem
-import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushConversation
 import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
@@ -27,7 +28,10 @@ import chat.papo.mobile.chat.avatarSourceOf
 import chat.papo.mobile.chat.of
 import chat.papo.mobile.chat.pushDetailOf
 import chat.papo.mobile.data.api.ApiException
+import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
+import chat.papo.mobile.data.api.MessageDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -46,7 +50,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
-private val TEXTS = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "(sem texto)", you = "Você", replyFailed = "Não enviada")
+private val TEXTS = testTexts(replyFailed = "Não enviada")
 
 private val SERVER_PHOTO = NotificationAvatar(byteArrayOf(7, 7))
 
@@ -461,12 +465,30 @@ class PushSenderTest {
     ) : PushSenderAccount {
         val rowRequests = ArrayList<String>()
         var rowFailure: Exception? = null
+
+        /** O que a conta acha da mensagem do push (anexos e embeds), e o que cada pedido ao servidor custou. */
+        var parts: MessageParts? = null
+        var partsFailure: Exception? = null
+        val partsRequests = ArrayList<String>()
+        var thumbnail: ByteArray? = null
+        val thumbnailRequests = ArrayList<String>()
         override val texts = TEXTS
 
         override suspend fun rowOf(push: PushNotification): NotificationItem? {
             rowRequests += push.messageId
             rowFailure?.let { throw it }
             return rows[push.messageId]
+        }
+
+        override suspend fun partsOf(push: PushNotification): MessageParts? {
+            partsRequests += push.messageId
+            partsFailure?.let { throw it }
+            return parts
+        }
+
+        override suspend fun thumbnail(push: PushNotification, attachmentId: String): ByteArray? {
+            thumbnailRequests += attachmentId
+            return thumbnail
         }
 
         override suspend fun avatar(source: AvatarSource): ByteArray? = avatars.of(source)
@@ -514,10 +536,14 @@ class PushSenderTest {
     private fun accountsWith(account: PushSenderAccount, id: String = "conta-a") =
         FakeAccounts(holders = mapOf(canal to listOf(id)), accounts = mapOf(id to account))
 
-    private fun TestScope.resolver(env: FakeEnv, enabled: () -> Boolean = { true }, limit: Duration = PushSenderResolver.LIMIT) =
-        PushSenderResolver(env, backgroundScope, enabled, limit, testTimeSource) { agora }
+    private fun TestScope.resolver(
+        env: FakeEnv,
+        enabled: () -> Boolean = { true },
+        limit: Duration = PushSenderResolver.LIMIT,
+        images: () -> Boolean = { false },
+    ) = PushSenderResolver(env, backgroundScope, enabled, limit, testTimeSource, images = images) { agora }
 
-    private suspend fun PushSenderResolver.detail(): PushDetail? = detailOf(push)
+    private suspend fun PushSenderResolver.detail(push: PushNotification = this@PushSenderTest.push): PushDetail? = detailOf(push)
 
     // Como chega a uma sessão
 
@@ -791,5 +817,168 @@ class PushSenderTest {
 
         account.rowFailure = null
         assertEquals(NotificationAvatar(imagem), resolver.detail()?.line?.avatar)
+    }
+
+    // Um push sem texto (só anexo ou embed): o que a mensagem tem
+
+    private val semTexto = PushNotification(canal, mensagem, "Ana", "Ana: ", sentAtMillis = 1_800_000_000_000L, notificationId = "n-1")
+    private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 5, 6)
+
+    private fun foto(status: String? = null, thumbnail: String? = "t1") =
+        AttachmentDto(id = "a1", fileName = "f.jpg", mimeType = "image/jpeg", thumbnailId = thumbnail, moderationStatus = status)
+
+    @Test
+    fun pushSemTextoComSessaoDizOQueFoiEnviadoELevaAMiniatura() = runTest {
+        val account = FakeAccount().apply {
+            parts = MessageParts(null, listOf(foto()), emptyList())
+            thumbnail = jpeg
+        }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { true }).detail(semTexto))
+
+        assertEquals("📷 Foto", detail.line.text)
+        assertEquals("image/jpeg", detail.line.image?.mimeType)
+        assertContentEquals(jpeg, detail.line.image?.bytes)
+        assertEquals(listOf(mensagem), account.partsRequests)
+        assertEquals(listOf("a1"), account.thumbnailRequests)
+    }
+
+    @Test
+    fun semPermissaoParaImagemAMiniaturaNaoEPedida() = runTest {
+        val account = FakeAccount().apply {
+            parts = MessageParts(null, listOf(foto()), emptyList())
+            thumbnail = jpeg
+        }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { false }).detail(semTexto))
+
+        assertEquals("📷 Foto", detail.line.text)
+        assertNull(detail.line.image)
+        assertEquals(emptyList(), account.thumbnailRequests)
+    }
+
+    @Test
+    fun pushComTextoNaoPedeAMensagemNemAMiniatura() = runTest {
+        val account = FakeAccount().apply { parts = MessageParts(null, listOf(foto()), emptyList()) }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { true }).detail())
+
+        assertEquals("oi", detail.line.text)
+        assertNull(detail.line.image)
+        assertEquals(emptyList(), account.partsRequests)
+        assertEquals(emptyList(), account.thumbnailRequests)
+    }
+
+    @Test
+    fun pushSemTextoQueAContaNaoAchaOuQueFalhaDizQueVeioAlgo() = runTest {
+        val account = FakeAccount()
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+        val resolver = resolver(env, images = { true })
+
+        assertEquals("Enviou um anexo ou embed", resolver.detail(semTexto)?.line?.text)
+
+        account.partsFailure = java.io.IOException("sem rede")
+        assertEquals("Enviou um anexo ou embed", resolver.detail(semTexto)?.line?.text)
+        assertEquals(listOf(mensagem, mensagem), account.partsRequests, "um pedido por push, sem repetir")
+    }
+
+    @Test
+    fun mensagemQueJaNaoTemAnexoNemEmbedDizQueVeioAlgo() = runTest {
+        val account = FakeAccount().apply { parts = MessageParts("", emptyList(), emptyList()) }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        assertEquals("Enviou um anexo ou embed", resolver(env, images = { true }).detail(semTexto)?.line?.text)
+    }
+
+    @Test
+    fun anexoSensivelNoPushSemTextoFicaGenericoESemMiniatura() = runTest {
+        val account = FakeAccount().apply {
+            parts = MessageParts(null, listOf(foto(status = "sensitive")), emptyList())
+            thumbnail = jpeg
+        }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { true }).detail(semTexto))
+
+        assertEquals("Anexo", detail.line.text)
+        assertNull(detail.line.image)
+        assertEquals(emptyList(), account.thumbnailRequests)
+    }
+
+    @Test
+    fun anexoSemMiniaturaDoServidorOuQueNaoEImagemFicaSoComOTexto() = runTest {
+        val semMiniatura = FakeAccount().apply { parts = MessageParts(null, listOf(foto(thumbnail = null)), emptyList()) }
+        val naoEImagem = FakeAccount().apply {
+            parts = MessageParts(null, listOf(foto()), emptyList())
+            thumbnail = byteArrayOf(1, 2, 3)
+        }
+
+        val first = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(semMiniatura)), images = { true }).detail(semTexto)
+        val second = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(naoEImagem)), images = { true }).detail(semTexto)
+
+        assertEquals("📷 Foto", first?.line?.text)
+        assertEquals("📷 Foto", second?.line?.text)
+        assertNull(first?.line?.image)
+        assertNull(second?.line?.image)
+        assertEquals(emptyList(), semMiniatura.thumbnailRequests)
+    }
+
+    private fun mensagemDoServidor(id: String, attachments: List<AttachmentDto> = emptyList()) =
+        MessageDto(id = id, channelId = canal, createdAt = "2026-01-01T10:00:00Z", attachments = attachments)
+
+    @Test
+    fun aContaAchaAMensagemDoPushEntreAsMaisNovasNumPedidoSo() = runTest {
+        var requests = 0
+        val sender = InboxPushSender(
+            "conta-a", FakeInbox(), Fetches()::fetch, FakeAvatars(), Directory(), { info() }, TEXTS,
+            newest = { channel ->
+                requests++
+                assertEquals(canal, channel)
+                listOf(mensagemDoServidor("outra"), mensagemDoServidor(mensagem, listOf(foto())))
+            },
+        )
+
+        val parts = sender.partsOf(semTexto)
+
+        assertEquals(listOf("a1"), parts?.attachments?.map { it.id })
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun mensagemQueNaoEstaEntreAsMaisNovasOuContaSemOPedidoNaoTemPartes() = runTest {
+        val foraDaPagina = InboxPushSender(
+            "conta-a", FakeInbox(), Fetches()::fetch, FakeAvatars(), Directory(), { info() }, TEXTS,
+            newest = { listOf(mensagemDoServidor("outra")) },
+        )
+
+        assertNull(foraDaPagina.partsOf(semTexto))
+        assertNull(sender().partsOf(semTexto))
+    }
+
+    @Test
+    fun miniaturaDoPushVaiPeloMesmoCaminhoDasMiniaturasDaConta() = runTest {
+        val asked = ArrayList<String>()
+        val comMiniaturas = InboxPushSender(
+            "conta-a", FakeInbox(), Fetches()::fetch, FakeAvatars(), Directory(), { info() }, TEXTS,
+            thumbnails = AttachmentThumbnails { message, attachment ->
+                asked += "$message/$attachment"
+                jpeg
+            },
+        )
+
+        assertContentEquals(jpeg, comMiniaturas.thumbnail(semTexto, "a1"))
+        assertEquals(listOf("$mensagem/a1"), asked)
+        assertNull(sender().thumbnail(semTexto, "a1"))
+    }
+
+    @Test
+    fun pushSoDeEmbedUsaOTituloDele() = runTest {
+        val account = FakeAccount().apply { parts = MessageParts(null, emptyList(), listOf(EmbedDto("e1", title = "Lançamento"))) }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        assertEquals("Lançamento", resolver(env, images = { true }).detail(semTexto)?.line?.text)
     }
 }

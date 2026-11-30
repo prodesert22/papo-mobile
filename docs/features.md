@@ -77,6 +77,20 @@ release notes in [releases/](../releases/) describe each version's changes.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
 
+## Language
+
+- The interface is in Portuguese, English and Spanish. "Idioma", in the app
+  settings, picks one of them for Papo alone, on any Android version, or
+  "Idioma do aparelho" to follow the phone: with a phone language the app does
+  not have, it stays in Portuguese. The screen is rebuilt when you change it.
+  Dates and times follow the language you picked and the phone's 12 or 24-hour
+  clock. The notification channels of each account (mentions and replies,
+  direct messages, messages) are renamed when the language changes. Emoji
+  names stay as they are (Portuguese and English).
+- What other people write, the server's names and the names of the files the
+  camera creates ("foto-…jpg", "video-…mp4") are not translated. A few messages
+  of the server come in its own language.
+
 ## About the app
 
 - "Sobre o Papo Mobile", in the app settings, shows the version and build,
@@ -85,10 +99,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   data the app includes, with their licenses.
 - Links open outside the app only when they use `http` or `https`.
 - The app tells you when a newer final version is out: a strip at the top of
-  the channel list that you can close, a line in "Sobre o Papo Mobile" with a
+  the channel list that you can close (it comes back the next time you open
+  the app from scratch), a line in "Sobre o Papo Mobile" with a
   "Verificar agora" button, and a dot on the settings icon. To know, it asks
-  GitHub for the project's latest release at most once a day, when you open
-  the app; that request shows your phone's address to GitHub and carries
+  GitHub for the project's latest release every time you open the app from
+  scratch (not when it comes back from the background, which asks at most once
+  a day); that request shows your phone's address to GitHub and carries
   nothing about your accounts. "Avisar de novas versões", in the app settings,
   turns it off, and then no request is made. The app opens the release page in
   the browser; it does not download or install anything.
@@ -124,7 +140,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   offers the same `:` suggestions as a message.
 - Messages show as soon as you send them and go out one at a time; one that
   fails stays with the reason and a button to send it again, and is never sent
-  again on its own.
+  again on its own. Text messages still waiting survive the app locking or
+  closing (kept in the account's encrypted database): one that had not left
+  goes out after you unlock, and one that was leaving comes back as unconfirmed,
+  for you to send again or discard, because it may already be on the server.
 - A draft for each conversation, with the message you were replying to.
 - Attach photos and videos from the gallery, or any file, with a preview before
   sending; GIFs, stickers and images from the keyboard or pasted come in as
@@ -135,6 +154,18 @@ release notes in [releases/](../releases/) describe each version's changes.
   rotated (a picture taken upright is stored lying down, with a note to turn
   it) is rewritten upright when it is attached, so every app and the server's
   preview show it the right way; a photo over 20 MB is sent as it is.
+- Send an embed from the clip menu with **Embed**: a screen with every part of
+  a card (title and its link, description, site name, colour, author with link
+  and icon, up to 25 fields side by side or not, image or thumbnail from a
+  link or the gallery, video link and footer), the server's limits counted as
+  you type, and a live preview drawn like the card in the conversation. The
+  text in the message field and its files go in the same message. Pictures
+  given as a link are not loaded by the phone in the preview: the server
+  downloads them when the message is sent. One embed per message.
+- Record a video from the clip menu with **Vídeo**: it opens the phone's camera
+  app for up to 150 seconds and 100 MB, and the video comes back as an
+  attachment. The camera saves it in the phone's gallery, in `Movies/Papo`,
+  like any video you record; giving up removes that entry.
 - Take a photo from the clip menu with **Câmera**: it opens the phone's camera
   app, and the photo comes back as an attachment. The photo is kept only in
   memory until it is sent, never as a file on the phone, and may have up to
@@ -166,8 +197,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   and after the app locks no conversation waits off screen. Opening the app,
   unlocking it or coming back to it with the channel list on screen opens a
   conversation of the selected account in the panel: the one you had open
-  there, or else the first text channel of the list, as soon as the channels
-  arrive from the server. Coming back to a conversation or another screen leaves
+  there, even after the app was closed (each account keeps it in its encrypted
+  database), or else the first text channel of the list, as soon as the
+  channels arrive from the server. A kept conversation that was deleted, or
+  that you can no longer read, falls back to that first channel. Coming back to a conversation or another screen leaves
   you there; without a text channel you can read, without a connection or with
   the session ended, the channel list stays. Messages that
   arrive in a conversation waiting off screen stay unread.
@@ -217,9 +250,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation, to open their profile: banner, avatar, presence, status, roles,
   description and the date they joined. From the profile you can open a direct
   conversation with them or copy their `@username`.
-- A member list for the server: the button at the top of a channel opens a panel
-  from the right edge with everyone grouped by presence and a search by name.
-  Tap a person to open their profile.
+- A member list for the channel: the button at the top of a channel opens a panel
+  from the right edge with the people who can read that channel, grouped by
+  presence, and a search by name. A channel open to everyone lists the whole
+  server; a restricted one says "Quem pode ver #canal" and lists the owner and
+  the roles allowed to read it, updated as roles change. While the app still
+  does not know someone's roles, that person stays on the list. Tap a person to
+  open their profile.
 - Edit your own profile: nickname, status message, description and typing
   phrase, with your avatar and banner chosen from the gallery through a pencil button
   on each image, laid out like a profile card. A picked picture opens an editor where you
@@ -321,7 +358,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   the push gets the same look for anyone who already appeared in a
   notification, and keeps the server's text (user name and message) with an
   initial for anyone else. Hiding the notification content turns the cache
-  off and erases it. Tapping
+  off and erases it. A message without text says what it brings ("📷 Foto",
+  "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
+  embed's title), and a photo, GIF or video without text shows its picture in
+  the notification, kept only in the app's memory and not shown once the app
+  locks; sensitive attachments never show it. A push without text that the app
+  cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping
   a notification opens the message, after the unlock when the app lock is on.
   Each
   account has its own
@@ -449,8 +491,6 @@ release notes in [releases/](../releases/) describe each version's changes.
   and the server does not check the current password, so the app only asks you
   to confirm. The check on the new password in the app is basic (8 characters, a
   capital letter and a symbol); the server may ask for more.
-- The member list shows everyone on the server, not only the people who can read
-  the channel you are in.
 - A webhook's avatar is shown when it is stored on the server or, for a message
   that brings its own author picture (a bridge from Discord, for instance), when
   that picture is on Discord's image servers (`cdn.discordapp.com`,
@@ -469,8 +509,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   Calls exist only in voice channels: the server has none in direct messages.
   Your camera and your screen cannot be shared at the same time, and other
   people see your camera as a shared screen.
-- APNG emoji show only their first frame, and GIFs stay still when the phone has
-  animations removed.
+- Animated images (GIF, animated WebP and APNG) stay still when the phone has
+  animations removed, and an APNG larger than 1024 × 1024 shows only its first
+  frame.
 - Videos and audio pause when you leave the app and do not keep playing in the
   background. A video playing in a message stops, and loses its place, when it
   scrolls off the screen.
@@ -481,17 +522,29 @@ release notes in [releases/](../releases/) describe each version's changes.
   serve more: a custom preview with both a thumbnail and an image shows only the
   thumbnail.
 - Save and share in the viewer cover images and GIFs, attached or from link
-  previews; videos and audio are saved with **Baixar**. Videos from links are not
-  in the viewer: they play in their card or full screen.
-- The camera in the attachment menu takes photos only, not videos, and a photo
-  over 20 MB is refused (use "Foto ou vídeo" for it). The location is removed
-  from JPEG photos only, and only the GPS data of the EXIF: other formats, and
-  location written elsewhere in the file (XMP, maker notes), go as they are.
+  previews, and attached videos (the viewer's top bar shows the file name with
+  its size in smaller type below it); a video card in the conversation has no
+  name or **Baixar** line; the video's **Baixar vídeo** and **Compartilhar
+  vídeo** are in the menu you get by holding the message, and in the full-screen
+  player's top bar. Audio is saved with **Baixar**. Videos from links are
+  not in the viewer: they play in their card or full screen. Saving or sharing a
+  video reads it whole into memory, so a very large one may fail. A video card
+  takes the proportion of the video's cover frame, so a video with no size from
+  the server no longer shows side bars.
+- A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
+  The location is removed from JPEG photos (the GPS data of the EXIF) and from
+  MP4 and MOV videos (the `©xyz` and `loci` boxes of the `moov`, up to 16 MB of
+  it): other formats, and location written elsewhere in the file (XMP, maker
+  notes, iPhone `mdta` keys), go as they are.
   Items from the keyboard are limited to 20 MB each.
-- Messages waiting to be sent, and files attached to a draft, are lost when the
-  app locks or closes.
+- Messages with files waiting to be sent, and files attached to a draft, are
+  lost when the app locks or closes; only text messages are kept.
 - A voice message cannot be recorded during a voice call, and leaving the app
   stops the recording: it is kept to listen to and send when you come back. It
   is discarded when you leave the conversation or the app locks. The microphone
   permission you refuse for good has to be given in the phone's settings.
-- The interface is in Portuguese.
+- The interface has Portuguese, English and Spanish only. The names of an
+  account's notification channels change to the new language only the next time
+  that account notifies, not at the moment the language changes. A mention of
+  someone the app does not know shows as "@?" in copied text and "@usuário",
+  "@user" or "@usuario" on screen.

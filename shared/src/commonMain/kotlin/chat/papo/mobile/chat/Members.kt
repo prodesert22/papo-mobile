@@ -50,6 +50,21 @@ sealed interface MemberListing {
 }
 
 /**
+ * Os [users] que podem ler o canal [channelId] (texto ou voz: a regra é a mesma `read_channel`). Só some quem o
+ * [snapshot] nega com certeza ([Decision.Denied]); o desconhecido fica, porque esconder alguém por falta de dado seria
+ * afirmar o que o app não sabe. Sem canal aberto ([channelId] nulo) ou numa DM, que não tem entradas de permissão (o
+ * canal é desconhecido para o snapshot), todos ficam.
+ */
+fun membersOf(channelId: String?, users: Collection<User>, snapshot: PermissionSnapshot): Collection<User> {
+    if (channelId == null) return users
+    return users.filter { snapshot.channel(it.id, channelId, ChannelFlag.Read) != Decision.Denied }
+}
+
+/** Se o canal [channelId] tem entradas de permissão (não é aberto): só então a lista de membros dele pode ser menor que a do servidor. */
+fun restrictsReading(channelId: String?, snapshot: PermissionSnapshot): Boolean =
+    channelId != null && snapshot.grants?.get(channelId)?.isNotEmpty() == true
+
+/**
  * Monta a lista de membros do servidor. Banidos ficam de fora. Sem [query], agrupa por estado (disponível, ausente,
  * ocupado, offline), cada grupo em ordem alfabética do nome de exibição sem diferenciar acento nem maiúsculas, com
  * o usuário e depois o id desempatando. Com [query], devolve só quem casa com ela, pelo nome de exibição ou por

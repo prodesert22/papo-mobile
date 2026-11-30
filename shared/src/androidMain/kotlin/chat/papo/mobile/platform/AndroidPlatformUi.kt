@@ -122,6 +122,14 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
     override fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)? =
         rememberPhotoCapture(app, host, images, photoNormalizer, onPhoto, onProblem)
 
+    @Composable
+    override fun rememberVideoCapture(onVideo: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)? {
+        // O vídeo da câmera é um arquivo da galeria como os outros: descrito aqui e lido em fluxo no envio (o MP4 perde a
+        // localização nesse fluxo, ver `withoutMp4Location`). Não é regravado em pé: isso é só da foto.
+        val describeAll = rememberDescribeAll(upright = false) { files -> files.firstOrNull()?.let(onVideo) }
+        return rememberVideoRecording(app, host, onRecorded = { describeAll(listOf(it)) }, onProblem = onProblem)
+    }
+
     override fun openAppSettings() = app.openAppSettings()
 
     override val imageReducer: ImageReducer = AndroidImageReducer()

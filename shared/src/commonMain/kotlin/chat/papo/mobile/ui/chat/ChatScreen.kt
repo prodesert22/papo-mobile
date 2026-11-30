@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Group
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
@@ -162,6 +164,7 @@ import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.ReactionSummaryDto
 import chat.papo.mobile.media.AudioTrack
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.media.VoiceProblem
 import chat.papo.mobile.media.VoiceRecording
 import chat.papo.mobile.media.owner
@@ -214,9 +217,14 @@ import chat.papo.mobile.resources.msg_edit
 import chat.papo.mobile.resources.msg_pin
 import chat.papo.mobile.resources.msg_react_more
 import chat.papo.mobile.resources.msg_reply
+import chat.papo.mobile.resources.msg_save_video
 import chat.papo.mobile.resources.msg_select
+import chat.papo.mobile.resources.msg_share_video
 import chat.papo.mobile.resources.msg_unpin
 import chat.papo.mobile.resources.msg_view_reactions
+import chat.papo.mobile.resources.viewer_save_failed
+import chat.papo.mobile.resources.viewer_saved
+import chat.papo.mobile.resources.viewer_share_failed
 import chat.papo.mobile.resources.notif_more_options
 import chat.papo.mobile.resources.notif_open
 import chat.papo.mobile.resources.presence_away
@@ -231,6 +239,8 @@ import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.media.saveAttachment
+import chat.papo.mobile.ui.media.shareAttachment
 import chat.papo.mobile.ui.components.OfflineIcon
 import chat.papo.mobile.ui.components.PapoDropdownMenu
 import chat.papo.mobile.ui.components.UiError
@@ -263,6 +273,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -284,6 +295,8 @@ fun ChatScreen(
     onOpenMembers: () -> Unit,
     /** Abre as configurações do canal (nome e descrição). Só se oferece a quem tem `manage_channels` ([canManageChannels]). */
     onOpenChannelSettings: () -> Unit = {},
+    /** Abre o editor de embed (item **Embed** do clipe); sem ele o item não aparece. */
+    onOpenEmbedEditor: (() -> Unit)? = null,
     /**
      * A conversa está à vista. Com o painel dela fechado (a lista de canais por cima), ela segue montada mas não é lida:
      * mensagens novas contam como não lidas, nada é marcado como lido e o vídeo que tocava para.
@@ -355,6 +368,10 @@ fun ChatScreen(
         }
     }
     var actionsFor by remember { mutableStateOf<Message?>(null) }
+    // Baixar e compartilhar um vídeo pelo menu da mensagem: o escopo é o da tela, que vive depois de o menu fechar, e o resultado vira aviso.
+    val filePlatform = LocalPlatformUi.current
+    val fileScope = rememberCoroutineScope()
+    var fileNotice by remember { mutableStateOf<StringResource?>(null) }
     // Muda a cada resposta começada (deslizando ou pelo menu): o compositor põe o foco no campo e abre o teclado.
     var replyFocus by remember { mutableIntStateOf(0) }
     val startReply: (Message) -> Unit = { message ->
@@ -836,6 +853,7 @@ fun ChatScreen(
                         }
                     }
                     state.error?.let { error -> NoticeBar(error.text(), viewModel::dismissError) }
+                    fileNotice?.let { notice -> NoticeBar(stringResource(notice)) { fileNotice = null } }
                 }
                 // Num trecho antigo quem leva de volta ao fim é a `OlderHistoryBar`.
                 if (!detached && (unseen > 0 || farFromBottom)) {
@@ -889,6 +907,7 @@ fun ChatScreen(
                 voice = voice,
                 voiceOwner = viewModel.voiceOwner,
                 onSendVoice = viewModel::sendVoice,
+                onEmbed = onOpenEmbedEditor,
                 focusRequests = replyFocus,
                 pickedMentions = viewModel.picked,
             )
@@ -915,6 +934,15 @@ fun ChatScreen(
             onTogglePin = { viewModel.setPinned(message, !isPinned) },
             onSelectText = { selecting = message },
             onShowReactors = { message.reactions.firstOrNull()?.let { reactorsOf = ReactorsRequest(message.id, it) } },
+            videos = message.attachments.filter(::isSavableVideo),
+            onSaveVideo = { attachment ->
+                fileScope.launch {
+                    fileNotice = if (saveAttachment(filePlatform, session, message.id, attachment)) Res.string.viewer_saved else Res.string.viewer_save_failed
+                }
+            },
+            onShareVideo = { attachment ->
+                fileScope.launch { if (!shareAttachment(filePlatform, session, message.id, attachment)) fileNotice = Res.string.viewer_share_failed }
+            },
         )
     }
     selecting?.let { message ->
@@ -1260,6 +1288,7 @@ private fun Composer(
     voice: VoiceRecording?,
     voiceOwner: String,
     onSendVoice: () -> Unit,
+    onEmbed: (() -> Unit)?,
     /** Muda quando o campo deve receber o foco com o teclado aberto, como ao começar uma resposta. */
     focusRequests: Int,
     /** Os nomes escolhidos no autocompletar deste rascunho (username para id). */
@@ -1493,6 +1522,14 @@ private fun Composer(
                         },
                         voiceAvailable = !callActive,
                         cameraInCall = cameraInCall,
+                        onEmbed = onEmbed?.let {
+                            {
+                                // O teclado cede o lugar ao editor, que tem os próprios campos.
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                                it()
+                            }
+                        },
                     )
                 } else {
                     // O campo ocuparia o lugar do clipe: a folga mantém o recuo de quando ele existe.
@@ -1709,6 +1746,10 @@ private fun MessageActionsSheet(
     onTogglePin: () -> Unit,
     onSelectText: () -> Unit,
     onShowReactors: () -> Unit,
+    /** Os vídeos anexados da mensagem, que o menu oferece para baixar e compartilhar. */
+    videos: List<AttachmentDto>,
+    onSaveVideo: (AttachmentDto) -> Unit,
+    onShareVideo: (AttachmentDto) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
     val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
@@ -1761,6 +1802,12 @@ private fun MessageActionsSheet(
                     onSelectText()
                     onDismiss()
                 }
+            }
+            // Um par por vídeo; com mais de um, o nome do arquivo diz qual é.
+            for (video in videos) {
+                val suffix = if (videos.size > 1) " · ${video.fileName}" else ""
+                SheetAction(Icons.Filled.Download, stringResource(Res.string.msg_save_video) + suffix) { onSaveVideo(video); onDismiss() }
+                SheetAction(Icons.Filled.Share, stringResource(Res.string.msg_share_video) + suffix) { onShareVideo(video); onDismiss() }
             }
             if (links.isNotEmpty()) {
                 MessageLinksSection(

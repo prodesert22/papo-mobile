@@ -8,12 +8,16 @@ import chat.papo.mobile.account.AccountStore
 import chat.papo.mobile.chat.AccountNotificationActions
 import chat.papo.mobile.chat.ActionAccounts
 import chat.papo.mobile.chat.ActionEnvironment
+import chat.papo.mobile.chat.AttachmentLabels
 import chat.papo.mobile.chat.AvatarShrinker
 import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.chat.BackgroundService
 import chat.papo.mobile.chat.BackgroundSession
 import chat.papo.mobile.chat.BatteryExemption
+import chat.papo.mobile.chat.COUNT_MARK
+import chat.papo.mobile.chat.CountedLabel
 import chat.papo.mobile.chat.ExternalAvatarClient
+import chat.papo.mobile.chat.NAME_MARK
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationCache
 import chat.papo.mobile.chat.NotificationCacheStore
@@ -35,6 +39,7 @@ import chat.papo.mobile.chat.actionVariant
 import chat.papo.mobile.chat.hasOutgoing
 import chat.papo.mobile.chat.pausesRealtimeInBackground
 import chat.papo.mobile.core.AppDispatchers
+import chat.papo.mobile.core.AppLanguage
 import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.core.crypto.Crypto
 import chat.papo.mobile.core.crypto.KeyRing
@@ -66,8 +71,23 @@ import chat.papo.mobile.resources.call_notice_title_default
 import chat.papo.mobile.resources.call_notice_unmute
 import chat.papo.mobile.resources.call_reconnecting
 import chat.papo.mobile.resources.notif_reply_failed
+import chat.papo.mobile.resources.notif_att_audio
+import chat.papo.mobile.resources.notif_att_audios
+import chat.papo.mobile.resources.notif_att_embed
+import chat.papo.mobile.resources.notif_att_file
+import chat.papo.mobile.resources.notif_att_file_named
+import chat.papo.mobile.resources.notif_att_files
+import chat.papo.mobile.resources.notif_att_gif
+import chat.papo.mobile.resources.notif_att_gifs
+import chat.papo.mobile.resources.notif_att_mixed
+import chat.papo.mobile.resources.notif_att_photo
+import chat.papo.mobile.resources.notif_att_photos
+import chat.papo.mobile.resources.notif_att_video
+import chat.papo.mobile.resources.notif_att_videos
+import chat.papo.mobile.resources.notif_att_voice
+import chat.papo.mobile.resources.notif_att_voices
+import chat.papo.mobile.resources.notif_push_attachment
 import chat.papo.mobile.resources.notif_system_attachment
-import chat.papo.mobile.resources.notif_system_empty
 import chat.papo.mobile.resources.notif_system_unknown_user
 import chat.papo.mobile.resources.notif_you
 import chat.papo.mobile.security.AppLock
@@ -130,6 +150,8 @@ class PlatformDeps(
     val notifier: SystemNotifier? = null,
     /** A permissão de notificar, para a interface pedi-la; null junto com [notifier]. */
     val notificationPermission: NotificationPermission? = null,
+    /** A escolha do idioma do app; null onde a plataforma não a tem, e então o item não aparece nas configurações. */
+    val language: AppLanguage? = null,
     /** O token de push do aparelho; null onde a plataforma não tem push, e então nenhuma conta registra o aparelho. */
     val pushTokens: PushTokens? = null,
     /** O conteúdo que as notificações montadas pelo app mostram; o [notifier] lê o mesmo objeto que a tela de segurança muda. */
@@ -180,9 +202,20 @@ private suspend fun callNoticeTexts() = CallNoticeTexts(
 private suspend fun notificationTexts() = NotificationTexts(
     attachment = getString(Res.string.notif_system_attachment),
     unknownUser = getString(Res.string.notif_system_unknown_user),
-    emptyMessage = getString(Res.string.notif_system_empty),
     you = getString(Res.string.notif_you),
     replyFailed = getString(Res.string.notif_reply_failed),
+    labels = AttachmentLabels(
+        photo = CountedLabel(getString(Res.string.notif_att_photo), getString(Res.string.notif_att_photos, COUNT_MARK)),
+        gif = CountedLabel(getString(Res.string.notif_att_gif), getString(Res.string.notif_att_gifs, COUNT_MARK)),
+        video = CountedLabel(getString(Res.string.notif_att_video), getString(Res.string.notif_att_videos, COUNT_MARK)),
+        voice = CountedLabel(getString(Res.string.notif_att_voice), getString(Res.string.notif_att_voices, COUNT_MARK)),
+        audio = CountedLabel(getString(Res.string.notif_att_audio), getString(Res.string.notif_att_audios, COUNT_MARK)),
+        file = CountedLabel(getString(Res.string.notif_att_file), getString(Res.string.notif_att_files, COUNT_MARK)),
+        fileNamed = getString(Res.string.notif_att_file_named, NAME_MARK),
+        mixed = getString(Res.string.notif_att_mixed, COUNT_MARK),
+        embed = getString(Res.string.notif_att_embed),
+        unknownContent = getString(Res.string.notif_push_attachment),
+    ),
 )
 
 private val NotInPip: StateFlow<Boolean> = MutableStateFlow(false)
@@ -233,6 +266,8 @@ class AppSession internal constructor(
         } catch (e: Exception) {
             // perde só a última escolha
         }
+        // Antes de fechar os bancos: uma mensagem mandada instantes antes do bloqueio ainda espera a gravação, e fechar a cancela.
+        accounts.flushOutboxes()
         accounts.close()
         scope.cancel()
         registry.close()
@@ -252,6 +287,9 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** A permissão de notificar do sistema; null onde a plataforma não tem notificações. */
     val notificationPermission: NotificationPermission? get() = platform.notificationPermission
+
+    /** O idioma do app, escolhido nas configurações; null onde a plataforma não o tem. */
+    val language: AppLanguage? get() = platform.language
 
     /** O que as notificações do app mostram de uma mensagem; a tela de segurança muda, o notificador lê. */
     val notificationPrivacy: NotificationPrivacy get() = platform.notificationPrivacy
@@ -392,13 +430,23 @@ class AppGraph(private val platform: PlatformDeps) {
 
     private fun mediaDir(accountId: String) = "${platform.mediaDirectory}/$accountId"
 
+    /** O app já esteve na tela neste processo; falso até a primeira vez, que é o app aberto do zero. */
+    private var opened = false
+
     /** App voltou para a tela: confere o bloqueio e religa o tempo real das contas. */
     fun onForeground() {
         visible = true
         // A pessoa pode ter mudado a permissão nas configurações do Android enquanto o app estava fora da tela.
         platform.notificationPermission?.refresh()
         platform.batteryExemption?.refresh()
-        updates.onForeground()
+        // A primeira vez do processo é o app aberto do zero: o aviso de versão nova volta e a consulta não espera a janela de 24 h.
+        // As voltas do segundo plano seguem a janela.
+        if (opened) {
+            updates.onForeground()
+        } else {
+            opened = true
+            updates.onOpened()
+        }
         lock.onForeground()
         currentSession()?.accounts?.setForeground(true)
         background?.onForeground()
@@ -546,6 +594,7 @@ class AppGraph(private val platform: PlatformDeps) {
         memory = notificationCache,
         // Sem nenhuma sessão ao alcance (o app bloqueado), só o cache das notificações sabe algo da conversa.
         withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts()) } },
+        images = { platform.notifier?.imagesAllowed() == true },
     )
 
     /**

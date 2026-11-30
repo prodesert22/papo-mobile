@@ -72,7 +72,11 @@ import chat.papo.mobile.ui.chat.PresenceDot
 import chat.papo.mobile.ui.components.UserAvatar
 import chat.papo.mobile.ui.components.colorFor
 import chat.papo.mobile.ui.components.parseHexColor
-import chat.papo.mobile.ui.components.rememberMediaImage
+import chat.papo.mobile.ui.components.MediaLoad
+import chat.papo.mobile.ui.components.rememberMediaLoad
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import chat.papo.mobile.resources.profile_banner_loading
 import chat.papo.mobile.ui.components.text
 import org.jetbrains.compose.resources.stringResource
 
@@ -107,7 +111,10 @@ fun ProfileScreen(
     val profile = (state.load as? ProfileLoad.Loaded)?.profile
     val header = profileHeader(known, profile)
     val bannerSha = profile?.bannerSha
-    val banner by rememberMediaImage(session, bannerSha?.let { "media/$it" }) { bannerSha?.let { session.api.media(it) } }
+    val bannerLoad by rememberMediaLoad(session, bannerSha?.let { "media/$it" }) { bannerSha?.let { session.api.media(it) } }
+    val banner = (bannerLoad as? MediaLoad.Ready)?.image
+    // Ainda não se sabe se há banner (o perfil carrega) ou a imagem dele está chegando: o banner mostra o carregamento.
+    val bannerLoading = state.load == ProfileLoad.Loading || bannerLoad == MediaLoad.Loading
     val isSelf = userId == session.userId
     // Voltar da edição do próprio perfil: o cache da sessão já tem a leitura nova.
     LifecycleResumeEffect(viewModel) {
@@ -130,9 +137,16 @@ fun ProfileScreen(
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth()) {
                 val image = banner
-                Box(Modifier.fillMaxWidth().aspectRatio(3f).background(colorFor(userId).copy(alpha = 0.55f))) {
+                Box(Modifier.fillMaxWidth().aspectRatio(3f).background(colorFor(userId).copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                     if (image != null) {
                         Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else if (bannerLoading) {
+                        val loading = stringResource(Res.string.profile_banner_loading)
+                        CircularProgressIndicator(
+                            Modifier.size(28.dp).semantics { contentDescription = loading },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            strokeWidth = 3.dp,
+                        )
                     }
                 }
                 // O avatar desce pela metade sobre o conteúdo abaixo do banner, com um aro da cor do fundo.

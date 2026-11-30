@@ -57,7 +57,10 @@ import chat.papo.mobile.chat.MemberListing
 import chat.papo.mobile.chat.MemberSection
 import chat.papo.mobile.chat.MemberStatus
 import chat.papo.mobile.chat.groupMembers
+import chat.papo.mobile.chat.membersOf
+import chat.papo.mobile.chat.restrictsReading
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.members_channel_readers
 import chat.papo.mobile.resources.members_count
 import chat.papo.mobile.resources.members_none
 import chat.papo.mobile.resources.members_search
@@ -94,6 +97,8 @@ private val SheetWidth = Modifier.widthIn(max = SheetMaxWidth / SheetWidthFracti
 
 /**
  * Lista de membros do servidor numa gaveta que entra pela borda direita, por cima de [content] (a tela de baixo).
+ * Com [channelId] (o canal aberto), mostra só quem pode ler esse canal: ver [membersOf]. A lista acompanha as
+ * permissões e os cargos ao vivo.
  * Quem chama é dono do [state] e o abre (`state.open()`, de um botão); a gaveta fecha ao arrastar para a direita, ao
  * tocar no véu e com o gesto de voltar do sistema. Os gestos só valem com a gaveta aberta, para não disputar com o
  * deslize das mensagens nem com o voltar da borda. Fechada, a lista não é composta: nada é buscado, nem os avatares.
@@ -104,6 +109,7 @@ private val SheetWidth = Modifier.widthIn(max = SheetMaxWidth / SheetWidthFracti
 @Composable
 fun MembersDrawer(
     session: AccountSession,
+    channelId: String?,
     state: DrawerState,
     onOpenProfile: (userId: String) -> Unit,
     content: @Composable () -> Unit,
@@ -125,7 +131,7 @@ fun MembersDrawer(
                     drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                        if (showing) MembersSheet(session, closing = state.targetValue == DrawerValue.Closed, onOpenProfile)
+                        if (showing) MembersSheet(session, channelId, closing = state.targetValue == DrawerValue.Closed, onOpenProfile)
                     }
                 }
             },
@@ -138,11 +144,19 @@ fun MembersDrawer(
 }
 
 @Composable
-private fun MembersSheet(session: AccountSession, closing: Boolean, onOpenProfile: (String) -> Unit) {
+private fun MembersSheet(session: AccountSession, channelId: String?, closing: Boolean, onOpenProfile: (String) -> Unit) {
     val users by session.chat.users.collectAsStateWithLifecycle()
     val presence by session.chat.presence.collectAsStateWithLifecycle()
+    val permissions by session.permissions.snapshot.collectAsStateWithLifecycle()
+    val channels by session.chat.channels.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
-    val listing = remember(users, presence, query) { groupMembers(users.values, presence, query, session.userId) }
+    val listing = remember(users, presence, permissions, channelId, query) {
+        groupMembers(membersOf(channelId, users.values, permissions), presence, query, session.userId)
+    }
+    // A linha que explica a lista só aparece num canal com restrição de leitura (e de nome conhecido).
+    val restrictedTo = remember(channels, permissions, channelId) {
+        if (restrictsReading(channelId, permissions)) channels.firstOrNull { it.id == channelId }?.name else null
+    }
 
     // O teclado acompanha a gaveta: com o campo em foco, ele não pode ficar aberto depois de ela fechar.
     var searching by remember { mutableStateOf(false) }
@@ -164,6 +178,16 @@ private fun MembersSheet(session: AccountSession, closing: Boolean, onOpenProfil
                 pluralStringResource(Res.plurals.members_count, listing.total, listing.total),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (restrictedTo != null) {
+            Text(
+                stringResource(Res.string.members_channel_readers, restrictedTo),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
         }
         SearchField(query, onChange = { query = it }, onFocusChange = { searching = it })

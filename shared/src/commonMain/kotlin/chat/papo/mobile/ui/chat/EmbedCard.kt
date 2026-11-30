@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +75,8 @@ import chat.papo.mobile.media.hasAuthorIcon
 import chat.papo.mobile.media.hasImage
 import chat.papo.mobile.media.relayVideo
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.embed_editor_image_from
+import chat.papo.mobile.resources.embed_editor_video_from
 import chat.papo.mobile.resources.embed_image_open
 import chat.papo.mobile.resources.embed_open_link
 import chat.papo.mobile.resources.embed_show_less
@@ -157,6 +163,39 @@ private fun LinkEmbedCard(
     val video = relayVideo(session.client.server, embed)
     val youtubeId = youTubeId(embed)
     val image = if (embed.hasImage()) rememberEmbedImage(session, embed) else null
+    val authorIcon = if (embed.hasAuthorIcon()) {
+        rememberMediaImage(session, embedAuthorKey(embed.id)) { session.fetchEmbedAuthorIcon(embed) }.value
+    } else {
+        null
+    }
+    EmbedCardLayout(
+        embed = embed,
+        authorIcon = authorIcon?.let { icon -> { modifier -> Image(icon, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop) } },
+        description = { EmbedDescription(session, it, users, emojiIds, unicodeEmojis) },
+    ) {
+        if (youtubeId != null) {
+            YouTubeMedia(messageId, youtubeId, image, videos, Modifier.padding(top = 4.dp))
+        } else if (video != null || embed.hasImage()) {
+            val aspect = embedMediaAspect(embed) ?: image?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
+            val onOpen = { onOpenImage(embed) }.takeIf { hasViewableImage(session.client.server, embed) }
+            EmbedMediaBox(session, messageId, image, aspect, video, videos, onOpen, Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+/**
+ * O cartão de um embed de link ou customizado, sem o que depende de onde a mídia vem: o cartão da mensagem e a prévia do
+ * editor de embed ([EmbedPreviewCard]) o desenham pelo mesmo código, então a prévia é o que a mensagem será. [authorIcon] é o
+ * ícone do autor, se há um para mostrar (recebe o `Modifier` do tamanho dele); [description] desenha o Markdown da descrição;
+ * [media] é a imagem ou o vídeo, entre os campos e o rodapé.
+ */
+@Composable
+private fun EmbedCardLayout(
+    embed: EmbedDto,
+    authorIcon: (@Composable (Modifier) -> Unit)?,
+    description: @Composable (String) -> Unit,
+    media: @Composable () -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val barColor = parseHexColor(embed.color) ?: MaterialTheme.colorScheme.outline
     Column(
@@ -171,7 +210,7 @@ private fun LinkEmbedCard(
         (embed.siteName ?: embed.provider)?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        EmbedAuthor(session, embed, accent)
+        EmbedAuthor(embed, accent, authorIcon)
         embed.title?.takeIf { it.isNotBlank() }?.let { title ->
             Text(
                 linkedText(title, safeLink(embed.url), accent),
@@ -180,15 +219,9 @@ private fun LinkEmbedCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        embed.description?.takeIf { it.isNotBlank() }?.let { EmbedDescription(session, it, users, emojiIds, unicodeEmojis) }
+        embed.description?.takeIf { it.isNotBlank() }?.let { description(it) }
         if (embed.fields.isNotEmpty()) EmbedFields(embed.fields)
-        if (youtubeId != null) {
-            YouTubeMedia(messageId, youtubeId, image, videos, Modifier.padding(top = 4.dp))
-        } else if (video != null || embed.hasImage()) {
-            val aspect = embedMediaAspect(embed) ?: image?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
-            val onOpen = { onOpenImage(embed) }.takeIf { hasViewableImage(session.client.server, embed) }
-            EmbedMediaBox(session, messageId, image, aspect, video, videos, onOpen, Modifier.padding(top = 4.dp))
-        }
+        media()
         embed.footer?.text?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
@@ -197,6 +230,64 @@ private fun LinkEmbedCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/**
+ * O que o editor de embed ([EmbedEditorScreen]) mostra no lugar das imagens, que ele não baixa (o app não fala com servidor
+ * de terceiros): [picture] é a imagem escolhida na galeria, já decodificada; [imageHost] e [videoHost] são de onde o servidor
+ * baixaria a imagem ou o vídeo por endereço; [authorIcon] diz se há um ícone do autor por endereço.
+ */
+internal class EmbedPreviewMedia(
+    val picture: PlatformImage?,
+    val imageHost: String?,
+    val videoHost: String?,
+    val authorIcon: Boolean,
+)
+
+/**
+ * A prévia do embed do editor: o mesmo cartão da mensagem ([EmbedCardLayout]), com a descrição pelo mesmo Markdown. As
+ * imagens por endereço viram uma caixa com o nome do servidor (nada é baixado), e um vídeo, a caixa com o ▶ sem tocar. Nada
+ * aqui abre nada: o cartão da prévia não leva toque de imagem nem de vídeo, e os links só são texto colorido.
+ */
+@Composable
+internal fun EmbedPreviewCard(
+    session: AccountSession,
+    embed: EmbedDto,
+    media: EmbedPreviewMedia,
+    users: Map<String, User>,
+    emojiIds: Map<String, String>,
+    unicodeEmojis: UnicodeEmojiCatalog?,
+) {
+    EmbedCardLayout(
+        embed = embed,
+        authorIcon = if (media.authorIcon) {
+            { modifier ->
+                Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            null
+        },
+        description = { EmbedDescription(session, it, users, emojiIds, unicodeEmojis) },
+    ) {
+        if (embed.hasImage() || embed.video != null) {
+            val picture = media.picture
+            val aspect = picture?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
+            EmbedMediaFrame(aspect, Modifier.padding(top = 4.dp)) {
+                if (picture != null) {
+                    Image(picture.rememberedPainter(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                } else {
+                    val label = media.imageHost?.let { stringResource(Res.string.embed_editor_image_from, it) }
+                        ?: media.videoHost?.let { stringResource(Res.string.embed_editor_video_from, it) }
+                    label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                if (embed.video != null) {
+                    Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -264,19 +355,14 @@ private fun GifEmbedCard(session: AccountSession, embed: EmbedDto, onOpenImage: 
 private fun rememberEmbedImage(session: AccountSession, embed: EmbedDto): PlatformImage? =
     rememberMediaPainter(session, embedImageKey(embed.id), EMBED_IMAGE_PX, animate = true) { session.fetchEmbedImage(embed.id) }.value
 
-/** O autor do embed: o ícone de 20 dp (se o servidor o serve) e o nome, que é um link se o autor traz uma URL web. */
+/** O autor do embed: o ícone de 20 dp, redondo, que [icon] desenha (se há um para mostrar), e o nome, que é um link se o autor traz uma URL web. */
 @Composable
-private fun EmbedAuthor(session: AccountSession, embed: EmbedDto, linkColor: Color) {
+private fun EmbedAuthor(embed: EmbedDto, linkColor: Color, icon: (@Composable (Modifier) -> Unit)?) {
     val author = embed.author ?: return
     val name = author.name?.takeIf { it.isNotBlank() } ?: return
-    val icon = if (embed.hasAuthorIcon()) {
-        rememberMediaImage(session, embedAuthorKey(embed.id)) { session.fetchEmbedAuthorIcon(embed) }.value
-    } else {
-        null
-    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         icon?.let {
-            Image(it, contentDescription = null, modifier = Modifier.size(20.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            it(Modifier.size(20.dp).clip(CircleShape))
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -368,20 +454,27 @@ private fun EmbedMediaBox(
 ) {
     val openLabel = stringResource(Res.string.embed_image_open)
     val open = onOpen.takeIf { video == null && image != null }
+    EmbedMediaFrame(aspect, modifier, if (open != null) Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = open) else Modifier) {
+        val cover: @Composable BoxScope.() -> Unit = {
+            image?.let { Image(it.rememberedPainter(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        }
+        if (video != null) ServerVideoBox(session, messageId, video, videos, embed = true, cover = cover) else cover()
+    }
+}
+
+/** A moldura da mídia do embed, a mesma na mensagem e na prévia: proporção [aspect], altura máxima, cantos e fundo do cartão. */
+@Composable
+private fun EmbedMediaFrame(aspect: Float, modifier: Modifier = Modifier, behavior: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
         modifier
             .heightIn(max = MediaMaxHeight)
             .aspectRatio(aspect)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (open != null) Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = open) else Modifier),
+            .then(behavior),
         contentAlignment = Alignment.Center,
-    ) {
-        val cover: @Composable BoxScope.() -> Unit = {
-            image?.let { Image(it.rememberedPainter(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-        }
-        if (video != null) ServerVideoBox(session, messageId, video, videos, embed = true, cover = cover) else cover()
-    }
+        content = content,
+    )
 }
 
 /** [text] com o link [url] (já filtrado por [safeLink]) na cor [color]; sem URL, texto puro. */

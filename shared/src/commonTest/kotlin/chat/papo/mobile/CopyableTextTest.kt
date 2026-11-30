@@ -37,7 +37,7 @@ class CopyableTextTest {
     @Test
     fun mencaoDeQuemNaoSeConheceNaoVazaOFormatoDoServidor() {
         val copied = copyableText("fala @mention(<@$ana>) e @mention(<@ffffffff-ffff-ffff-ffff-ffffffffffff>)", emptyMap())
-        assertEquals("fala @usuário e @usuário", copied)
+        assertEquals("fala @? e @?", copied)
         assertFalse("@mention(" in copied)
     }
 

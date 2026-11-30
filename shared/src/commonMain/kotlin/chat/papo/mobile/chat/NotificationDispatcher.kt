@@ -1,6 +1,8 @@
 package chat.papo.mobile.chat
 
 import chat.papo.mobile.core.parseInstant
+import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.ws.WsEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -54,6 +57,17 @@ interface AuthorAvatars {
 }
 
 /**
+ * De onde o despachante tira a miniatura de um anexo (foto, GIF ou capa de vídeo): o cache de mídia cifrado da conta, o mesmo
+ * nome que a conversa usa, e só então o servidor dela, num pedido só e sem repetir (regra 15). Pode demorar, e quem chama não
+ * espera por ela além de [NotificationDispatcher.AVATAR_WAIT]. Lança se o pedido falha; um anexo que o servidor diz bloqueado
+ * (410) fica marcado como tal na conversa, como em qualquer outro pedido da miniatura.
+ */
+fun interface AttachmentThumbnails {
+    /** A miniatura do anexo [attachmentId] da mensagem [messageId], ou nulo se não há. */
+    suspend fun of(messageId: String, attachmentId: String): ByteArray?
+}
+
+/**
  * Decide, para uma conta, quais mensagens que chegam pelo WebSocket viram notificação do sistema, e mantém a
  * notificação de cada conversa em dia (a tira quando a conversa é aberta, lida ou apagada). Há um por [AccountSession]
  * e ele só conhece a conta dele: o mesmo id de conversa em outra conta é outra coisa (regra 4).
@@ -74,6 +88,13 @@ interface AuthorAvatars {
  * do prazo, então a mensagem seguinte do mesmo autor já a encontra no cache.
  *
  * A imagem que chega depois do prazo troca a notificação sem tocar de novo (a troca respeita [MIN_UPDATE_INTERVAL]).
+ *
+ * Uma mensagem sem texto é descrita pelo que traz ([notificationText]: "📷 Foto", o título do embed). Quando o [notifier] deixa
+ * ([SystemNotifier.imagesAllowed]), a miniatura do primeiro anexo que pode aparecer ([previewAttachment]) é pedida a [thumbnails]
+ * junto com a imagem do autor e dentro do mesmo prazo ([AVATAR_WAIT]); a que chega depois também troca a notificação sem tocar.
+ * Só uma mensagem sem texto leva a miniatura: com legenda a linha fica só com o texto.
+ * Um anexo que a moderação marca como sensível ou bloqueado depois de a notificação sair a refaz sem a imagem e com o texto
+ * genérico, e os embeds que chegam depois ([WsEvent.EmbedsUpdated]) dão o título à linha de uma mensagem só de embed.
  *
  * Tudo roda no escopo da sessão, numa thread só, como o [ChatStore]. As chamadas ao [notifier] saem por uma fila, na
  * ordem em que foram decididas, para uma retirada nunca ser desfeita por uma notificação que ainda estava saindo; e
@@ -112,6 +133,8 @@ class NotificationDispatcher(
     private val clock: () -> Instant = { Clock.System.now() },
     /** Onde as notificações montadas deixam o que um push sem sessão precisará (ver [NotificationCache]); nulo onde a plataforma não tem. */
     private val memory: NotificationMemory? = null,
+    /** De onde vêm as miniaturas dos anexos; nulo onde não se mostram (a notificação fica só com o texto). */
+    private val thumbnails: AttachmentThumbnails? = null,
 ) : AccountNotificationActions {
     private class Tracked(
         val messageId: String,
@@ -123,7 +146,14 @@ class NotificationDispatcher(
         val counted: Boolean,
         /** O que abrir ao tocar; nulo na resposta do próprio usuário, que não é uma mensagem a abrir. */
         val target: NotificationTarget?,
+        /** O que a mensagem tem, para refazer a linha quando a moderação ou os embeds mudam; nulo na resposta do próprio usuário. */
+        var parts: MessageParts? = null,
+        /** O anexo de que [NotificationLine.image] é a miniatura; nulo sem imagem. */
+        var imageFor: String? = null,
     )
+
+    /** A miniatura do anexo [attachmentId], já lida: só vale enquanto [previewAttachment] ainda o aponta. */
+    private class FetchedImage(val attachmentId: String, val image: NotificationImage)
 
     private class Conversation(val kind: ConversationKind, var title: String) {
         val tracked = ArrayList<Tracked>()
@@ -144,6 +174,10 @@ class NotificationDispatcher(
     private class Pending {
         val announced = CompletableDeferred<Long>()
         var deleted = false
+
+        /** Os embeds que chegaram (`message_embeds_update`) e o estado de moderação de cada anexo (`attachment_moderation_update`) enquanto a decisão esperava. */
+        var embeds: List<EmbedDto> = emptyList()
+        val moderation = HashMap<String, String>()
     }
 
     private val conversations = HashMap<String, Conversation>()
@@ -178,6 +212,8 @@ class NotificationDispatcher(
             is WsEvent.MessageCreated -> onMessage(event)
             is WsEvent.NewNotification -> event.messageId?.let { pending[it]?.announced?.complete(inbox.readsStarted.value + 1) }
             is WsEvent.MessageDeleted -> onDeleted(event)
+            is WsEvent.EmbedsUpdated -> onEmbeds(event)
+            is WsEvent.AttachmentModeration -> onModeration(event)
             else -> Unit
         }
     }
@@ -206,19 +242,77 @@ class NotificationDispatcher(
         if (dm != null) {
             fun allowed() = shouldNotifyDm(prefs.effectiveForDm(dm.id), conversationOpen = isOpen(dm.id), permissionGranted = notifier.isPermissionGranted())
             if (!allowed()) return
+            val started = timeSource.markNow()
+            val request = requestImage(event, entry)
             val avatar = avatarOf(dm.id, event)
+            val image = awaitImage(dm.id, event.id, request, started)
             // A espera pela imagem deixa a conversa mudar (aberta, silenciada) ou a mensagem ser apagada.
             if (entry.deleted || !allowed()) return
-            track(dm.id, ConversationKind.Dm, notificationName(directory.userName(dm.userId), texts.unknownUser), event, row = null, counted = true, avatar, peerId = dm.userId)
+            track(dm.id, ConversationKind.Dm, notificationName(directory.userName(dm.userId), texts.unknownUser), event, entry, row = null, counted = true, avatar, image, peerId = dm.userId)
             return
         }
         val channel = directory.channel(event.channelId) ?: return
         if (!canNotifyAnything(channel.id)) return
         val (kind, row) = kindOf(event, entry)
         if (entry.deleted || !allowed(channel.id, kind)) return
+        val started = timeSource.markNow()
+        val request = requestImage(event, entry)
         val avatar = avatarOf(channel.id, event)
+        val image = awaitImage(channel.id, event.id, request, started)
         if (entry.deleted || !allowed(channel.id, kind)) return
-        track(channel.id, ConversationKind.Channel, notificationName(channel.name, ""), event, row, counted = countsAsMention(kind, prefs.effectiveFor(channel.id)), avatar, peerId = null)
+        track(
+            channel.id, ConversationKind.Channel, notificationName(channel.name, ""), event, entry, row,
+            counted = countsAsMention(kind, prefs.effectiveFor(channel.id)), avatar, image, peerId = null,
+        )
+    }
+
+    /** Os anexos de [event] com a moderação que chegou enquanto a decisão esperava ([Pending.moderation]). */
+    private fun moderated(event: WsEvent.MessageCreated, entry: Pending): List<AttachmentDto> {
+        if (entry.moderation.isEmpty()) return event.attachments
+        return event.attachments.map { attachment -> entry.moderation[attachment.id]?.let { attachment.copy(moderationStatus = it) } ?: attachment }
+    }
+
+    /** A miniatura pedida de um anexo, e de qual. */
+    private class ImageRequest(val attachmentId: String, val result: Deferred<NotificationImage?>)
+
+    /**
+     * Pede a miniatura do anexo de [event] que pode aparecer ([previewAttachment]), no escopo da sessão: passado o prazo o pedido
+     * segue e a imagem que chegar troca a notificação ([adoptLateImage]). Nulo sem de onde pedir, sem anexo que valha, com texto na
+     * mensagem (o Android troca o texto de uma linha pela imagem: a legenda sumiria) ou quando o [notifier] não mostraria a imagem
+     * (conteúdo escondido, app bloqueado): então nada é pedido (regra 15).
+     */
+    private fun requestImage(event: WsEvent.MessageCreated, entry: Pending): ImageRequest? {
+        val source = thumbnails ?: return null
+        if (!event.content.isNullOrBlank() || !notifier.imagesAllowed()) return null
+        val attachment = previewAttachment(moderated(event, entry)) ?: return null
+        val result = scope.async {
+            try {
+                source.of(event.id, attachment.id)?.let(::notificationImageOf)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // sem miniatura (rede, 429, anexo bloqueado): a notificação sai só com o texto
+            }
+        }
+        return ImageRequest(attachment.id, result)
+    }
+
+    /** A miniatura de [request], esperando só o que sobra de [AVATAR_WAIT] desde [started] (junto com a imagem do autor, não depois). */
+    private suspend fun awaitImage(conversationId: String, messageId: String, request: ImageRequest?, started: TimeMark): FetchedImage? {
+        request ?: return null
+        val image = withTimeoutOrNull((AVATAR_WAIT - started.elapsedNow()).coerceAtLeast(Duration.ZERO)) { request.result.await() }
+        if (image == null && request.result.isActive) scope.launch { adoptLateImage(conversationId, messageId, request) }
+        return image?.let { FetchedImage(request.attachmentId, it) }
+    }
+
+    /** A miniatura chegou depois de a notificação sair: entra nela, sem tocar, se a mensagem ainda a mostra e o anexo ainda pode aparecer. */
+    private suspend fun adoptLateImage(conversationId: String, messageId: String, request: ImageRequest) {
+        val image = request.result.await() ?: return
+        val item = conversations[conversationId]?.tracked?.firstOrNull { it.messageId == messageId } ?: return
+        if (previewAttachment(item.parts?.attachments.orEmpty())?.id != request.attachmentId || item.line.image == image) return
+        item.line = item.line.copy(image = image)
+        item.imageFor = request.attachmentId
+        schedulePost(conversationId)
     }
 
     /** Tudo é lido de novo a cada espera: a conversa pode ter sido aberta, ou o canal silenciado, nesse tempo. */
@@ -303,9 +397,11 @@ class NotificationDispatcher(
         kind: ConversationKind,
         title: String,
         event: WsEvent.MessageCreated,
+        entry: Pending,
         row: NotificationItem?,
         counted: Boolean,
         avatar: NotificationAvatar?,
+        fetched: FetchedImage?,
         peerId: String?,
     ) {
         val conversation = conversations.getOrPut(conversationId) { Conversation(kind, title) }
@@ -315,16 +411,20 @@ class NotificationDispatcher(
         if (avatar != null && authorKey != null) conversation.avatars[authorKey] = avatar
         if (conversation.tracked.any { it.messageId == event.id }) return
         val author = notificationName(directory.userName(event.authorId.orEmpty()) ?: event.externalAuthor?.name, texts.unknownUser)
+        val parts = MessageParts(event.content, moderated(event, entry), entry.embeds)
+        // A moderação pode ter marcado o anexo como sensível durante a espera: então a miniatura já lida não vale.
+        val image = fetched?.takeIf { previewAttachment(parts.attachments)?.id == it.attachmentId }
         val line = NotificationLine(
             author = author,
-            text = notificationText(event.content, event.attachments.isNotEmpty(), directory::userName, texts),
+            text = notificationText(parts.content, parts.attachments, parts.embeds, directory::userName, texts),
             at = parseInstant(event.createdAt),
             authorKey = authorKey,
+            image = image?.image,
         )
         // A linha da caixa tem o instante da notificação, um pouco depois do da mensagem: é o que acha a mensagem fora do que está guardado.
         val target = row?.let { NotificationTarget(event.id, it.createdAt, approximate = true) }
             ?: NotificationTarget(event.id, event.createdAt, approximate = false)
-        conversation.tracked += Tracked(event.id, isoMicros(event.createdAt), event.createdAt, line, counted, target)
+        conversation.tracked += Tracked(event.id, isoMicros(event.createdAt), event.createdAt, line, counted, target, parts, image?.attachmentId)
         conversation.alertNext = true
         addSorted(conversation)
         schedulePost(conversationId)
@@ -340,6 +440,42 @@ class NotificationDispatcher(
         pending[event.id]?.deleted = true
         val conversation = conversations[event.channelId] ?: return
         if (conversation.tracked.removeAll { it.messageId == event.id }) refreshOrCancel(event.channelId, conversation)
+    }
+
+    /** Os embeds de uma mensagem chegaram: a linha de uma mensagem só de embed passa a dizer o título dele; as demais não mudam. */
+    private fun onEmbeds(event: WsEvent.EmbedsUpdated) {
+        pending[event.messageId]?.embeds = event.embeds
+        val item = trackedItem(event.channelId, event.messageId) ?: return
+        val parts = item.parts?.takeIf { it.embeds != event.embeds } ?: return
+        item.parts = parts.copy(embeds = event.embeds)
+        refreshLine(event.channelId, item)
+    }
+
+    /**
+     * A moderação decidiu sobre um anexo: um anexo sensível ou bloqueado sai da notificação (sem imagem, e a linha volta ao texto
+     * genérico), mesmo que a notificação já estivesse na barra. Uma decisão que chega enquanto a mensagem ainda espera vale quando ela sai.
+     */
+    private fun onModeration(event: WsEvent.AttachmentModeration) {
+        pending[event.messageId]?.moderation?.put(event.attachmentId, event.status)
+        val item = trackedItem(event.channelId, event.messageId) ?: return
+        val parts = item.parts?.takeIf { p -> p.attachments.any { it.id == event.attachmentId && it.moderationStatus != event.status } } ?: return
+        item.parts = parts.copy(attachments = parts.attachments.map { if (it.id == event.attachmentId) it.copy(moderationStatus = event.status) else it })
+        refreshLine(event.channelId, item)
+    }
+
+    private fun trackedItem(conversationId: String, messageId: String): Tracked? =
+        conversations[conversationId]?.tracked?.firstOrNull { it.messageId == messageId }
+
+    /** Refaz a linha de [item] com o que a mensagem tem agora, e troca a notificação (sem tocar) se algo mudou. */
+    private fun refreshLine(conversationId: String, item: Tracked) {
+        val parts = item.parts ?: return
+        val text = notificationText(parts.content, parts.attachments, parts.embeds, directory::userName, texts)
+        val keepImage = item.imageFor != null && previewAttachment(parts.attachments)?.id == item.imageFor
+        val line = item.line.copy(text = text, image = item.line.image.takeIf { keepImage })
+        if (line == item.line) return
+        if (!keepImage) item.imageFor = null
+        item.line = line
+        schedulePost(conversationId)
     }
 
     private fun onReadMark(mark: ReadMark) {
@@ -402,6 +538,13 @@ class NotificationDispatcher(
             it.line.copy(avatar = it.line.authorKey?.let(conversation.avatars::get), messageId = it.messageId)
         }
         conversation.avatars.keys.retainAll(lines.mapNotNullTo(HashSet()) { it.authorKey })
+        // A sessão guarda até MAX_TRACKED mensagens, mas só as últimas aparecem: as miniaturas das outras não ficam na memória.
+        for (older in conversation.tracked.dropLast(MAX_LINES)) {
+            if (older.line.image != null) {
+                older.line = older.line.copy(image = null)
+                older.imageFor = null
+            }
+        }
         val info = account()
         val heading = notificationHeading(conversation.kind, conversation.title, info)
         val peer = conversation.peerId

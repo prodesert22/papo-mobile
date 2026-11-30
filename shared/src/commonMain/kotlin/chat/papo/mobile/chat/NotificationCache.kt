@@ -442,7 +442,7 @@ fun pushDetailFromCache(push: PushNotification, found: CachedPush, texts: Notifi
         largeIcon = largeIconFor(kind, found.accountId, info, conversation.name, conversation.peerId, found.peer?.image?.let { NotificationAvatar(it.bytes) }),
         line = NotificationLine(
             author = author,
-            text = notificationPreview(push.text.text, texts.emptyMessage),
+            text = notificationPreview(push.text.text, texts.labels.unknownContent),
             at = Instant.fromEpochMilliseconds(push.sentAtMillis ?: nowMillis),
             authorKey = key,
             avatar = found.author?.image?.let { NotificationAvatar(it.bytes) },

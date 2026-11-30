@@ -14,13 +14,16 @@ const val PUSH_DATA_NOTIFICATION = "notification_id"
 /**
  * Quem escreveu e o que escreveu, como o app separa o que o servidor monta do push. O papo-push manda, no título, o nome do
  * autor e, no corpo, conforme `PUSH_PREVIEW`: `full` = `autor: prévia`, `generic` = `autor enviou uma mensagem`, `hidden` =
- * `Nova mensagem`. Reconhece só estes formatos: o que não casa fica inteiro no [text], com o [title] como autor.
+ * `Nova mensagem`. Reconhece só estes formatos: o que não casa fica inteiro no [text], com o [title] como autor. Uma
+ * mensagem sem texto (só anexo ou embed) chega como `autor: ` e fica com o [text] vazio.
  */
 data class PushText(val author: String, val text: String)
 
 /** Separa o autor do texto, para a linha da notificação mostrar o nome em destaque sem repeti-lo no texto. */
 fun splitPush(title: String, body: String): PushText {
     if (title.isBlank()) return PushText("", body)
+    // `autor: ` e a prévia vazia: o espaço do fim pode se perder no caminho, e sem esta conferência sobraria só os dois pontos.
+    if (body.startsWith("$title:") && body.substring(title.length + 1).isBlank()) return PushText(title, "")
     for (separator in listOf(": ", " ")) {
         val prefix = title + separator
         if (body.startsWith(prefix) && body.length > prefix.length) return PushText(title, body.removePrefix(prefix))

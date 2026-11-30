@@ -19,6 +19,7 @@ import chat.papo.mobile.data.api.RolePermissionsDto
 import chat.papo.mobile.data.api.SearchRequest
 import chat.papo.mobile.media.exifHasGps
 import chat.papo.mobile.media.scrubExifGps
+import chat.papo.mobile.media.scrubMp4Location
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -290,6 +291,71 @@ class ChatApiTest {
 
         assertEquals("foto.jpg", failure.fileName)
         assertTrue(source.closed)
+    }
+
+    private val locatedMoov = Mp4.box("moov", Mp4.box("mvhd", ByteArray(100)), Mp4.box("udta", Mp4.xyz(), Mp4.loci()))
+
+    @Test
+    fun mp4VaiSemALocalizacaoEOTamanhoDeclaradoContinuaValendo() = runTest {
+        // A moov depois do mdat, como as câmeras gravam; o mdat passa de 256 KiB para provar que o arquivo não é lido inteiro de uma vez.
+        val video = Mp4.ftyp() + Mp4.mdat(600 * 1024) + locatedMoov
+        val file = bytesFile("clipe.mp4", "video/mp4", video)
+
+        val (body, declared) = sentBody(file)
+
+        // Os 30 primeiros bytes (ftyp e o cabeçalho do mdat) a limpeza não toca: acham onde o arquivo começa no corpo.
+        val at = body.indexOfBytes(video.copyOf(30))
+        assertTrue(at >= 0)
+        val sent = body.copyOfRange(at, at + video.size)
+        assertFalse(Mp4.contains(sent, Mp4.POSITION))
+        assertContentEquals(video.copyOf().also(::scrubMp4Location), sent)
+        assertEquals(body.size.toLong(), declared)
+        assertEquals(video.size.toLong(), file.size) // o tamanho do anexo não mudou
+        assertTrue(Mp4.contains(video, Mp4.POSITION)) // o arquivo de origem não foi tocado
+    }
+
+    @Test
+    fun movDoQuickTimeComAMoovNoComecoTambemVaiSemALocalizacao() = runTest {
+        val video = Mp4.ftyp() + locatedMoov + Mp4.mdat(300 * 1024)
+
+        val (body, declared) = sentBody(bytesFile("clipe.mov", "video/quicktime", video))
+
+        val at = body.indexOfBytes(video.copyOf(30))
+        assertTrue(at >= 0)
+        val sent = body.copyOfRange(at, at + video.size)
+        assertContentEquals(video.copyOf().also(::scrubMp4Location), sent)
+        assertFalse(Mp4.contains(sent, Mp4.POSITION))
+        assertEquals(body.size.toLong(), declared)
+    }
+
+    @Test
+    fun soMp4EMovPassamPelaLimpezaDeVideoOsOutrosSaemComoVieram() = runTest {
+        val video = Mp4.ftyp() + Mp4.mdat(1000) + locatedMoov
+
+        val (body, _) = sentBody(bytesFile("clipe.webm", "video/webm", video))
+
+        assertTrue(body.indexOfBytes(video) > 0) // inteiro, com a localização
+    }
+
+    @Test
+    fun mp4QueFalhaNoMeioDaLeituraTambemViraFileUnavailable() = runTest {
+        val video = Mp4.ftyp() + locatedMoov + Mp4.mdat(20_000)
+        val inMoov = Mp4.startOf(video, "moov") + 60
+        val inMdat = Mp4.startOf(video, "mdat") + 5000
+        for (failAfter in listOf(inMoov, inMdat)) {
+            val engine = MockEngine { request ->
+                request.body.toByteArray()
+                json(message, HttpStatusCode.Created)
+            }
+            val lost = FileUnavailableException("clipe.mp4", IOException("o provedor fechou"))
+            val source = FailingSource(video, failAfter = failAfter, error = lost)
+            val file = OutgoingFile("clipe.mp4", "video/mp4", video.size.toLong(), open = { ByteReadChannel(source.buffered()) })
+
+            val failure = assertFailsWith<FileUnavailableException> { apiOn(engine).sendMessage("c1", "oi", replyTo = null, files = listOf(file)) }
+
+            assertEquals("clipe.mp4", failure.fileName, "falha em $failAfter")
+            assertTrue(source.closed)
+        }
     }
 
     @Test

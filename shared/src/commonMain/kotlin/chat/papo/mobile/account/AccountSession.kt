@@ -3,6 +3,7 @@ package chat.papo.mobile.account
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
 import chat.papo.mobile.chat.AccountNotificationActions
+import chat.papo.mobile.chat.AttachmentThumbnails
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.BlockList
 import chat.papo.mobile.chat.Channel
@@ -18,6 +19,7 @@ import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.ExternalAvatars
 import chat.papo.mobile.chat.MentionBadges
 import chat.papo.mobile.chat.InboxPushSender
+import chat.papo.mobile.chat.LastConversation
 import chat.papo.mobile.chat.MessageRetention
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.readableChannels
@@ -49,6 +51,8 @@ import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.media.MediaCache
 import chat.papo.mobile.media.VideoPosterExtractor
 import chat.papo.mobile.media.VideoPosters
+import chat.papo.mobile.media.attachmentThumbKey
+import chat.papo.mobile.media.guardGone
 import chat.papo.mobile.push.PushRegistration
 import chat.papo.mobile.push.PushTokens
 import chat.papo.mobile.voice.StoredVoiceVolumes
@@ -110,6 +114,8 @@ class AccountSession(
     val emojis = EmojiCatalog(api, media, db.metaQueries, scope, io, background)
     val recentEmojis = RecentEmojis(db.metaQueries, scope, io)
     val drafts = Drafts(db.metaQueries, scope, io)
+    /** A última conversa que o painel abriu nesta conta; a abertura do app volta a ela. No banco cifrado da conta. */
+    val lastConversation = LastConversation(db.metaQueries, scope, io)
     /** O volume de cada pessoa nas chamadas desta conta; no banco cifrado dela, sem ir ao servidor. */
     val voiceVolumes: VoiceVolumes = StoredVoiceVolumes(db.metaQueries, scope, io)
     val recentSearches = RecentSearchFilters()
@@ -151,6 +157,16 @@ class AccountSession(
         override suspend fun ofExternal(url: String): ByteArray? = externalAvatars?.get(url)
     }
 
+    /**
+     * A miniatura de um anexo para a notificação: o mesmo nome e o mesmo pedido da miniatura na conversa, então o cache de mídia
+     * cifrado da conta a guarda e a conversa a acha depois sem pedir. Uma falha não se repete por um tempo (`holdFailures`).
+     */
+    private val attachmentThumbnails = AttachmentThumbnails { messageId, attachmentId ->
+        guardGone(messageId, attachmentId) {
+            media.get(attachmentThumbKey(attachmentId), holdFailures = true) { api.attachmentThumbnail(attachmentId) }
+        }
+    }
+
     /** Onde as notificações desta conta acham as conversas e os nomes; só o que a conta pode ler. */
     private val directory = object : ConversationDirectory {
         override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
@@ -164,7 +180,11 @@ class AccountSession(
      * [PushSenderResolver]. Nulo onde a plataforma não notifica.
      */
     val pushSender: PushSenderAccount? = notifications?.let { system ->
-        InboxPushSender(accountId, inbox, { api.notifications(userId).notifications.map { it.toItem() } }, authorAvatars, directory, accountInfo, system.texts)
+        InboxPushSender(
+            accountId, inbox, { api.notifications(userId).notifications.map { it.toItem() } }, authorAvatars, directory, accountInfo, system.texts,
+            newest = { channelId -> api.messages(channelId, limit = NEWEST_FOR_PUSH).messages },
+            thumbnails = attachmentThumbnails,
+        )
     }
 
     /** O que as ações das notificações fazem nesta conta: a leitura e a fila de envio são do `ChatStore` dela. */
@@ -202,6 +222,7 @@ class AccountSession(
             texts = system.texts,
             scope = scope,
             memory = memory,
+            thumbnails = attachmentThumbnails,
         )
     }
 
@@ -266,3 +287,6 @@ class AccountSession(
         runCatching { driver.close() }
     }
 }
+
+/** Quantas mensagens o pedido que acha a de um push sem texto traz: o push é da mais nova, ou de uma das últimas se outras chegaram. */
+private const val NEWEST_FOR_PUSH = 5

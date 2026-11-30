@@ -80,32 +80,32 @@ class SharedMediaProvider : ContentProvider() {
 
     private fun tokenOf(uri: Uri): String? = uri.pathSegments.firstOrNull()?.takeIf(SharedMediaStore::isToken)
 
-    /**
-     * O lado de leitura de um pipe que recebe [bytes] de uma thread própria (o pipe só tem alguns KB de folga, e quem lê
-     * pode ser lento). "Confiável" faz o fim da escrita saber se quem lê fechou antes de o conteúdo acabar, e quem lê
-     * saber se a escrita falhou no meio, em vez de achar que o arquivo acabou ali.
-     */
-    private fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
-        val (reader, writer) = try {
-            ParcelFileDescriptor.createReliablePipe().let { it[0] to it[1] }
-        } catch (e: IOException) {
-            throw FileNotFoundException("não foi possível abrir o conteúdo")
-        }
-        thread(name = "papo-share", isDaemon = true) {
-            val out = ParcelFileDescriptor.AutoCloseOutputStream(writer)
-            try {
-                out.write(bytes)
-                out.close()
-            } catch (e: Exception) {
-                // Quem lê fechou antes do fim (cancelou, ou só queria o começo): fechar com erro libera o pipe.
-                runCatching { writer.closeWithError(e.message) }
-            }
-        }
-        return reader
-    }
-
-    private companion object {
+    internal companion object {
         val COLUMNS = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         const val READ_ONLY = "somente leitura"
+
+        /**
+         * O lado de leitura de um pipe que recebe [bytes] de uma thread própria (o pipe só tem alguns KB de folga, e quem lê
+         * pode ser lento). "Confiável" faz o fim da escrita saber se quem lê fechou antes de o conteúdo acabar, e quem lê
+         * saber se a escrita falhou no meio, em vez de achar que o arquivo acabou ali. Também serve ao [NotificationImageProvider].
+         */
+        fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
+            val (reader, writer) = try {
+                ParcelFileDescriptor.createReliablePipe().let { it[0] to it[1] }
+            } catch (e: IOException) {
+                throw FileNotFoundException("não foi possível abrir o conteúdo")
+            }
+            thread(name = "papo-share", isDaemon = true) {
+                val out = ParcelFileDescriptor.AutoCloseOutputStream(writer)
+                try {
+                    out.write(bytes)
+                    out.close()
+                } catch (e: Exception) {
+                    // Quem lê fechou antes do fim (cancelou, ou só queria o começo): fechar com erro libera o pipe.
+                    runCatching { writer.closeWithError(e.message) }
+                }
+            }
+            return reader
+        }
     }
 }

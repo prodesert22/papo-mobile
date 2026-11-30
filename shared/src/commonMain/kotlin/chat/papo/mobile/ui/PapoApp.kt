@@ -49,9 +49,13 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.Account
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.Channel
+import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.OpenConversation
+import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.readableChannels
 import chat.papo.mobile.media.AudioTrack
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.action_close
@@ -69,6 +73,8 @@ import chat.papo.mobile.ui.call.joinedVoiceChannel
 import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
+import chat.papo.mobile.ui.chat.EmbedEditorScreen
+import chat.papo.mobile.ui.chat.EmbedEditorViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
 import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
@@ -76,6 +82,7 @@ import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalNotificationPermission
+import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.NotificationPermissionExplainer
 import chat.papo.mobile.ui.components.PlatformUi
@@ -196,6 +203,13 @@ private data object LicensesRoute
 @Serializable
 private data class ChannelSettingsRoute(val accountId: String, val channelId: String)
 
+/**
+ * O editor de embed da conversa [channelId] da conta [accountId]. [storeKey] é a chave do armazém da conversa
+ * ([ParkedChatStores.keyOf]): o editor usa o ViewModel dela para enviar e guarda o próprio formulário nele.
+ */
+@Serializable
+private data class EmbedEditorRoute(val accountId: String, val channelId: String, val storeKey: String)
+
 @Serializable
 private data object CallRoute
 
@@ -248,6 +262,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
     CompositionLocalProvider(
         LocalPlatformUi provides platformUi,
         LocalNotificationPermission provides graph.notificationPermission,
+        LocalAppLanguage provides graph.language,
         LocalUriHandler provides uriHandler,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----
@@ -370,6 +385,7 @@ private fun Unlocked(
                 val selected = accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull()
                 val selectedSession = selected?.let { sessions[it.id] }
                 val parked = selected?.let { chats[it.id] }?.takeIf { selectedSession != null }
+                RememberLastChat(selectedSession, parked?.channelId)
                 ConversationPanelHost(
                     panel = panel,
                     parked = parked,
@@ -621,6 +637,23 @@ private fun Unlocked(
         }
         // ---- fim da trilha D ----
 
+        composable<EmbedEditorRoute> { entry ->
+            val route = entry.toRoute<EmbedEditorRoute>()
+            val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
+            val accountSession = sessions[route.accountId]
+            if (accountSession == null) {
+                LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
+            } else {
+                // Os dois ViewModels moram no armazém da conversa (o mesmo da tela de onde se veio), que o bloqueio esvazia.
+                val owner = remember(chatStores, route.storeKey) { chatStores.owner(route.storeKey) }
+                val chatViewModel = viewModel(viewModelStoreOwner = owner, key = route.storeKey) {
+                    ChatViewModel(accountSession, route.channelId, null, session.voiceRecording)
+                }
+                val editor = viewModel(viewModelStoreOwner = owner, key = "${route.storeKey}/embed") { EmbedEditorViewModel() }
+                EmbedEditorScreen(accountSession, chatViewModel, editor, onBack = { navController.popBackStack() })
+            }
+        }
+
         composable<NotificationsRoute> { entry ->
             val route = entry.toRoute<NotificationsRoute>()
             val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
@@ -722,14 +755,24 @@ private fun OpenFromNotification(
     }
 }
 
-/** Os dois valores de uma conta sem sessão para a abertura automática: nenhum canal, e nada sincronizado. */
+/** Os valores de uma conta sem sessão para a abertura automática: nenhum canal ou conversa, nada sincronizado, nada gravado. */
 private val NoChannels: StateFlow<List<Channel>> = MutableStateFlow(emptyList())
+private val NoDms: StateFlow<List<Dm>> = MutableStateFlow(emptyList())
+private val NoAccess: StateFlow<PermissionSnapshot> = MutableStateFlow(PermissionSnapshot())
 private val NotSynced: StateFlow<Boolean> = MutableStateFlow(false)
+private val NoLast: StateFlow<LastRead> = MutableStateFlow(LastRead.Loading)
+
+/** Grava [channelId] como a última conversa de [account] sempre que o painel passa a mostrar outra nela. */
+@Composable
+private fun RememberLastChat(account: AccountSession?, channelId: String?) {
+    if (account == null || channelId == null) return
+    LaunchedEffect(account, channelId) { account.lastConversation.save(channelId) }
+}
 
 /**
- * Ao abrir o app, ou destravá-lo, abre no painel o canal de texto mais ao topo da conta selecionada, pelo mesmo [openChat]
- * dos outros pedidos de abrir conversa. A decisão (qual canal, quando, uma vez só) é de [StartupOpening]; aqui só se juntam
- * as entradas dela. Resolvida a abertura, não observa mais nada.
+ * Ao abrir o app, ou destravá-lo, abre no painel a última conversa que a conta selecionada abriu nele, se ela ainda a abre,
+ * ou o canal de texto mais ao topo, pelo mesmo [openChat] dos outros pedidos de abrir conversa. A decisão (qual conversa,
+ * quando, uma vez só) é de [StartupOpening]; aqui só se juntam as entradas dela. Resolvida a abertura, não observa mais nada.
  *
  * A conta é a `activeId`, que depois de carregar é a de uma conta gravada ou nula: a lista de contas pode chegar um instante
  * depois, e uma conta ainda sem sessão só espera.
@@ -750,8 +793,12 @@ private fun OpenTopChatOnStart(
     if (entry == null) return
     // A mesma conta que a tela principal mostra: a selecionada ou, sem seleção válida, a primeira.
     val shownId = (accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull())?.id
-    val chat = shownId?.let { sessions[it] }?.chat
+    val shown = shownId?.let { sessions[it] }
+    val chat = shown?.chat
     val channels by (chat?.visibleChannels ?: NoChannels).collectAsStateWithLifecycle()
+    val dms by (chat?.dms ?: NoDms).collectAsStateWithLifecycle()
+    val access by (chat?.access ?: NoAccess).collectAsStateWithLifecycle()
+    val last by (shown?.lastConversation?.state ?: NoLast).collectAsStateWithLifecycle()
     // Os canais do servidor bastam: esperar todos os usuários (várias páginas num servidor grande) atrasaria a abertura, e
     // uma falha no meio deles a impediria.
     val synced by (chat?.channelsSynced ?: NotSynced).collectAsStateWithLifecycle()
@@ -765,6 +812,8 @@ private fun OpenTopChatOnStart(
             onHome = navController.previousBackStackEntry == null,
             synced = synced,
             channels = channels,
+            last = last,
+            openableIds = readableChannels(channels, access, shown?.userId.orEmpty()).mapTo(HashSet()) { it.id } + dms.map { it.id },
         ),
     )
     LaunchedEffect(step) {
@@ -843,7 +892,7 @@ private fun ParkedChatContent(
         // A gaveta fica dentro da conversa: o voltar do sistema a fecha antes de fechar o painel.
         val members = rememberDrawerState(DrawerValue.Closed)
         val membersScope = rememberCoroutineScope()
-        MembersDrawer(session = accountSession, state = members, onOpenProfile = openProfile) {
+        MembersDrawer(session = accountSession, channelId = chat.channelId, state = members, onOpenProfile = openProfile) {
             ChatScreen(
                 session = accountSession,
                 viewModel = vm,
@@ -869,6 +918,7 @@ private fun ParkedChatContent(
                 onOpenProfile = openProfile,
                 onOpenMembers = { membersScope.launch { members.open() } },
                 onOpenChannelSettings = { navController.navigate(ChannelSettingsRoute(accountId, chat.channelId)) },
+                onOpenEmbedEditor = { navController.navigate(EmbedEditorRoute(accountId, chat.channelId, storeKey)) },
                 active = active,
             )
         }

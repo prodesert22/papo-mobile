@@ -14,12 +14,15 @@ import chat.papo.mobile.AppGraph
 import chat.papo.mobile.PlatformDeps
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.BuildInfo
+import chat.papo.mobile.core.DateTimeFormats
 import chat.papo.mobile.security.LockState
 import chat.papo.mobile.security.NotificationPrivacy
 import io.ktor.client.engine.okhttp.OkHttp
 import android.os.Process
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -59,7 +62,12 @@ fun createAndroidGraph(
     val requests = ActivityRequests(app, activities)
     val prefs = AndroidPrefs(app)
     val notificationPrivacy = NotificationPrivacy(prefs)
+    // O idioma escolhido nas configurações vale já, antes de qualquer texto, data ou nome de canal ser montado.
+    val language = AndroidAppLanguage(prefs, activities)
+    language.apply()
     val notifier = AndroidSystemNotifier(app, notificationIcon, pushColor) { notificationPrivacy.content.value }
+    // Datas e horas no idioma do app e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
+    DateTimeFormats.formatter = AndroidDateTimeFormatter(app)
     // O app ainda não criou nenhum WebView: o que um processo encerrado com o player do YouTube aberto deixou sai agora.
     YouTubeWebData.sweepLeftovers(app)
     val graph = AppGraph(
@@ -79,6 +87,7 @@ fun createAndroidGraph(
             audio = androidAudioEngineFactory(app),
             notifier = notifier,
             notificationPermission = AndroidNotificationPermission(app, requests),
+            language = language,
             pushTokens = pushTokens,
             notificationPrivacy = notificationPrivacy,
             libraryDefinitions = { readRawText(app, libraryDefinitionsRes) },
@@ -100,6 +109,14 @@ fun createAndroidGraph(
                 PhotoCapture.store.cancel()
             }
         }
+    }
+    // As miniaturas das notificações vivem só na memória e só se servem com o app desbloqueado (ou sem bloqueio): ao bloquear, o
+    // depósito fecha e esquece tudo, e as notificações montadas com o app bloqueado (o serviço do segundo plano mantém a sessão)
+    // saem só com o texto.
+    graph.scope.launch {
+        combine(graph.lock.state, graph.lock.lockEnabled) { state, lockEnabled -> !lockEnabled || state is LockState.Unlocked }
+            .distinctUntilChanged()
+            .collect(NotificationImages::setServing)
     }
     // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto)
     // e um serviço curto em primeiro plano impede o sistema de matar o processo, que levaria a foto junto.

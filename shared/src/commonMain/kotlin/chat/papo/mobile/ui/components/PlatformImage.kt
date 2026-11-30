@@ -9,7 +9,11 @@ import androidx.compose.ui.graphics.painter.Painter
  * [rememberMediaPainter] é o dono das que a interface mostra.
  */
 interface PlatformImage {
-    /** Quem desenha. Numa imagem animada o [painter] precisa passar por [rememberedPainter]. */
+    /**
+     * Quem desenha. Numa imagem animada o [painter] precisa passar por [rememberedPainter]. Vários `Image` podem
+     * desenhar o mesmo painter (o mesmo emoji várias vezes na tela): todos avançam juntos, e a animação corre
+     * enquanto ao menos um estiver na composição.
+     */
     val painter: Painter
     val width: Int
     val height: Int

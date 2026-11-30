@@ -50,6 +50,7 @@ import chat.papo.mobile.media.aspectOrNull
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
 import chat.papo.mobile.media.guardGone
+import chat.papo.mobile.media.isAudioAttachment
 import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.listUsesOriginalGif
 import chat.papo.mobile.media.moderationView
@@ -303,3 +304,12 @@ internal fun FileAttachment(session: AccountSession, attachment: AttachmentDto) 
         }
     }
 }
+
+/**
+ * Um vídeo anexado que o menu da mensagem oferece para baixar e compartilhar: de tipo `video/` que não é uma gravação de voz (o servidor
+ * as fareja como vídeo, ver [isAudioAttachment]) e que a moderação não bloqueou.
+ */
+internal fun isSavableVideo(attachment: AttachmentDto): Boolean =
+    attachment.mimeType.substringBefore(';').trim().lowercase().startsWith("video/") &&
+        !isAudioAttachment(attachment.mimeType, attachment.fileName) &&
+        moderationView(attachment.moderationStatus) != ModerationView.Blocked

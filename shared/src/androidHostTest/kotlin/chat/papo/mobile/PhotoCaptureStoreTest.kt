@@ -214,6 +214,35 @@ class PhotoCaptureStoreTest {
         assertEquals(PhotoFinish.Lost, store.finish(completed = true))
         store.cancel() // sem captura, não lança
     }
+
+    @Test
+    fun gravarUmVideoSegueOServicoEAEsperaDoBloqueioSemGuardarBytes() {
+        assertFalse(store.inFlight.value)
+
+        store.beginVideo()
+
+        assertTrue(store.inFlight.value)
+        assertNull(store.activeToken) // nada fica na memória do app: o vídeo é da galeria
+        store.cancel() // o resultado voltou (ou o app travou)
+        assertFalse(store.inFlight.value)
+    }
+
+    @Test
+    fun comecarUmVideoApagaAFotoQueFicouAberta() {
+        val token = store.begin()
+        val old = store.bufferOf(token)!!
+        old.write(0, byteArrayOf(1, 2, 3), 3)
+
+        store.beginVideo()
+
+        assertFalse(old.isOpen)
+        assertNull(store.bufferOf(token))
+        assertTrue(store.inFlight.value)
+        // Sem foto em curso, um "tirou" que chegar agora não anexa nada; só quem encerra a espera do vídeo a encerra.
+        assertEquals(PhotoFinish.Lost, store.finish(completed = true))
+        store.cancel()
+        assertFalse(store.inFlight.value)
+    }
 }
 
 class DeliverCaptureTest {

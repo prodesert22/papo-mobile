@@ -1,6 +1,7 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.chat.ActionVariant
+import chat.papo.mobile.chat.AttachmentThumbnails
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelType
@@ -22,13 +23,13 @@ import chat.papo.mobile.chat.NotificationItem
 import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.NotificationTarget
-import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.ReadMark
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.ws.WsEvent
@@ -75,10 +76,14 @@ class NotificationDispatcherTest {
     /** O notificador de mentira: guarda o que foi pedido, na ordem. */
     private class FakeNotifier : SystemNotifier {
         var granted = true
+
+        /** A plataforma mostra miniaturas agora (conteúdo visível e app desbloqueado). */
+        var images = true
         val calls = ArrayList<Call>()
         val posts: List<ConversationNotification> get() = calls.filterIsInstance<Call.Post>().map { it.notification }
 
         override fun isPermissionGranted(): Boolean = granted
+        override fun imagesAllowed(): Boolean = images
         override suspend fun post(notification: ConversationNotification) {
             calls += Call.Post(notification)
         }
@@ -174,6 +179,21 @@ class NotificationDispatcherTest {
         }
     }
 
+    /** As miniaturas de mentira: o que cada pedido pediu, quanto demora e se falha. */
+    private class FakeThumbnails : AttachmentThumbnails {
+        val images = HashMap<String, ByteArray>()
+        val requests = ArrayList<String>()
+        var wait = Duration.ZERO
+        var failure: Exception? = null
+
+        override suspend fun of(messageId: String, attachmentId: String): ByteArray? {
+            requests += "$messageId/$attachmentId"
+            delay(wait)
+            failure?.let { throw it }
+            return images[attachmentId]
+        }
+    }
+
     /** O que a conta faz por uma ação: guarda os pedidos, e cada resposta e leitura pode ser prendida ou falhar. */
     private class FakeActions : ConversationActions {
         /** As conversas em que a conta pode responder com certeza. */
@@ -213,6 +233,7 @@ class NotificationDispatcherTest {
         val inbox = FakeInbox()
         val directory = Directory()
         val avatars = FakeAvatars()
+        val thumbnails = FakeThumbnails()
         val actions = FakeActions()
         val memory = RecordingMemory()
         val viewing = MutableStateFlow<String?>(null)
@@ -237,7 +258,8 @@ class NotificationDispatcherTest {
             viewing = viewing,
             mentionCount = { unread[it] ?: 0 },
             notifier = notifier,
-            texts = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "Nova mensagem", you = "Você", replyFailed = "Não saiu"),
+            texts = testTexts(),
+            thumbnails = thumbnails,
             scope = scope.backgroundScope,
             timeSource = scope.testScheduler.timeSource,
             clock = { Instant.fromEpochMilliseconds(1_800_000_000_000) + scope.testScheduler.currentTime.milliseconds },
@@ -2104,5 +2126,293 @@ class NotificationDispatcherTest {
 
         assertEquals(1, f.notifier.posts.size)
         assertEquals(0, f.memory.updates.size)
+    }
+
+    // Mensagem sem texto: o que a linha diz e a miniatura
+
+    private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3)
+
+    private fun photo(id: String = "a1", status: String? = null, thumbnail: String? = "t-$id") =
+        AttachmentDto(id = id, fileName = "$id.jpg", mimeType = "image/jpeg", thumbnailId = thumbnail, moderationStatus = status)
+
+    private fun video(id: String = "v1", thumbnail: String? = "t-$id") =
+        AttachmentDto(id = id, fileName = "$id.mp4", mimeType = "video/mp4", thumbnailId = thumbnail)
+
+    private fun voice(id: String = "au1") = AttachmentDto(id = id, fileName = "audio_1700000000000.webm", mimeType = "audio/webm")
+
+    @Test
+    fun fotoSemTextoDizFotoELevaAMiniatura() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("📷 Foto", line.text)
+        assertEquals("image/jpeg", line.image?.mimeType)
+        assertTrue(jpeg.contentEquals(line.image?.bytes))
+        assertEquals(listOf("m1/a1"), f.thumbnails.requests, "um pedido, do anexo, sem repetir")
+    }
+
+    @Test
+    fun fotoComLegendaMantemOTextoESemMiniaturaPoisOAndroidTrocariaOTextoPelaImagem() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = "olha isto", attachments = listOf(photo())))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("olha isto", line.text)
+        assertNull(line.image)
+        assertTrue(f.thumbnails.requests.isEmpty())
+    }
+
+    @Test
+    fun videoComCapaDoServidorLevaACapaEVideoSemCapaNaoPedeNada() = runTest {
+        val f = fixture()
+        f.thumbnails.images["v1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(video())))
+        runCurrent()
+        f.send(message("m2", channel = "d1", content = null, attachments = listOf(video("v2", thumbnail = null)), at = "2026-01-01T10:00:05Z"))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val lines = f.notifier.posts.last().messages
+        assertEquals(listOf("🎥 Vídeo", "🎥 Vídeo"), lines.map { it.text })
+        assertTrue(lines[0].image != null)
+        assertNull(lines[1].image)
+        assertEquals(listOf("m1/v1"), f.thumbnails.requests)
+    }
+
+    @Test
+    fun mensagemDeVozEAudioNaoTemMiniaturaENaoPedemNada() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(voice())))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("🎤 Mensagem de voz", line.text)
+        assertNull(line.image)
+        assertTrue(f.thumbnails.requests.isEmpty())
+    }
+
+    @Test
+    fun anexoSensivelNuncaTemImagemNemPedeAMiniatura() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo(status = "sensitive"))))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("Anexo", line.text)
+        assertNull(line.image)
+        assertTrue(f.thumbnails.requests.isEmpty())
+    }
+
+    @Test
+    fun semPermissaoDeImagemNadaEPedidoEATextoFica() = runTest {
+        val f = fixture()
+        f.notifier.images = false
+        f.thumbnails.images["a1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("📷 Foto", line.text)
+        assertNull(line.image)
+        assertTrue(f.thumbnails.requests.isEmpty())
+    }
+
+    @Test
+    fun fotoSemMiniaturaDoServidorNaoPedeNada() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo(thumbnail = null))))
+        runCurrent()
+
+        assertEquals("📷 Foto", f.notifier.posts.single().messages.single().text)
+        assertTrue(f.thumbnails.requests.isEmpty())
+    }
+
+    @Test
+    fun miniaturaQueFalhaOuNaoEImagemDeixaSoOTextoESemRepetir() = runTest {
+        val f = fixture()
+        f.thumbnails.images["t-a1"] = byteArrayOf(9, 9, 9)
+        f.thumbnails.failure = IllegalStateException("429")
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo("a1"))))
+        runCurrent()
+        f.thumbnails.failure = null
+        f.send(message("m2", channel = "d1", content = null, attachments = listOf(photo("a1")), at = "2026-01-01T10:00:05Z"))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(listOf("📷 Foto", "📷 Foto"), f.notifier.posts.last().messages.map { it.text })
+        assertTrue(f.notifier.posts.last().messages.all { it.image == null }, "falha e bytes que não são imagem ficam sem imagem")
+        assertEquals(listOf("m1/a1", "m2/a1"), f.thumbnails.requests)
+    }
+
+    @Test
+    fun miniaturaQueChegaDepoisDoPrazoTrocaANotificacaoSemTocar() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+        f.thumbnails.wait = 5.seconds
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.AVATAR_WAIT)
+        runCurrent()
+        val first = f.notifier.posts.single()
+        assertNull(first.messages.single().image)
+        assertTrue(first.alert)
+
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        val second = f.notifier.posts.last()
+        assertTrue(second.messages.single().image != null)
+        assertFalse(second.alert, "só a miniatura mudou: não toca de novo")
+    }
+
+    @Test
+    fun miniaturaEFotoDoAutorEsperamJuntasEntramNaMesmaNotificacao() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = 1.seconds
+        f.thumbnails.images["a1"] = jpeg
+        f.thumbnails.wait = 1.seconds
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+        advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+
+        val post = f.notifier.posts.single()
+        assertEquals(NotificationAvatar(image), post.messages.single().avatar)
+        assertTrue(post.messages.single().image != null)
+    }
+
+    @Test
+    fun miniaturaQueNaoChegaMaisComAMensagemJaTiradaNaoVoltaANotificacao() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+        f.thumbnails.wait = 5.seconds
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.AVATAR_WAIT)
+        runCurrent()
+        f.send(WsEvent.MessageDeleted("m1", "d1"))
+        runCurrent()
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+        assertEquals(Call.Cancel("conta-a", "d1"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun moderacaoQueMarcaSensivelDepoisDeSairTiraAImagemESilenciosamente() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo(status = "pending"))))
+        runCurrent()
+        assertTrue(f.notifier.posts.single().messages.single().image != null)
+
+        f.send(WsEvent.AttachmentModeration("d1", "m1", "a1", "sensitive"))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        val line = f.notifier.posts.last().messages.single()
+        assertEquals("Anexo", line.text)
+        assertNull(line.image)
+        assertFalse(f.notifier.posts.last().alert)
+    }
+
+    @Test
+    fun moderacaoQueChegaEnquantoAMensagemEsperaVale() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+        f.thumbnails.wait = 1.seconds
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo(status = "pending"))))
+        runCurrent()
+
+        f.send(WsEvent.AttachmentModeration("d1", "m1", "a1", "sensitive"))
+        advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("Anexo", line.text)
+        assertNull(line.image, "a miniatura já lida não vale mais")
+    }
+
+    @Test
+    fun moderacaoQueNaoMudaONadaNaoTrocaANotificacao() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo(status = "clean", thumbnail = null))))
+        runCurrent()
+
+        f.send(WsEvent.AttachmentModeration("d1", "m1", "a1", "clean"))
+        f.send(WsEvent.AttachmentModeration("d1", "m1", "outro", "sensitive"))
+        f.send(WsEvent.AttachmentModeration("d1", "m9", "a1", "sensitive"))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+    }
+
+    @Test
+    fun mensagemSoDeEmbedDizEmbedEOTituloQuandoOsEmbedsChegam() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = null))
+        runCurrent()
+        assertEquals("Embed", f.notifier.posts.single().messages.single().text)
+
+        f.send(WsEvent.EmbedsUpdated("d1", "m1", listOf(EmbedDto("e1", title = "Lançamento 1.2"))))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        assertEquals("Lançamento 1.2", f.notifier.posts.last().messages.single().text)
+        assertFalse(f.notifier.posts.last().alert)
+    }
+
+    @Test
+    fun embedsQueChegamEnquantoAMensagemEsperaJaEntramNaPrimeiraNotificacao() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = 1.seconds
+        f.send(message("m1", channel = "d1", content = null))
+        runCurrent()
+
+        f.send(WsEvent.EmbedsUpdated("d1", "m1", listOf(EmbedDto("e1", title = "Título"))))
+        advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+
+        assertEquals("Título", f.notifier.posts.single().messages.single().text)
+    }
+
+    @Test
+    fun embedsDeUmaMensagemComTextoNaoTrocamANotificacao() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = "veja https://exemplo.test"))
+        runCurrent()
+
+        f.send(WsEvent.EmbedsUpdated("d1", "m1", listOf(EmbedDto("e1", title = "Título"))))
+        f.send(WsEvent.EmbedsUpdated("d1", "m1", listOf(EmbedDto("e1", title = "Título"))))
+        f.send(WsEvent.EmbedsUpdated("d1", "m9", listOf(EmbedDto("e2", title = "Outra"))))
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+        assertEquals("veja https://exemplo.test", f.notifier.posts.single().messages.single().text)
     }
 }
