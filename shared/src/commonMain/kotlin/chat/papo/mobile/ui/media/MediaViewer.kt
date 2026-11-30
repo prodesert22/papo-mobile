@@ -131,7 +131,7 @@ private const val PREVIEW_IMAGE_PX = 2048
 private const val MAX_ZOOM = 5f
 
 /** Quanto tempo o aviso de salvar ou compartilhar fica na tela. */
-private const val NOTICE_MS = 3_000L
+internal const val NOTICE_MS = 3_000L
 
 /**
  * A mídia aberta no visualizador de uma conversa: a mensagem e a página em que ele abriu (um anexo ou a imagem de um embed),
@@ -350,7 +350,7 @@ internal fun ViewerTopBar(
 }
 
 @Composable
-private fun ActionButton(action: ViewerAction, icon: ImageVector, label: StringResource) {
+internal fun ActionButton(action: ViewerAction, icon: ImageVector, label: StringResource) {
     IconButton(onClick = action::start, enabled = !action.busy) {
         if (action.busy) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
@@ -362,7 +362,7 @@ private fun ActionButton(action: ViewerAction, icon: ImageVector, label: StringR
 
 /** O aviso curto do resultado de salvar ou compartilhar, embaixo, sobre o fundo preto. */
 @Composable
-private fun Notice(text: StringResource, modifier: Modifier = Modifier) {
+internal fun Notice(text: StringResource, modifier: Modifier = Modifier) {
     Surface(
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp),
         shape = RoundedCornerShape(20.dp),
@@ -379,7 +379,7 @@ private fun Notice(text: StringResource, modifier: Modifier = Modifier) {
  * Roda em [scope], da composição do visualizador: fechá-lo cancela a ação.
  */
 @Stable
-private class ViewerAction(
+internal class ViewerAction(
     private val scope: CoroutineScope,
     private val onDone: (Boolean) -> Unit,
     private val run: suspend () -> Boolean,
@@ -430,8 +430,7 @@ private suspend fun exportFile(session: AccountSession, messageId: String, item:
         ExportFile(file.fileName, file.mimeType, bytes)
     }
     // O vídeo vem inteiro do servidor, como o Baixar do cartão de arquivo, e só vai para a memória: sem cópia no cache nem em disco.
-    is ViewerItem.Video -> session.guardGone(messageId, item.attachment.id) { session.api.attachment(item.attachment.id) }
-        .let { ExportFile(item.attachment.fileName, item.attachment.mimeType, it) }
+    is ViewerItem.Video -> ExportFile(item.attachment.fileName, item.attachment.mimeType, attachmentBytes(session, messageId, item.attachment))
 }
 
 /** A imagem do embed [embedId], do cache cifrado da conta (o cartão a pôs lá) ou, se saiu dele, do servidor. */

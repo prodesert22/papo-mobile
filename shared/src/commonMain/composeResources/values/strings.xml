@@ -1347,4 +1347,6 @@
 
     <!-- 0.12.0 · perfil -->
     <string name="profile_banner_loading">Carregando o banner</string>
+    <string name="msg_save_video">Baixar vídeo</string>
+    <string name="msg_share_video">Compartilhar vídeo</string>
 </resources>

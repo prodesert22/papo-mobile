@@ -47,6 +47,7 @@ import chat.papo.mobile.media.guardGone
 import chat.papo.mobile.media.moderationView
 import chat.papo.mobile.media.posterKey
 import chat.papo.mobile.media.posterSource
+import chat.papo.mobile.media.aspectOrNull
 import chat.papo.mobile.media.videoCardAspect
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_sensitive
@@ -83,7 +84,7 @@ internal fun VideoAttachment(
     // A chave inclui o estado: virar sensível depois de aberto esconde de novo.
     val sensitive = moderationView(attachment.moderationStatus) == ModerationView.Sensitive
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
-    val aspect = videoCardAspect(media.width, media.height, attachment.thumbnailWidth, attachment.thumbnailHeight)
+    val declaredAspect = videoCardAspect(media.width, media.height, attachment.thumbnailWidth, attachment.thumbnailHeight)
     val source = posterSource(attachment, revealed)
     // O nome decide a chave do cache; o `fetch` só roda se a capa ainda não está lá, e então só pelo caminho da fonte.
     val poster by rememberMediaImage(
@@ -100,6 +101,9 @@ internal fun VideoAttachment(
             PosterSource.None -> null
         }
     }
+    // O quadro da capa é o do vídeo já na posição certa; as medidas do servidor faltam em alguns contêineres (e então eram 16:9, com
+    // barras dos lados) e podem vir sem a rotação do vídeo gravado em pé. A proporção da capa vale mais, quando ela chega.
+    val aspect = aspectOrNull(poster?.width, poster?.height) ?: declaredAspect
     // Só a capa extraída demora o bastante para mostrar progresso; a do cache nunca chama o `fetch`, então nunca está "sendo feita".
     val making by remember(session, attachment.id) { session.videoPosters.making(attachment.id) }.collectAsState(false)
     // A largura sai da proporção para a caixa caber na altura máxima: um vídeo em retrato fica estreito, não esticado.

@@ -523,10 +523,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
   de prévias de links, e para vídeos anexados (a barra de cima do visualizador
   mostra o nome do arquivo com o tamanho em letra menor logo abaixo); o cartão
-  de um vídeo na conversa não tem a linha com o nome e **Baixar**. Áudios se
+  de um vídeo na conversa não tem a linha com o nome e **Baixar**; o **Baixar
+  vídeo** e o **Compartilhar vídeo** estão no menu de quando você segura a
+  mensagem e na barra de cima do player em tela cheia. Áudios se
   salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
   cartão ou em tela cheia. Salvar ou compartilhar um vídeo o lê inteiro para a
-  memória, então um arquivo muito grande pode falhar.
+  memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
+  segue a proporção do quadro da capa, então um vídeo sem tamanho vindo do
+  servidor não mostra mais barras dos lados.
 - Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para
   ela). A localização é tirada de fotos JPEG (os dados de GPS do EXIF) e de
   vídeos MP4 e MOV (as caixas `©xyz` e `loci` da `moov`, até 16 MB dela):
