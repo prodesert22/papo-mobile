@@ -54,6 +54,19 @@ class ChannelsViewModelTest {
         fun groups() = groupChannels(session.chat.channels.value).map { g -> g.category?.id to g.channels.map { it.id } }
 
         /**
+         * [groups] depois de a lista do app chegar à do servidor (os mesmos canais, posições e categorias). O app relê os
+         * canais e os grava no banco da conta, e `chat.channels` só os mostra quando a consulta do banco emite, um instante
+         * depois: ler [groups] logo que a ação termina pode pegar a lista de antes.
+         */
+        suspend fun shownGroups(): List<Pair<String?, List<String>>> {
+            TestResources.waitUntil {
+                val shown = session.chat.channels.value.map { Triple(it.id, it.position, it.parentId) }.toSet()
+                shown == server.channels.map { Triple(it.id, it.position, it.parentId) }.toSet()
+            }
+            return groups()
+        }
+
+        /**
          * Os grupos que um cliente que só lê as posições (a TUI) veria no servidor falso: ordena só pela posição e trata a
          * categoria como separador, sem olhar o `parent_id`.
          */
@@ -68,7 +81,7 @@ class ChannelsViewModelTest {
     /** Depois de uma ação concluída, o que o app mostra é o que a TUI leria nas posições do servidor. */
     private suspend fun assertAligned(fixture: Fixture) {
         TestResources.waitUntil { fixture.groups() == fixture.tui() }
-        assertEquals(fixture.tui(), fixture.groups())
+        assertEquals(fixture.tui(), fixture.shownGroups())
     }
 
     private fun AdminTestServer.nonReads() = requests.filter { !it.startsWith("GET") }
@@ -85,12 +98,14 @@ class ChannelsViewModelTest {
     private fun seeded() = AdminTestServer().also { it.seed() }
 
     /** A sessão do dono já sincronizada, com a aba aberta. */
-    private suspend fun TestScope.open(server: AdminTestServer): Fixture {
+    /** [beforeTab] roda com a conta já sincronizada e antes de a aba abrir: o que ele faz ao servidor vale já para a leitura de abertura. */
+    private suspend fun TestScope.open(server: AdminTestServer, beforeTab: (AdminTestServer) -> Unit = {}): Fixture {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val session = TestResources.session(server.engine, this, "boss")
         session.chat.sync()
         // `chat.channels` é lido do banco por um fluxo que só anda quando o relógio de teste anda.
         TestResources.waitUntil { session.chat.channels.value.size == server.channels.size }
+        beforeTab(server)
         val vm = ChannelsViewModel(session)
         // A leitura de abertura da aba.
         TestResources.waitUntil { server.count("GET /channels") >= 2 }
@@ -127,11 +142,14 @@ class ChannelsViewModelTest {
 
     @Test
     fun leituraQueFalhaMarcaAListaComoVelhaENaoRepete() = runTest {
-        val fixture = open(seeded())
-        val reads = fixture.server.count("GET /channels")
-        fixture.server.fail("GET /channels", HttpStatusCode.InternalServerError)
+        // A falha entra antes de a aba abrir: a leitura de abertura (o mesmo `reload()`) é a única, e nenhuma leitura que deu
+        // certo termina depois dela e desmarca a lista.
+        var reads = 0
+        val fixture = open(seeded()) { server ->
+            reads = server.count("GET /channels")
+            server.fail("GET /channels", HttpStatusCode.InternalServerError)
+        }
 
-        fixture.vm.reload()
         TestResources.waitUntil { fixture.vm.state.value.loadFailed }
         settle(fixture)
 
@@ -162,7 +180,7 @@ class ChannelsViewModelTest {
         assertEquals(listOf("PUT /channels/n7/change_position"), fixture.server.puts())
         assertEquals(json("""{"old_position":7,"new_position":5}"""), fixture.server.lastBody("PUT /channels/n7/change_position"))
         assertTrue(fixture.server.count("GET /channels") > reads)
-        assertEquals("n7", fixture.groups().first { it.first == "cat1" }.second.last())
+        assertEquals("n7", fixture.shownGroups().first { it.first == "cat1" }.second.last())
         assertNull(fixture.fake("n7").parentId)
         assertNull(fixture.vm.failure.value)
         assertNull(fixture.vm.state.value.createdElsewhere)
@@ -181,7 +199,7 @@ class ChannelsViewModelTest {
 
         assertEquals(1, fixture.server.count("POST /channels"))
         assertEquals(emptyList(), fixture.server.puts())
-        assertEquals("n7", fixture.groups().first { it.first == "cat2" }.second.last())
+        assertEquals("n7", fixture.shownGroups().first { it.first == "cat2" }.second.last())
         assertAligned(fixture)
     }
 
@@ -195,7 +213,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.vm.state.value.form == null }
 
         assertEquals(json("""{"old_position":7,"new_position":2}"""), fixture.server.lastBody("PUT /channels/n7/change_position"))
-        assertEquals(listOf("a", "n7"), fixture.groups().first { it.first == null }.second)
+        assertEquals(listOf("a", "n7"), fixture.shownGroups().first { it.first == null }.second)
         assertAligned(fixture)
     }
 
@@ -504,7 +522,7 @@ class ChannelsViewModelTest {
         assertEquals(listOf("PUT /channels/cat2/change_position", "PUT /channels/z/change_position"), fixture.server.puts())
         assertEquals(json("""{"old_position":5,"new_position":2}"""), fixture.server.lastBody("PUT /channels/cat2/change_position"))
         assertEquals(json("""{"old_position":6,"new_position":3,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/z/change_position"))
-        assertEquals(listOf(null to listOf("a"), "cat2" to listOf("z"), "cat1" to listOf("b", "v")), fixture.groups())
+        assertEquals(listOf(null to listOf("a"), "cat2" to listOf("z"), "cat1" to listOf("b", "v")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -650,7 +668,7 @@ class ChannelsViewModelTest {
         assertEquals(listOf("PUT /channels/a/change_position"), fixture.server.puts())
         assertEquals(json("""{"old_position":1,"new_position":6}"""), fixture.server.lastBody("PUT /channels/a/change_position"))
         assertNull(fixture.fake("a").parentId)
-        assertEquals(listOf("cat1" to listOf("b", "v"), "cat2" to listOf("z", "a")), fixture.groups())
+        assertEquals(listOf("cat1" to listOf("b", "v"), "cat2" to listOf("z", "a")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -665,7 +683,7 @@ class ChannelsViewModelTest {
 
         // "dev" fica logo depois de "geral" e antes de "Texto": sem categoria também para quem lê só as posições.
         assertEquals(json("""{"old_position":3,"new_position":2,"parent_id":""}"""), fixture.server.lastBody("PUT /channels/b/change_position"))
-        assertEquals(listOf("a", "b"), fixture.groups().first { it.first == null }.second)
+        assertEquals(listOf("a", "b"), fixture.shownGroups().first { it.first == null }.second)
         assertAligned(fixture)
     }
 
@@ -725,7 +743,7 @@ class ChannelsViewModelTest {
     fun trocarCategoriasDeServidorAntigoMoveOBlocoMenorEMantemATuiIgualAoApp() = runTest {
         val server = legacy()
         val fixture = open(server)
-        assertEquals(listOf(null to listOf("a"), "catA" to listOf("b", "v"), "catB" to listOf("z", "z2")), fixture.groups())
+        assertEquals(listOf(null to listOf("a"), "catA" to listOf("b", "v"), "catB" to listOf("z", "z2")), fixture.shownGroups())
 
         fixture.vm.move("catB", MoveDirection.Up)
         settle(fixture)
@@ -741,7 +759,7 @@ class ChannelsViewModelTest {
         assertEquals(json("""{"old_position":5,"new_position":2}"""), server.lastBody("PUT /channels/catB/change_position"))
         assertEquals(json("""{"old_position":6,"new_position":3}"""), server.lastBody("PUT /channels/z/change_position"))
         assertEquals(json("""{"old_position":7,"new_position":4}"""), server.lastBody("PUT /channels/z2/change_position"))
-        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
+        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.shownGroups())
         assertNull(fixture.vm.failure.value)
         assertNull(fixture.vm.state.value.moveProgress)
         assertAligned(fixture)
@@ -757,7 +775,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("catB").position == 2 }
 
         assertEquals(3, server.puts().size)
-        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
+        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -808,7 +826,7 @@ class ChannelsViewModelTest {
             listOf("PUT /channels/catB/change_position", "PUT /channels/z/change_position", "PUT /channels/z/change_position", "PUT /channels/z2/change_position"),
             server.puts(),
         )
-        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.groups())
+        assertEquals(listOf(null to listOf("a"), "catB" to listOf("z", "z2"), "catA" to listOf("b", "v")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -862,7 +880,7 @@ class ChannelsViewModelTest {
         fixture.vm.save()
         TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("b").position == 2 }
 
-        assertEquals(listOf(null to listOf("a", "b"), "catA" to listOf("v"), "catB" to listOf("z", "z2")), fixture.groups())
+        assertEquals(listOf(null to listOf("a", "b"), "catA" to listOf("v"), "catB" to listOf("z", "z2")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -882,7 +900,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("y").position == 1 }
 
         assertEquals(json("""{"old_position":4,"new_position":1,"parent_id":""}"""), server.lastBody("PUT /channels/y/change_position"))
-        assertEquals(listOf(null to listOf("y"), "catA" to listOf("x"), "catB" to emptyList<String>()), fixture.groups())
+        assertEquals(listOf(null to listOf("y"), "catA" to listOf("x"), "catB" to emptyList<String>()), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -907,7 +925,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.session.chat.channels.value.none { it.id == "catA" } }
 
         // "dev" e "sala" não têm pai e já não há categoria antes deles: passam a aparecer sem categoria.
-        assertEquals(listOf(null to listOf("a", "b", "v"), "catB" to listOf("z", "z2")), fixture.groups())
+        assertEquals(listOf(null to listOf("a", "b", "v"), "catB" to listOf("z", "z2")), fixture.shownGroups())
     }
 
     // O servidor muda por baixo do rascunho
@@ -973,7 +991,7 @@ class ChannelsViewModelTest {
     fun alinharSoPreparaORascunhoESalvarEnviaOPlanoQueLimpaOPai() = runTest {
         val server = brokenServer()
         val fixture = open(server)
-        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.groups())
+        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.shownGroups())
         assertTrue(fixture.groups() != fixture.tui())
 
         fixture.vm.align()
@@ -988,7 +1006,7 @@ class ChannelsViewModelTest {
         assertEquals(listOf("PUT /channels/c2/change_position", "PUT /channels/tui/change_position"), server.puts())
         assertEquals(json("""{"old_position":2,"new_position":6,"parent_id":""}"""), server.lastBody("PUT /channels/c2/change_position"))
         assertEquals(json("""{"old_position":2,"new_position":6,"parent_id":""}"""), server.lastBody("PUT /channels/tui/change_position"))
-        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.groups())
+        assertEquals(listOf(null to listOf("c1a"), "au" to listOf("v1"), "ct" to listOf("c2", "tui")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
@@ -1012,7 +1030,7 @@ class ChannelsViewModelTest {
         TestResources.waitUntil { fixture.vm.state.value.draft == null && !fixture.vm.busy.value && fixture.channel("ct").position == 2 }
 
         assertEquals(listOf("PUT /channels/ct/change_position"), server.puts())
-        assertEquals(listOf(null to listOf("c1a"), "ct" to listOf("c2", "tui"), "au" to listOf("v1")), fixture.groups())
+        assertEquals(listOf(null to listOf("c1a"), "ct" to listOf("c2", "tui"), "au" to listOf("v1")), fixture.shownGroups())
         assertAligned(fixture)
     }
 
