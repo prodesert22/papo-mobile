@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.papo.mobile.platform.GalleryVideos
+import chat.papo.mobile.platform.isGalleryUri
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,11 @@ class GalleryVideosTest {
     @After
     fun clean() = created.forEach(videos::discard)
 
-    private fun create(): Uri = assertNotNull(videos.create("video-20260102-030405.mp4")).also { created += it }
+    // Um nome por teste: uma rodada interrompida deixa a entrada na galeria (sem dono depois de reinstalar o app), e o
+    // MediaStore recusa outra com o mesmo nome na mesma pasta.
+    private val name = "video-teste-${System.currentTimeMillis()}-${(0..999_999).random()}.mp4"
+
+    private fun create(): Uri = assertNotNull(videos.create(name)).also { created += it }
 
     private fun payload(size: Int) = ByteArray(size) { (it % 251).toByte() }
 
@@ -75,7 +80,7 @@ class GalleryVideosTest {
             null,
         )!!.use { cursor ->
             assertTrue(cursor.moveToFirst())
-            assertEquals("video-20260102-030405.mp4", cursor.getString(0))
+            assertEquals(name, cursor.getString(0))
             assertEquals("video/mp4", cursor.getString(1))
             assertTrue(cursor.getString(2).startsWith("Movies/Papo"), cursor.getString(2))
             assertEquals(bytes.size.toLong(), cursor.getLong(3))
@@ -126,6 +131,18 @@ class GalleryVideosTest {
         videos.discard(Uri.parse("content://sem.provedor.nenhum/x"))
         assertFalse(videos.hasBytes(Uri.parse("content://sem.provedor.nenhum/x")))
         assertFalse(videos.publish(Uri.parse("content://sem.provedor.nenhum/x")))
+    }
+
+    @Test
+    fun soOVideoDevolvidoDaGaleriaDoSistemaEAceito() {
+        // O resultado da câmera vem de outro aplicativo: um endereço de um provedor do próprio Papo, ou um arquivo, seria lido
+        // com os privilégios do app e enviado como anexo.
+        assertTrue(isGalleryUri(Uri.parse("content://media/external_primary/video/media/42")))
+        assertFalse(isGalleryUri(Uri.parse("content://${context.packageName}.notification/abc/imagem")))
+        assertFalse(isGalleryUri(Uri.parse("content://${context.packageName}.capture/1/foto.jpg")))
+        assertFalse(isGalleryUri(Uri.parse("file:///data/data/${context.packageName}/databases/registry.db")))
+        assertFalse(isGalleryUri(Uri.parse("content://media.evil/video/1")))
+        assertFalse(isGalleryUri(Uri.parse("content://com.outro.app.provider/video/1")))
     }
 
     @Test

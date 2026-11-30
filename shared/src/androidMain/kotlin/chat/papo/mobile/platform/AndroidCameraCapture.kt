@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -96,11 +97,19 @@ private object RecordVideo : ActivityResultContract<Uri, VideoResult>() {
  */
 internal suspend fun settleVideo(videos: GalleryVideos, result: VideoResult, own: Uri?): RecordedVideo<Uri> = withContext(NonCancellable + Dispatchers.IO) {
     val ownHasBytes = result.completed && own != null && videos.hasBytes(own)
-    val decided = decideVideo(result.completed, own, ownHasBytes, result.returned)
+    val decided = decideVideo(result.completed, own, ownHasBytes, result.returned?.takeIf(::isGalleryUri))
     val settled = if (decided is RecordedVideo.Own && !videos.publish(decided.uri)) RecordedVideo.None else decided
     if (own != null && !(settled is RecordedVideo.Own)) videos.discard(own)
     settled
 }
+
+/**
+ * O endereço que o aplicativo de câmera devolveu é um item da galeria do sistema (`content://media/…`)? Só esse é aceito. O
+ * resultado vem de outro aplicativo, e o app o abriria com os próprios privilégios: um `content://` de um provedor do próprio
+ * Papo (as imagens das notificações, a foto em memória, o que foi compartilhado) ou um `file://` de dentro dele seria lido e
+ * enviado como anexo a pedido de quem não pode lê-lo ("confused deputy"). Fora da galeria, o vídeo devolvido é ignorado.
+ */
+fun isGalleryUri(uri: Uri): Boolean = uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority == MediaStore.AUTHORITY
 
 /** O aparelho tem câmera e há um aplicativo que atende [action] (o manifesto declara a consulta, que o Android 11 exige)? */
 internal fun cameraAppAvailable(context: Context, action: String): Boolean {
