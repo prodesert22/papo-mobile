@@ -1,3 +1,14 @@
+## Channels
+
+- Opening the app after it was closed goes back to the conversation you had
+  open in that account, channel or direct conversation, instead of the first
+  channel of the list. If it was deleted or you can no longer read it, the app
+  opens the first channel as before.
+- The member list of a channel shows only the people who can read it: the
+  owner and the roles allowed in a restricted channel, with a "Quem pode ver
+  #canal" line, and everyone in a channel open to all. It follows role changes
+  while it is open.
+
 ## Fixes
 
 - Taking a photo with "Câmera" could close the app by itself: on Android 11

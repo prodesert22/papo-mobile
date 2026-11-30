@@ -1,11 +1,12 @@
 package chat.papo.mobile.ui.home
 
 import chat.papo.mobile.chat.Channel
+import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.topTextChannel
 
 /**
- * A abertura automática: ao abrir o app (ou destravá-lo, que o abre de novo), o painel mostra o canal de texto mais ao
- * topo da conta selecionada, uma vez só. Fica no estado do painel: girar o aparelho o guarda, e travar o app o apaga.
+ * A abertura automática: ao abrir o app (ou destravá-lo, que o abre de novo), o painel mostra a última conversa que a conta
+ * selecionada abriu nele, se ela ainda a abre, ou o canal de texto mais ao topo, uma vez só. Fica no estado do painel: girar o aparelho o guarda, e travar o app o apaga.
  */
 internal sealed interface StartupOpening {
     /** Ainda não se olhou a conta selecionada. */
@@ -52,6 +53,10 @@ internal data class StartupInput(
     val synced: Boolean,
     /** Os canais que a lista de canais mostra. */
     val channels: List<Channel>,
+    /** A última conversa que o painel abriu nesta conta, como o banco a guardou. */
+    val last: LastRead = LastRead.Known(null),
+    /** Os ids que o painel abre agora: os canais, de texto ou de voz, que a conta lê, e as conversas diretas dela. */
+    val openableIds: Set<String> = emptySet(),
 )
 
 /** O próximo [next] da abertura e, se for o caso, o canal [open] que o painel deve abrir agora. */
@@ -61,7 +66,7 @@ internal data class StartupStep(val next: StartupOpening, val open: String? = nu
  * Um passo da abertura. O que quem usa já fez (abrir ou fechar uma conversa, sair da tela principal) ou o que deixa sem o
  * que abrir (sessão encerrada, nenhum canal de texto) encerra a espera. O que ainda está chegando faz esperar, nunca
  * desistir: as contas carregando (conta nula), a conta salva trocada pela válida ao carregar, os canais do servidor ainda
- * não chegados, a lista ainda relida do banco (vazia). Não se pede nada ao servidor: usa-se o que a sincronização traz.
+ * não chegados, a lista ainda relida do banco (vazia), a conversa gravada ainda lida do banco. Não se pede nada ao servidor: usa-se o que a sincronização traz.
  */
 internal fun StartupOpening.step(input: StartupInput): StartupStep = when (this) {
     StartupOpening.Done -> StartupStep(StartupOpening.Done)
@@ -73,7 +78,14 @@ internal fun StartupOpening.step(input: StartupInput): StartupStep = when (this)
 private fun decide(input: StartupInput): StartupStep {
     if (input.sessionExpired || input.hasParkedChat || !input.onHome) return StartupStep(StartupOpening.Done)
     val account = input.accountId ?: return StartupStep(StartupOpening.Fresh)
-    if (!input.synced || input.channels.isEmpty()) return StartupStep(StartupOpening.Waiting(account))
+    if (!input.synced) return StartupStep(StartupOpening.Waiting(account))
+    val last = when (val stored = input.last) {
+        LastRead.Loading -> return StartupStep(StartupOpening.Waiting(account))
+        is LastRead.Known -> stored.id
+    }
+    // A conversa gravada volta se a conta ainda a abre; apagada, sem acesso ou conversa direta fechada, vale o canal do topo.
+    if (last != null && last in input.openableIds) return StartupStep(StartupOpening.Done, open = last)
+    if (input.channels.isEmpty()) return StartupStep(StartupOpening.Waiting(account))
     val top = topTextChannel(input.channels) ?: return StartupStep(StartupOpening.Done)
     return StartupStep(StartupOpening.Done, open = top.id)
 }

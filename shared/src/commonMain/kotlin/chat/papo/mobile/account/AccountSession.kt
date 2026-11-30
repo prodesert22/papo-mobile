@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.ExternalAvatars
 import chat.papo.mobile.chat.MentionBadges
 import chat.papo.mobile.chat.InboxPushSender
+import chat.papo.mobile.chat.LastConversation
 import chat.papo.mobile.chat.MessageRetention
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.readableChannels
@@ -110,6 +111,8 @@ class AccountSession(
     val emojis = EmojiCatalog(api, media, db.metaQueries, scope, io, background)
     val recentEmojis = RecentEmojis(db.metaQueries, scope, io)
     val drafts = Drafts(db.metaQueries, scope, io)
+    /** A última conversa que o painel abriu nesta conta; a abertura do app volta a ela. No banco cifrado da conta. */
+    val lastConversation = LastConversation(db.metaQueries, scope, io)
     /** O volume de cada pessoa nas chamadas desta conta; no banco cifrado dela, sem ir ao servidor. */
     val voiceVolumes: VoiceVolumes = StoredVoiceVolumes(db.metaQueries, scope, io)
     val recentSearches = RecentSearchFilters()

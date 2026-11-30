@@ -166,8 +166,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   and after the app locks no conversation waits off screen. Opening the app,
   unlocking it or coming back to it with the channel list on screen opens a
   conversation of the selected account in the panel: the one you had open
-  there, or else the first text channel of the list, as soon as the channels
-  arrive from the server. Coming back to a conversation or another screen leaves
+  there, even after the app was closed (each account keeps it in its encrypted
+  database), or else the first text channel of the list, as soon as the
+  channels arrive from the server. A kept conversation that was deleted, or
+  that you can no longer read, falls back to that first channel. Coming back to a conversation or another screen leaves
   you there; without a text channel you can read, without a connection or with
   the session ended, the channel list stays. Messages that
   arrive in a conversation waiting off screen stay unread.

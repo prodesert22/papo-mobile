@@ -165,8 +165,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   voltar também o fecham. Cada conta guarda a sua última conversa, e depois que o
   app trava nenhuma conversa fica esperando fora da tela. Ao abrir o app,
   destravá-lo ou voltar a ele com a lista de canais à vista, uma conversa da
-  conta selecionada aparece no painel: a que estava aberta nela, ou então o
-  primeiro canal de texto da lista, assim que os canais chegam do servidor.
+  conta selecionada aparece no painel: a que estava aberta nela, mesmo depois
+  de o app ser fechado (cada conta a guarda no seu banco cifrado), ou então o
+  primeiro canal de texto da lista, assim que os canais chegam do servidor. Uma
+  conversa guardada que foi apagada, ou que você não pode mais ler, cai nesse
+  primeiro canal.
   Quem volta numa conversa ou noutra tela fica nela; sem canal de texto que você
   possa ler, sem conexão ou com a sessão encerrada, a lista de canais fica. As mensagens que chegam numa
   conversa esperando fora da tela continuam não lidas.

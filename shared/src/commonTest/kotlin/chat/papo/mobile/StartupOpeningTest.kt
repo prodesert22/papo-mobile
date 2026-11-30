@@ -2,6 +2,7 @@ package chat.papo.mobile
 
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelType
+import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.ui.home.StartupInput
 import chat.papo.mobile.ui.home.StartupOpening
 import chat.papo.mobile.ui.home.StartupStep
@@ -33,6 +34,9 @@ class StartupOpeningTest {
     private val avisos = channel("canal-avisos", position = 1)
     private val geral = channel("canal-geral", position = 2)
     private val sala = channel("canal-sala", ChannelType.Voice, position = 0)
+    private val dmComBia = "dm-bia"
+
+    private fun known(id: String?) = LastRead.Known(id)
 
     /** Tudo pronto para abrir: a conta de Ana, sincronizada, sem conversa estacionada, na tela principal. */
     private fun input(
@@ -42,7 +46,9 @@ class StartupOpeningTest {
         onHome: Boolean = true,
         synced: Boolean = true,
         channels: List<Channel> = listOf(geral, avisos, sala),
-    ) = StartupInput(accountId, sessionExpired, hasParkedChat, onHome, synced, channels)
+        last: LastRead = LastRead.Known(null),
+        openableIds: Set<String> = setOf(geral.id, avisos.id, sala.id, dmComBia),
+    ) = StartupInput(accountId, sessionExpired, hasParkedChat, onHome, synced, channels, last, openableIds)
 
     private val done = StartupStep(StartupOpening.Done)
     private val waiting = StartupStep(StartupOpening.Waiting(ana))
@@ -145,6 +151,110 @@ class StartupOpeningTest {
     @Test
     fun sairDaTelaPrincipalDuranteAEsperaEncerra() {
         assertEquals(done, StartupOpening.Waiting(ana).step(input(onHome = false)))
+    }
+
+    // A última conversa gravada
+
+    private val abreGeral = StartupStep(StartupOpening.Done, open = "canal-geral")
+
+    @Test
+    fun gravadaQueAindaAbreVoltaEmVezDoCanalDoTopo() {
+        assertEquals(abreGeral, StartupOpening.Fresh.step(input(last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaDeVozQueAContaLeVolta() {
+        assertEquals(StartupStep(StartupOpening.Done, open = sala.id), StartupOpening.Fresh.step(input(last = known(sala.id))))
+    }
+
+    @Test
+    fun gravadaDeVozSoParaEntrarNaChamadaNaoVoltaEAbreOCanalDoTopo() {
+        // A lista mostra o canal de voz, mas o painel só abre o chat dele a quem lê: fora dos abríveis, vale o topo.
+        val step = StartupOpening.Fresh.step(input(last = known(sala.id), openableIds = setOf(geral.id, avisos.id)))
+
+        assertEquals("canal-avisos", step.open)
+    }
+
+    @Test
+    fun gravadaQueEraConversaDiretaVolta() {
+        assertEquals(StartupStep(StartupOpening.Done, open = dmComBia), StartupOpening.Fresh.step(input(last = known(dmComBia))))
+    }
+
+    @Test
+    fun gravadaQueEraConversaDiretaVoltaMesmoSemNenhumCanal() {
+        val step = StartupOpening.Fresh.step(input(channels = emptyList(), openableIds = setOf(dmComBia), last = known(dmComBia)))
+
+        assertEquals(StartupStep(StartupOpening.Done, open = dmComBia), step)
+    }
+
+    @Test
+    fun gravadaQueFoiApagadaOuSemAcessoAbreOCanalDoTopo() {
+        assertEquals("canal-avisos", StartupOpening.Fresh.step(input(last = known("canal-apagado"))).open)
+    }
+
+    @Test
+    fun gravadaQueEraConversaDiretaJaFechadaAbreOCanalDoTopo() {
+        val step = StartupOpening.Fresh.step(input(last = known(dmComBia), openableIds = setOf(geral.id, avisos.id)))
+
+        assertEquals(StartupStep(StartupOpening.Done, open = "canal-avisos"), step)
+    }
+
+    @Test
+    fun nadaGravadoAbreOCanalDoTopo() {
+        assertEquals("canal-avisos", StartupOpening.Fresh.step(input(last = known(null))).open)
+    }
+
+    @Test
+    fun gravadaDeOutraListaNaoBastaEsperaASincronizacao() {
+        // Antes da sincronização a lista é a de uma sessão anterior: o acesso e a existência ainda não se sabem.
+        assertEquals(waiting, StartupOpening.Fresh.step(input(synced = false, last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaAindaSendoLidaDoBancoEspera() {
+        assertEquals(waiting, StartupOpening.Fresh.step(input(last = LastRead.Loading)))
+    }
+
+    @Test
+    fun esperandoAbreAGravadaQuandoElaChega() {
+        assertEquals(waiting, StartupOpening.Waiting(ana).step(input(last = LastRead.Loading)))
+        assertEquals(abreGeral, StartupOpening.Waiting(ana).step(input(last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaFaltandoComAListaAindaVaziaEspera() {
+        assertEquals(waiting, StartupOpening.Fresh.step(input(channels = emptyList(), openableIds = emptySet(), last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaFaltandoSemCanalDeTextoFicaNaLista() {
+        assertEquals(done, StartupOpening.Fresh.step(input(channels = listOf(sala), last = known("canal-apagado"))))
+    }
+
+    @Test
+    fun comConversaEstacionadaAGravadaNaoMudaNada() {
+        assertEquals(done, StartupOpening.Fresh.step(input(hasParkedChat = true, last = known(geral.id))))
+        assertEquals(done, StartupOpening.Waiting(ana).step(input(hasParkedChat = true, last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaNaoAbreComSessaoEncerradaNemComOutraTelaPorCima() {
+        assertEquals(done, StartupOpening.Fresh.step(input(sessionExpired = true, last = known(geral.id))))
+        assertEquals(done, StartupOpening.Fresh.step(input(onHome = false, last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaComContasAindaCarregandoEsperaSemDesistir() {
+        assertEquals(StartupStep(StartupOpening.Fresh), StartupOpening.Fresh.step(input(accountId = null, last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaAbreUmaVezSo() {
+        val first = StartupOpening.Fresh.step(input(last = known(geral.id)))
+        val second = first.next.step(input(last = known(geral.id)))
+
+        assertEquals("canal-geral", first.open)
+        assertNull(second.open)
     }
 
     // Done
