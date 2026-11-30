@@ -101,9 +101,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   de canais, que dá para fechar (ela volta na próxima vez que você abre o app do
   zero), uma linha em "Sobre o Papo Mobile" com o botão
   "Verificar agora" e um ponto no ícone de configurações. Para saber, ele
-  pergunta ao GitHub qual é a última release do projeto toda vez que você abre
-  o app do zero (e não quando ele volta do segundo plano, que pergunta no máximo
-  uma vez por dia); esse pedido mostra o endereço do seu celular ao
+  pergunta ao GitHub qual é a última release do projeto quando você abre o app
+  ou ele volta do segundo plano, no máximo uma vez por hora; esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
   configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
   a página da release no navegador; não baixa nem instala nada.

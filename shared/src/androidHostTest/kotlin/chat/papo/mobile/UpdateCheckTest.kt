@@ -272,9 +272,9 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun dentroDeVinteEQuatroHorasNaoPerguntaDeNovoEDepoisPergunta() = test {
+    fun dentroDeUmaHoraNaoPerguntaDeNovoEDepoisPergunta() = test {
         updates.onForeground().join()
-        now += 24 * hour - 1
+        now += hour - 1
         updates.onForeground().join()
         assertEquals(1, requests.size)
 
@@ -284,12 +284,16 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun appAbertoDoZeroPerguntaMesmoDentroDaJanela() = test {
-        updates.onForeground().join()
-        now += hour
+    fun appAbertoDoZeroTambemRespeitaAJanelaDeUmaHora() = test {
+        updates.onOpened().join()
+        assertEquals(1, requests.size)
+        // Abrir de novo, ou voltar do segundo plano, dentro da hora não pergunta outra vez.
+        now += hour - 1
+        updates.onOpened().join()
         updates.onForeground().join()
         assertEquals(1, requests.size)
 
+        now += 1
         updates.onOpened().join()
         assertEquals(2, requests.size)
         // A abertura conta como consulta: a volta do segundo plano logo depois espera a janela.
@@ -332,7 +336,7 @@ class UpdateCheckTest {
         val prefs = FakePrefs()
         test(prefs = prefs) { updates.onForeground().join() }
         test(prefs = prefs) {
-            now += 2 * hour
+            now += hour / 2
             // Outra instância sobre as mesmas preferências: sabe da versão e da janela, sem pedir nada.
             assertEquals("0.11.0", state.update?.version)
             updates.onForeground().join()

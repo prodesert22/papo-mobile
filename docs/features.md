@@ -102,9 +102,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   the channel list that you can close (it comes back the next time you open
   the app from scratch), a line in "Sobre o Papo Mobile" with a
   "Verificar agora" button, and a dot on the settings icon. To know, it asks
-  GitHub for the project's latest release every time you open the app from
-  scratch (not when it comes back from the background, which asks at most once
-  a day); that request shows your phone's address to GitHub and carries
+  GitHub for the project's latest release when you open the app or it comes
+  back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
   nothing about your accounts. "Avisar de novas versões", in the app settings,
   turns it off, and then no request is made. The app opens the release page in
   the browser; it does not download or install anything.
