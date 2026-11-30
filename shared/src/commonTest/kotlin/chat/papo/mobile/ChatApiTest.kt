@@ -663,6 +663,28 @@ class ChatApiTest {
     }
 
     @Test
+    fun anexoAvisaOProgressoAteOTotalAnunciado() = runTest {
+        val content = ByteArray(200_000) { it.toByte() }
+        val api = api(mutableListOf()) {
+            respond(content, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, content.size.toString()))
+        }
+        val seen = mutableListOf<Pair<Long, Long?>>()
+
+        val bytes = api.attachment("f1") { received, total -> seen += received to total }
+
+        assertContentEquals(content, bytes)
+        assertTrue(seen.isNotEmpty(), "o progresso foi avisado")
+        assertEquals(content.size.toLong() to content.size.toLong(), seen.last(), "termina no total")
+        assertTrue(seen.zipWithNext().all { (a, b) -> b.first >= a.first }, "só anda para a frente")
+    }
+
+    @Test
+    fun anexoSemQuemAcompanheNaoMudaNada() = runTest {
+        val api = api(mutableListOf()) { respond(byteArrayOf(4, 5, 6), HttpStatusCode.OK) }
+        assertContentEquals(byteArrayOf(4, 5, 6), api.attachment("f1"))
+    }
+
+    @Test
     fun respostasComListasNulasOuCamposNovosNaoQuebram() = runTest {
         val seen = mutableListOf<Recorded>()
         val api = api(seen) {

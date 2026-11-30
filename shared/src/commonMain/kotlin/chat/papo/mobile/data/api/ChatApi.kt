@@ -10,6 +10,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
+import io.ktor.client.plugins.onDownload
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.timeout
 import io.ktor.client.statement.readRawBytes
@@ -339,7 +340,18 @@ class ChatApi(private val client: PapoClient) {
     suspend fun iceServers(): List<IceServerDto> =
         http.get { url(path("/voice/ice-servers")) }.bodyOrThrow<IceServersResponse>().iceServers
 
-    suspend fun attachment(fileId: String): ByteArray = bytes("/attachments/$fileId")
+    /**
+     * O arquivo do anexo [fileId], inteiro. [onProgress] recebe, enquanto o corpo chega, quantos bytes vieram e o total que o
+     * servidor anunciou (null sem `Content-Length`); é chamado na thread do motor HTTP.
+     */
+    suspend fun attachment(fileId: String, onProgress: ((received: Long, total: Long?) -> Unit)? = null): ByteArray {
+        val response = http.get {
+            url(path("/attachments/$fileId"))
+            if (onProgress != null) onDownload { received, total -> onProgress(received, total) }
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response.readRawBytes()
+    }
 
     suspend fun attachmentThumbnail(fileId: String): ByteArray = bytes("/attachments/$fileId/thumbnail")
 

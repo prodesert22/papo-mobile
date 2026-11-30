@@ -226,8 +226,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.
 - Vídeos, anexados ou de links, tocam na própria mensagem com um toque no botão
   de play, sem controles, e um toque no vídeo tocando abre a tela cheia do mesmo
-  ponto; a tela cheia tem controles próprios do app, com saltos de 10 segundos e
-  busca. Tocam enquanto baixam e os cartões mostram uma capa. Links do YouTube
+  ponto, aproveitando o que o cartão já baixou; a tela cheia tem controles
+  próprios do app, com saltos de 10 segundos e busca. Tocam enquanto baixam (só
+  na memória) e os cartões mostram uma capa. Links do YouTube
   tocam dentro do app do mesmo jeito, e nada é pedido ao YouTube antes do toque
   no play.
 - Áudios anexados, inclusive gravações de voz feitas no web, tocam na própria
@@ -526,8 +527,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   vídeo** e o **Compartilhar vídeo** estão no menu de quando você segura a
   mensagem e na barra de cima do player em tela cheia. Áudios se
   salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
-  cartão ou em tela cheia. Salvar ou compartilhar um vídeo o lê inteiro para a
-  memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
+  cartão ou em tela cheia. Enquanto um arquivo baixa para ser salvo ou
+  compartilhado, o botão vira um anel que enche e a barra de cima mostra quanto
+  já chegou ("12,3 MB de 33,1 MB"). Salvar ou compartilhar um vídeo o lê inteiro
+  para a memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
   segue a proporção do quadro da capa, então um vídeo sem tamanho vindo do
   servidor não mostra mais barras dos lados.
 - Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para

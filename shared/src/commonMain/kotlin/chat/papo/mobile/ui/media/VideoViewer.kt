@@ -210,15 +210,15 @@ internal fun VideoViewer(
     val exportable = video.attachment?.let { attachment -> video.messageId?.let { attachment to it } }
     val saveAction = remember(session, exportable?.first?.id) {
         exportable?.let { (attachment, messageId) ->
-            ViewerAction(scope, onDone = { ok -> notice = if (ok) Res.string.viewer_saved else Res.string.viewer_save_failed }) {
-                saveAttachment(platform, session, messageId, attachment)
+            ViewerAction(scope, onDone = { ok -> notice = if (ok) Res.string.viewer_saved else Res.string.viewer_save_failed }) { onProgress ->
+                saveAttachment(platform, session, messageId, attachment, onProgress)
             }
         }
     }
     val shareAction = remember(session, exportable?.first?.id) {
         exportable?.let { (attachment, messageId) ->
-            ViewerAction(scope, onDone = { ok -> if (!ok) notice = Res.string.viewer_share_failed }) {
-                shareAttachment(platform, session, messageId, attachment)
+            ViewerAction(scope, onDone = { ok -> if (!ok) notice = Res.string.viewer_share_failed }) { onProgress ->
+                shareAttachment(platform, session, messageId, attachment, onProgress)
             }
         }
     }
@@ -290,7 +290,7 @@ internal fun VideoViewer(
                     title = video.media.title,
                     counter = null,
                     onDismiss = onDismiss,
-                    subtitle = video.attachment?.sizeBytes?.takeIf { it > 0 }?.let(::formatBytes),
+                    subtitle = downloadSubtitle(saveAction, shareAction, idle = video.attachment?.sizeBytes?.takeIf { it > 0 }?.let(::formatBytes)),
                 ) {
                     saveAction?.let { ActionButton(it, Icons.Filled.Download, Res.string.viewer_save) }
                     shareAction?.let { ActionButton(it, Icons.Filled.Share, Res.string.viewer_share) }

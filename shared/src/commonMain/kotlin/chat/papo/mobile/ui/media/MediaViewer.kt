@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -97,6 +98,7 @@ import chat.papo.mobile.resources.msg_download
 import chat.papo.mobile.resources.video_download_failed
 import chat.papo.mobile.resources.video_play
 import chat.papo.mobile.resources.viewer_counter
+import chat.papo.mobile.resources.viewer_download_progress
 import chat.papo.mobile.resources.viewer_image_failed
 import chat.papo.mobile.resources.viewer_save
 import chat.papo.mobile.resources.viewer_save_failed
@@ -238,14 +240,14 @@ internal fun MediaViewer(session: AccountSession, message: Message, viewing: Vie
     val page = pager.currentPage.coerceIn(0, items.lastIndex)
     val current = items[page]
     val saveAction = remember(session, message.id, current.key) {
-        ViewerAction(scope, onDone = { ok -> notice = if (ok) Res.string.viewer_saved else Res.string.viewer_save_failed }) {
-            val file = exportFile(session, message.id, current)
+        ViewerAction(scope, onDone = { ok -> notice = if (ok) Res.string.viewer_saved else Res.string.viewer_save_failed }) { onProgress ->
+            val file = exportFile(session, message.id, current, onProgress)
             file != null && platform.saveToDownloads(file.name, file.mimeType, file.bytes)
         }
     }
     val shareAction = remember(session, message.id, current.key) {
-        ViewerAction(scope, onDone = { ok -> if (!ok) notice = Res.string.viewer_share_failed }) {
-            val file = exportFile(session, message.id, current)
+        ViewerAction(scope, onDone = { ok -> if (!ok) notice = Res.string.viewer_share_failed }) { onProgress ->
+            val file = exportFile(session, message.id, current, onProgress)
             file != null && platform.shareMedia(file.name, file.mimeType, file.bytes)
         }
     }
@@ -272,11 +274,15 @@ internal fun MediaViewer(session: AccountSession, message: Message, viewing: Vie
                 title = current.title,
                 counter = if (items.size > 1) stringResource(Res.string.viewer_counter, page + 1, items.size) else null,
                 onDismiss = onDismiss,
-                subtitle = when (current) {
-                    is ViewerItem.Video -> current.attachment.sizeBytes
-                    is ViewerItem.Image -> current.attachment.sizeBytes
-                    is ViewerItem.EmbedImage -> 0L
-                }.takeIf { it > 0 }?.let(::formatBytes),
+                subtitle = downloadSubtitle(
+                    saveAction,
+                    shareAction,
+                    idle = when (current) {
+                        is ViewerItem.Video -> current.attachment.sizeBytes
+                        is ViewerItem.Image -> current.attachment.sizeBytes
+                        is ViewerItem.EmbedImage -> 0L
+                    }.takeIf { it > 0 }?.let(::formatBytes),
+                ),
             ) {
                 ActionButton(saveAction, Icons.Filled.Download, Res.string.viewer_save)
                 ActionButton(shareAction, Icons.Filled.Share, Res.string.viewer_share)
@@ -349,15 +355,36 @@ internal fun ViewerTopBar(
     }
 }
 
+/**
+ * O botão de uma [ViewerAction]. Enquanto ela roda, um anel no lugar do ícone: cheio até onde o arquivo já chegou, quando se
+ * sabe o tamanho dele, ou girando, quando não se sabe (ou quando não há o que baixar, como a imagem que já está no cache).
+ */
 @Composable
 internal fun ActionButton(action: ViewerAction, icon: ImageVector, label: StringResource) {
     IconButton(onClick = action::start, enabled = !action.busy) {
-        if (action.busy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-        } else {
-            Icon(icon, contentDescription = stringResource(label), tint = Color.White)
+        val progress = action.progress
+        when {
+            !action.busy -> Icon(icon, contentDescription = stringResource(label), tint = Color.White)
+            progress != null -> CircularProgressIndicator(
+                progress = { progress.fraction },
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.3f),
+            )
+            else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
         }
     }
+}
+
+/**
+ * A linha de baixo da barra de título do visualizador: enquanto [actions] baixa o arquivo, "12,3 MB de 33,1 MB"; senão
+ * [idle] (o tamanho do arquivo, ou nada).
+ */
+@Composable
+internal fun downloadSubtitle(vararg actions: ViewerAction?, idle: String?): String? {
+    val progress = actions.firstNotNullOfOrNull { action -> action?.progress?.takeIf { action.busy } } ?: return idle
+    return stringResource(Res.string.viewer_download_progress, formatBytes(progress.received), formatBytes(progress.total))
 }
 
 /** O aviso curto do resultado de salvar ou compartilhar, embaixo, sobre o fundo preto. */
@@ -373,34 +400,60 @@ internal fun Notice(text: StringResource, modifier: Modifier = Modifier) {
     }
 }
 
+/** Quanto de um arquivo já chegou: [received] de [total] bytes ([total] > 0). */
+@Immutable
+internal data class TransferProgress(val received: Long, val total: Long) {
+    val fraction: Float get() = (received.toFloat() / total).coerceIn(0f, 1f)
+
+    /** O ponto percentual inteiro em que está (0 a 100), sem o arredondamento do [fraction]. */
+    val percent: Long get() = (received * 100 / total).coerceIn(0L, 100L)
+}
+
 /**
  * Uma ação do visualizador que roda uma vez por toque ([busy] enquanto roda) e avisa o resultado a [onDone]; qualquer
  * falha conta como não ter dado certo, inclusive o estouro de memória de um arquivo grande (hoje ele é lido inteiro).
  * Roda em [scope], da composição do visualizador: fechá-lo cancela a ação.
+ *
+ * [run] recebe por onde avisar quanto do arquivo já chegou (bytes recebidos e o total, se conhecido), e [progress] o
+ * mostra: só quando anda um ponto percentual ou chega ao fim, para a tela não redesenhar a cada pedaço que chega. Pode ser
+ * avisado de outra thread (a do motor HTTP).
  */
 @Stable
 internal class ViewerAction(
     private val scope: CoroutineScope,
     private val onDone: (Boolean) -> Unit,
-    private val run: suspend () -> Boolean,
+    private val run: suspend (onProgress: (received: Long, total: Long?) -> Unit) -> Boolean,
 ) {
     var busy by mutableStateOf(false)
+        private set
+
+    /** Quanto do arquivo já chegou, enquanto [busy] e o tamanho dele é conhecido; null antes do primeiro aviso. */
+    var progress: TransferProgress? by mutableStateOf(null)
         private set
 
     fun start() {
         if (busy) return
         busy = true
+        progress = null
         scope.launch {
             try {
                 onDone(done())
             } finally {
                 busy = false
+                progress = null
             }
         }
     }
 
+    private fun report(received: Long, total: Long?) {
+        if (total == null || total <= 0L) return
+        val next = TransferProgress(received.coerceIn(0L, total), total)
+        val shown = progress
+        if (shown == null || next.received == total || next.percent > shown.percent) progress = next
+    }
+
     private suspend fun done(): Boolean = try {
-        run()
+        run(::report)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
@@ -408,10 +461,18 @@ internal class ViewerAction(
     }
 }
 
-/** O original de [attachmentId], do cache cifrado da conta (que o visualizador já encheu) ou do servidor; um 410 bloqueia o anexo. */
-private suspend fun originalBytes(session: AccountSession, messageId: String, attachmentId: String): ByteArray? =
+/**
+ * O original de [attachmentId], do cache cifrado da conta (que o visualizador já encheu) ou do servidor; um 410 bloqueia o anexo.
+ * [onProgress] só é avisado se o arquivo vier do servidor.
+ */
+private suspend fun originalBytes(
+    session: AccountSession,
+    messageId: String,
+    attachmentId: String,
+    onProgress: ((received: Long, total: Long?) -> Unit)? = null,
+): ByteArray? =
     session.media.get(attachmentOriginalKey(attachmentId)) {
-        session.guardGone(messageId, attachmentId) { session.api.attachment(attachmentId) }
+        session.guardGone(messageId, attachmentId) { session.api.attachment(attachmentId, onProgress) }
     }
 
 /** O que **Salvar** e **Compartilhar** entregam à plataforma: a imagem da página, na memória, com o nome e o tipo dela. */
@@ -422,15 +483,21 @@ private class ExportFile(val name: String, val mimeType: String, val bytes: Byte
  * original e o embed pela imagem do cache cifrado da conta, que o cartão já encheu; o vídeo vem do servidor. Nada em disco antes
  * de a pessoa escolher o destino.
  */
-private suspend fun exportFile(session: AccountSession, messageId: String, item: ViewerItem): ExportFile? = when (item) {
-    is ViewerItem.Image -> originalBytes(session, messageId, item.attachment.id)
+private suspend fun exportFile(
+    session: AccountSession,
+    messageId: String,
+    item: ViewerItem,
+    onProgress: (received: Long, total: Long?) -> Unit,
+): ExportFile? = when (item) {
+    is ViewerItem.Image -> originalBytes(session, messageId, item.attachment.id, item.attachment.withKnownSize(onProgress))
         ?.let { ExportFile(item.attachment.fileName, item.attachment.mimeType, it) }
     is ViewerItem.EmbedImage -> embedImageBytes(session, item.embed.id)?.let { bytes ->
         val file = embedImageFile(item.embed, bytes)
         ExportFile(file.fileName, file.mimeType, bytes)
     }
     // O vídeo vem inteiro do servidor, como o Baixar do cartão de arquivo, e só vai para a memória: sem cópia no cache nem em disco.
-    is ViewerItem.Video -> ExportFile(item.attachment.fileName, item.attachment.mimeType, attachmentBytes(session, messageId, item.attachment))
+    is ViewerItem.Video ->
+        ExportFile(item.attachment.fileName, item.attachment.mimeType, attachmentBytes(session, messageId, item.attachment, onProgress))
 }
 
 /** A imagem do embed [embedId], do cache cifrado da conta (o cartão a pôs lá) ou, se saiu dele, do servidor. */

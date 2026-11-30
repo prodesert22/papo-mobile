@@ -225,9 +225,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   GIFs. Attached GIFs move in the list.
 - Videos, attached or from a link, play in the message with a tap on the play
   button, without controls, and a tap on the playing video opens it full screen
-  from the same point; full screen has the app's own controls, with 10-second
-  jumps and seeking. They play while they download and their cards show a
-  cover. YouTube links play inside the app the same way, and nothing is
+  from the same point, keeping what the card already downloaded; full screen
+  has the app's own controls, with 10-second jumps and seeking. They play while
+  they download (kept only in memory) and their cards show a cover. YouTube links play inside the app the same way, and nothing is
   requested from YouTube before you tap play.
 - Audio attachments, voice recordings from the web included, play in the
   message with seeking and 1x, 1.5x and 2x speed, and a bar at the top keeps the
@@ -526,8 +526,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   name or **Baixar** line; the video's **Baixar vídeo** and **Compartilhar
   vídeo** are in the menu you get by holding the message, and in the full-screen
   player's top bar. Audio is saved with **Baixar**. Videos from links are
-  not in the viewer: they play in their card or full screen. Saving or sharing a
-  video reads it whole into memory, so a very large one may fail. A video card
+  not in the viewer: they play in their card or full screen. While a file
+  downloads to be saved or shared, its button turns into a ring that fills up
+  and the top bar shows how much arrived ("12.3 MB of 33.1 MB"). Saving or
+  sharing a video reads it whole into memory, so a very large one may fail. A
+  video card
   takes the proportion of the video's cover frame, so a video with no size from
   the server no longer shows side bars.
 - A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
