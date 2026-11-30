@@ -252,9 +252,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation with them or copy their `@username`.
 - Profile pictures change as soon as someone replaces theirs while the app is
   connected. A change made while the app was closed or offline shows up the
-  next time that picture appears after its last check is a day old: each
-  picture is asked of the server at most once a day, and a picture on screen
-  stays until the new one arrives.
+  next time that picture appears after its last check is an hour old: each
+  picture is asked of the server at most once an hour, and a picture on screen
+  stays until the new one arrives. Opening someone's profile also checks their
+  picture, even within the hour.
 - A member list for the channel: the button at the top of a channel opens a panel
   from the right edge with the people who can read that channel, grouped by
   presence, and a search by name. A channel open to everyone lists the whole

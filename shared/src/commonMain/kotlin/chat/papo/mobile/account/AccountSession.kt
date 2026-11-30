@@ -147,7 +147,7 @@ class AccountSession(
 
     /**
      * O avatar de [userId] na versão que o app conhece, do servidor; null se ele não tem foto. Quem não tem foto e foi conferido há
-     * menos de um dia ([AvatarFreshness]) não é perguntado de novo. É a busca que o cache de mídia faz quando não tem a imagem.
+     * menos de uma hora ([AvatarFreshness]) não é perguntado de novo. É a busca que o cache de mídia faz quando não tem a imagem.
      */
     suspend fun fetchAvatar(userId: String): ByteArray? {
         val version = chat.users.value[userId]?.avatarVersion
@@ -158,7 +158,7 @@ class AccountSession(
     }
 
     /**
-     * Confere com o servidor, em segundo plano, o avatar de [userId] que está na tela, se a última conferência tem um dia ou mais
+     * Confere com o servidor, em segundo plano, o avatar de [userId] que está na tela, se a última conferência tem uma hora ou mais
      * ([AvatarFreshness]); senão não faz nada. A foto guardada continua à vista: se a do servidor é outra, ela entra no cache com o
      * nome da próxima versão antes de a versão subir ([ChatStore.avatarReplaced]), e a tela troca sem piscar; se a pessoa tirou a
      * foto, a versão sobe e voltam as iniciais; se o pedido falha, fica a que estava, e só se tenta de novo depois de
@@ -197,8 +197,17 @@ class AccountSession(
             return
         }
         avatarChecksLock.withLock { avatarCheckFailed.remove(userId) }
-        if (fresh != null && fresh.contentEquals(shown)) {
-            avatarFreshness.note(userId, version, none = false)
+        settleAvatar(userId, version, fresh, shown)
+    }
+
+    /**
+     * O servidor acabou de mostrar o avatar de [userId] ([fresh], null sem foto), na [version] que o app conhecia: igual ao que está
+     * guardado ([shown]), só conta como conferido; diferente, entra no cache com o nome da próxima versão antes de a versão subir
+     * ([ChatStore.avatarReplaced]), e a tela troca sem piscar.
+     */
+    private suspend fun settleAvatar(userId: String, version: Long, fresh: ByteArray?, shown: ByteArray?) {
+        if (fresh?.contentEquals(shown) == true || (fresh == null && shown == null)) {
+            avatarFreshness.note(userId, version, none = fresh == null)
             return
         }
         chat.avatarReplaced(userId) { next ->
@@ -336,7 +345,18 @@ class AccountSession(
     /** Quem esta conta bloqueou; a lista é desta sessão e não vale para outra conta. */
     val blocks = BlockList(api, db.chatQueries, ws.state, scope, io)
     /** Perfis lidos nesta sessão; a leitura vale enquanto a presença, o apelido e o avatar do usuário não mudam. */
-    val profiles = ProfileCache(api, media, scope, background, stampOf = { id -> profileStamp(chat.users.value[id], chat.presence.value[id]) })
+    /**
+     * Abrir um perfil também confere o avatar: a foto que vem nele é comparada com a guardada e, se mudou, entra no lugar dela na
+     * conversa e no perfil ([settleAvatar]), mesmo dentro da hora de [AvatarFreshness].
+     */
+    val profiles = ProfileCache(
+        api,
+        media,
+        scope,
+        background,
+        stampOf = { id -> profileStamp(chat.users.value[id], chat.presence.value[id]) },
+        onAvatar = { id, version, bytes -> settleAvatar(id, version, bytes, media.peek(avatarMediaName(id, version))) },
+    )
 
     private var started = false
 

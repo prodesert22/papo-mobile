@@ -21,10 +21,11 @@ import kotlin.time.Duration.Companion.hours
  * Quando o avatar de cada usuário desta conta foi visto no servidor pela última vez, e se ele tinha foto. É o que evita
  * pedir avatares sem necessidade: o `avatar_update` troca a foto na hora enquanto o tempo real está ligado; o que mudou com o
  * app fechado só é conferido quando a foto aparece e a última conferência tem [MAX_AGE] ou mais. Assim um avatar é pedido no
- * máximo uma vez por dia, e quem não tem foto não é perguntado de novo a cada abertura.
+ * máximo uma vez por hora (o mesmo tempo que o servidor dá ao cache do avatar, `max-age=3600`), e quem não tem foto não é
+ * perguntado de novo a cada abertura.
  *
  * Cada registro vale para a versão do avatar em que foi feito ([User.avatarVersion]): um `avatar_update` sobe a versão, e o
- * registro antigo deixa de valer, então a foto nova é buscada mesmo dentro do dia.
+ * registro antigo deixa de valer, então a foto nova é buscada mesmo dentro da hora.
  *
  * Fica como JSON na chave [KEY] da tabela `meta` do banco cifrado da conta; os registros vencidos saem ao gravar. Cada mudança
  * vai para o banco assim que o escritor fica livre, sempre o valor mais novo (os avatares chegam às dezenas de uma vez).
@@ -89,7 +90,7 @@ class AvatarFreshness(
 
     companion object {
         /** Quanto tempo vale uma conferência: depois disso, o avatar que aparece é perguntado de novo ao servidor. */
-        val MAX_AGE: Duration = 24.hours
+        val MAX_AGE: Duration = 1.hours
 
         internal const val KEY = "avatar.checks"
 

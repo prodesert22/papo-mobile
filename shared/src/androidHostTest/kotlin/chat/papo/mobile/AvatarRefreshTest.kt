@@ -45,6 +45,10 @@ class AvatarRefreshTest {
             "/users" -> json("""{"users":[{"id":"u1","username":"ana"},{"id":"u2","username":"bia"}],"has_more":false}""")
             "/channels" -> json("""{"channels":[]}""")
             "/dms" -> json("""{"dms":[]}""")
+            "/users/u2/profile" -> {
+                val blob = (reply as? Reply.Picture)?.bytes?.let { java.util.Base64.getEncoder().encodeToString(it) }
+                json("""{"id":"u2","username":"bia"${blob?.let { ""","avatar_blob":"$it"""" } ?: ""}}""")
+            }
             "/users/u2/avatar" -> {
                 avatarRequests.incrementAndGet()
                 when (val now = reply) {
@@ -71,7 +75,7 @@ class AvatarRefreshTest {
 
         assertNull(session.fetchAvatar("u2"))
         assertNull(session.fetchAvatar("u2"))
-        assertEquals(1, avatarRequests.get(), "a segunda vez, no mesmo dia, não pergunta")
+        assertEquals(1, avatarRequests.get(), "a segunda vez, na mesma hora, não pergunta")
 
         // O avatar_update sobe a versão, e o registro da versão anterior não vale mais.
         reply = Reply.Picture(NEW)
@@ -148,7 +152,41 @@ class AvatarRefreshTest {
     }
 
     @Test
-    fun registroValeUmDiaSoParaAMesmaVersaoEVoltaDoBanco() = runTest {
+    fun abrirOPerfilConfereAFotoMesmoDentroDaHora() = runTest {
+        val session = session()
+        val version = session.version()
+        session.media.put(avatarMediaName("u2", version), OLD)
+        session.avatarFreshness.note("u2", version, none = false)
+
+        // A mesma foto no perfil: nada muda.
+        session.profiles.get("u2")
+        runCurrent()
+        assertEquals(version, session.version())
+
+        // Outra foto no perfil: ela entra no cache com a próxima versão antes de a versão subir.
+        reply = Reply.Picture(NEW)
+        session.profiles.get("u2", refresh = true)
+        TestResources.settle(this) { session.version() == version + 1 }
+        assertContentEquals(NEW, session.media.peek(avatarMediaName("u2", version + 1)))
+        assertEquals(0, avatarRequests.get(), "a foto veio no perfil, sem outro pedido")
+    }
+
+    @Test
+    fun perfilSemFotoNaoDizNadaDoAvatar() = runTest {
+        val session = session()
+        val version = session.version()
+        session.media.put(avatarMediaName("u2", version), OLD)
+        reply = Reply.NoPicture
+
+        session.profiles.get("u2")
+        runCurrent()
+
+        assertEquals(version, session.version())
+        assertContentEquals(OLD, session.media.peek(avatarMediaName("u2", version)))
+    }
+
+    @Test
+    fun registroValeUmaHoraSoParaAMesmaVersaoEVoltaDoBanco() = runTest {
         val meta = AccountDb(TestResources.driver()).metaQueries
         var now = 1_000_000L
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -162,7 +200,8 @@ class AvatarRefreshTest {
         now += AvatarFreshness.MAX_AGE.inWholeMilliseconds - 1
         assertNotNull(freshness.recent("u2", 3))
         now += 1
-        assertNull(freshness.recent("u2", 3), "um dia depois, confere de novo")
+        assertNull(freshness.recent("u2", 3), "uma hora depois, confere de novo")
+        assertEquals(1.hours, AvatarFreshness.MAX_AGE)
 
         now -= 2.hours.inWholeMilliseconds
         freshness.note("u2", 3, none = false)

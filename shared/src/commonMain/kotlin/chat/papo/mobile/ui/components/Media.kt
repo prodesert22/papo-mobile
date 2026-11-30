@@ -132,7 +132,7 @@ fun rememberMediaPainter(
  * A imagem é da pessoa, não da versão: quando a versão sobe (o `avatar_update`, ou a conferência de
  * [AccountSession.revalidateAvatar]) a foto que está à vista fica até a nova chegar, e fica também se a nova falhar. Só some se o
  * servidor disser que a pessoa não tem mais foto. Depois de mostrada, a foto é conferida com o servidor se a última conferência
- * tem um dia ou mais; senão nada é pedido.
+ * tem uma hora ou mais; senão nada é pedido.
  */
 @Composable
 fun rememberUserAvatarImage(session: AccountSession, user: User?): State<ImageBitmap?> {

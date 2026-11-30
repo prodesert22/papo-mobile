@@ -27,10 +27,11 @@
 - Profile pictures no longer go blank after the app was closed or in the
   background. The app no longer asks the server again for every picture when it
   comes back: a change made while it was connected shows at once, and one made
-  while it was away shows when the picture appears and its last check is a day
-  old, so each picture is asked for at most once a day (someone with no picture
-  included). A picture on screen stays until the new one arrives, and stays if
-  that fails.
+  while it was away shows when the picture appears and its last check is an
+  hour old, so each picture is asked for at most once an hour (someone with no
+  picture included). Opening someone's profile also checks their picture, even
+  within the hour. A picture on screen stays until the new one arrives, and
+  stays if that fails.
 
 - Tapping the message field while a conversation was still sliding in could
   stop the slide halfway and leave a strip of the channel list on the left of
