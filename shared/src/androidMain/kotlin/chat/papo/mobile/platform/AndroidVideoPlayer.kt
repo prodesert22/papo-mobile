@@ -1,6 +1,7 @@
 package chat.papo.mobile.platform
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
@@ -28,6 +29,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.ktor.KtorDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
@@ -52,6 +56,58 @@ private const val STATE_INTERVAL_MS = 250L
  */
 @OptIn(UnstableApi::class)
 fun papoDataSourceFactory(client: PapoClient): DataSource.Factory = KtorDataSource.Factory(client.http)
+
+/** A tag do diagnóstico do player no logcat: `adb shell setprop log.tag.PapoVideo DEBUG` o liga. Desligado, nada é registrado. */
+private const val VIDEO_LOG_TAG = "PapoVideo"
+
+/**
+ * O que o player faz de rede e de estado, para achar de onde vem um vídeo lento: cada carga (bytes, tempo e `Content-Range`), a
+ * banda que o Media3 estima, o formato (taxa de bits e tamanho) e cada troca de estado. Só o caminho do endereço, nunca cookie,
+ * cabeçalho de pedido nem o endereço inteiro (regra 5).
+ */
+@OptIn(UnstableApi::class)
+private class VideoDiagnostics : AnalyticsListener {
+    private fun log(text: String) {
+        Log.d(VIDEO_LOG_TAG, text)
+    }
+
+    private fun LoadEventInfo.describe(): String {
+        val range = responseHeaders["Content-Range"]?.firstOrNull() ?: responseHeaders["Content-Length"]?.firstOrNull()?.let { "length $it" }
+        return "${uri.encodedPath} $bytesLoaded B em $loadDurationMs ms (${range ?: "sem tamanho"})"
+    }
+
+    override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) =
+        log("carga terminou: ${loadEventInfo.describe()}")
+
+    override fun onLoadCanceled(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) =
+        log("carga cancelada: ${loadEventInfo.describe()}")
+
+    override fun onLoadError(
+        eventTime: AnalyticsListener.EventTime,
+        loadEventInfo: LoadEventInfo,
+        mediaLoadData: MediaLoadData,
+        error: java.io.IOException,
+        wasCanceled: Boolean,
+    ) = log("erro de carga: ${error.javaClass.simpleName} em ${loadEventInfo.describe()} (cancelada=$wasCanceled)")
+
+    override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) =
+        log("banda estimada: ${bitrateEstimate / 1000} kbit/s ($totalBytesLoaded B em $totalLoadTimeMs ms)")
+
+    override fun onDownstreamFormatChanged(eventTime: AnalyticsListener.EventTime, mediaLoadData: MediaLoadData) {
+        val format = mediaLoadData.trackFormat ?: return
+        log("formato: ${format.sampleMimeType} ${format.width}x${format.height} ${format.bitrate / 1000} kbit/s")
+    }
+
+    override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+        val name = when (state) {
+            Player.STATE_IDLE -> "ocioso"
+            Player.STATE_BUFFERING -> "carregando"
+            Player.STATE_READY -> "pronto"
+            else -> "terminou"
+        }
+        log("estado: $name em ${eventTime.currentPlaybackPositionMs} ms (buffer ${eventTime.totalBufferedDurationMs} ms)")
+    }
+}
 
 /**
  * Dono do `ExoPlayer` de uma composição: nasce quando o `remember` entra na composição e é
@@ -175,6 +231,8 @@ internal fun AndroidVideoPlayer(
         }
         state.attach(commands)
         player.addListener(listener)
+        val diagnostics = if (Log.isLoggable(VIDEO_LOG_TAG, Log.DEBUG)) VideoDiagnostics() else null
+        diagnostics?.let(player::addAnalyticsListener)
         player.setMediaItem(MediaItem.fromUri(media.url), startAtMs.coerceAtLeast(0L))
         player.playWhenReady = true
         state.publish(player)
@@ -199,6 +257,7 @@ internal fun AndroidVideoPlayer(
 
         onDispose {
             lifecycle.removeObserver(observer)
+            diagnostics?.let(player::removeAnalyticsListener)
             player.removeListener(listener)
             state.detach(commands)
         }
