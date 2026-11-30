@@ -24,6 +24,7 @@ import chat.papo.mobile.chat.ConversationNotification
 import chat.papo.mobile.chat.NotificationActionSpec
 import chat.papo.mobile.chat.NotificationDispatcher
 import chat.papo.mobile.chat.NotificationIcon
+import chat.papo.mobile.chat.NotificationImage
 import chat.papo.mobile.chat.NotificationLine
 import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
@@ -46,6 +47,7 @@ import chat.papo.mobile.resources.app_name
 import chat.papo.mobile.resources.notif_action_mark_read
 import chat.papo.mobile.resources.notif_action_reply
 import chat.papo.mobile.resources.notif_hidden_text
+import chat.papo.mobile.resources.notif_push_attachment
 import chat.papo.mobile.resources.notif_system_channel_dms
 import chat.papo.mobile.resources.notif_system_channel_mentions
 import chat.papo.mobile.resources.notif_system_channel_messages
@@ -87,6 +89,10 @@ const val PUSH_CHANNEL_ID = "papo.push"
  * genérico, sem autor, texto nem foto. Vale também para o push que o app mostra ([postPush]): a escolha mora nas preferências
  * do app, que se leem sem sessão.
  *
+ * A linha de uma mensagem só com foto, GIF ou vídeo leva a miniatura ([NotificationLine.image]) no estilo do WhatsApp: o endereço
+ * dela, de [NotificationImageProvider], vai na própria linha (`Message.setData`) e o sistema lê da memória do app, sem arquivo em
+ * disco. Só com o conteúdo visível e o app desbloqueado ([imagesAllowed]); a versão pública da tela de bloqueio nunca tem imagem.
+ *
  * Só monta: o título, o texto pequeno, o ícone, se toca e se oferece "Responder" já vêm decididos em
  * [ConversationNotification]. As ações ("Marcar como lida" e "Responder") exigem o aparelho desbloqueado e vão ao
  * [NotificationActionReceiver] (ou, com o app bloqueado, à [NotificationActionActivity]) por [NotificationIntents].
@@ -110,7 +116,14 @@ class AndroidSystemNotifier(
      */
     private val updates = Mutex()
 
+    init {
+        NotificationImages.attach(app)
+    }
+
     override fun isPermissionGranted(): Boolean = manager.areNotificationsEnabled()
+
+    /** Com o conteúdo escondido nunca; e só com o app desbloqueado (ou sem bloqueio): o depósito das imagens é fechado quando ele bloqueia. */
+    override fun imagesAllowed(): Boolean = !content().genericAlways && NotificationImages.store.isServing()
 
     override suspend fun post(notification: ConversationNotification) {
         // Sem a permissão o `notify` falharia; e as notificações desligadas nas configurações já a negam em `isPermissionGranted`.
@@ -139,6 +152,8 @@ class AndroidSystemNotifier(
             val update = if (hasNewMessage(notification.messages.map { it.messageId }, known)) notification else notification.copy(alert = false)
             val lines = if (visible.genericAlways) emptyList() else linesOf(update, people, earlier, pushes)
             manager.notify(tag, NOTIFICATION_ID, conversation(update, channel, people, largeIcon, visible, lines))
+            // As imagens das linhas que a notificação já não mostra saem da memória.
+            NotificationImages.store.retain(tag, lines.filter { it.message.dataUri != null }.map { it.id })
             postSummaryIfAbsent(notification, visible)
             // A conversa tem uma notificação só: com esta, a que um push da mesma conversa deixou na barra sai (não há duas para o mesmo canal).
             // As linhas dela que o app ainda não tem já entraram em [lines].
@@ -158,9 +173,11 @@ class AndroidSystemNotifier(
     ): List<ShownLine> {
         val now = System.currentTimeMillis()
         val me = people.getValue(SELF_KEY)
+        val owner = tag(n.accountId, n.conversationId)
         val fresh = n.messages.map { line ->
             val sender = if (line.fromMe) me else people.getValue(personKey(line))
-            ShownLine(line.messageId.orEmpty(), NotificationCompat.MessagingStyle.Message(line.text, line.at?.toEpochMilliseconds() ?: now, sender))
+            val message = NotificationCompat.MessagingStyle.Message(line.text, line.at?.toEpochMilliseconds() ?: now, sender)
+            ShownLine(line.messageId.orEmpty(), withImage(message, owner, line.messageId, line.image))
         }
         val joined = earlier?.let { joinedIds(it.notification.extras) }.orEmpty()
         val previous = if (joined.isEmpty() || earlier == null) emptyList() else historyOf(earlier).lines
@@ -174,6 +191,23 @@ class AndroidSystemNotifier(
             idOf = { it.id.ifEmpty { null } },
             atOf = { it.message.timestamp },
         )
+    }
+
+    /**
+     * Põe a miniatura [image] em [message], como o WhatsApp mostra a foto sob a linha: o sistema lê o endereço do
+     * [NotificationImageProvider], que entrega da memória, e a linha continua com o texto ("📷 Foto") onde a imagem não aparece (a
+     * versão recolhida e a que o sistema não consegue ler). Sem imagem, sem id de linha ou com o depósito fechado (o app bloqueou),
+     * a linha fica só com o texto. [owner] é a marca da notificação, a quem a imagem pertence.
+     */
+    private fun withImage(
+        message: NotificationCompat.MessagingStyle.Message,
+        owner: String,
+        lineId: String?,
+        image: NotificationImage?,
+    ): NotificationCompat.MessagingStyle.Message {
+        if (image == null || lineId.isNullOrEmpty()) return message
+        NotificationImages.uriOf(app, owner, lineId, image.mimeType, image.bytes)?.let { message.setData(image.mimeType, it) }
+        return message
     }
 
     /**
@@ -193,10 +227,12 @@ class AndroidSystemNotifier(
     override fun cancelConversation(accountId: String, conversationId: String) {
         val tag = tag(accountId, conversationId)
         manager.cancel(tag, NOTIFICATION_ID)
+        NotificationImages.store.drop(tag)
         dropSummaryIfAlone(accountId, gone = tag)
     }
 
     override fun cancelPushes(accountId: String, conversationId: String) {
+        NotificationImages.store.drop(pushTag(conversationId))
         for (active in manager.activeNotifications) {
             if (active.packageName == app.packageName && isPushTagOf(active.tag, conversationId)) manager.cancel(active.tag, active.id)
         }
@@ -249,10 +285,13 @@ class AndroidSystemNotifier(
         manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, alert = true))
     }
 
-    /** A linha que o push traz, só com o que ele diz: o autor e o texto (sem sessão, nada além disso). */
+    /**
+     * A linha que o push traz, só com o que ele diz: o autor e o texto (sem sessão, nada além disso). Uma mensagem sem texto (só
+     * anexo ou embed) chega com o texto vazio, e a linha diz que veio algo: o push não diz o quê.
+     */
     private suspend fun pushLine(push: PushNotification): ShownLine {
         val author = notificationName(push.text.author, getString(Res.string.notif_system_unknown_user))
-        val text = notificationPreview(push.text.text, getString(Res.string.notif_hidden_text))
+        val text = notificationPreview(push.text.text, getString(Res.string.notif_push_attachment))
         val person = Person.Builder().setName(author).setKey(PUSH_PERSON_KEY + author).build()
         return ShownLine(push.messageId, NotificationCompat.MessagingStyle.Message(text, push.sentAtMillis ?: System.currentTimeMillis(), person))
     }
@@ -334,7 +373,10 @@ class AndroidSystemNotifier(
         val person = Person.Builder().setName(detail.line.author)
         (detail.line.authorKey ?: current?.key?.takeIf { current.name?.toString() == detail.line.author })?.let(person::setKey)
         authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
-        val message = NotificationCompat.MessagingStyle.Message(detail.line.text, lines[at].message.timestamp, person.build())
+        val message = withImage(
+            NotificationCompat.MessagingStyle.Message(detail.line.text, lines[at].message.timestamp, person.build()),
+            tag, push.messageId, detail.line.image,
+        )
         val refined = lines.toMutableList().also { it[at] = ShownLine(push.messageId, message) }
         val builder = NotificationCompat.Builder(app, old)
             .setStyle(restyled(style, refined))
@@ -342,6 +384,7 @@ class AndroidSystemNotifier(
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         if (at == refined.lastIndex) builder.setContentText(message.text)
         manager.notify(tag, active.id, builder.build())
+        NotificationImages.store.retain(tag, refined.filter { it.message.dataUri != null }.map { it.id })
     }
 
     /** O estilo de [old] com [lines] no lugar das linhas dele: quem a conta é, o título da conversa e se é de grupo ficam. */
@@ -381,7 +424,10 @@ class AndroidSystemNotifier(
             val person = Person.Builder().setName(detail.line.author)
             detail.line.authorKey?.let(person::setKey)
             authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
-            val message = NotificationCompat.MessagingStyle.Message(detail.line.text, detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(), person.build())
+            val message = withImage(
+                NotificationCompat.MessagingStyle.Message(detail.line.text, detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(), person.build()),
+                push.tag, push.messageId, detail.line.image,
+            )
             val lines = mergeLine(history.lines, ShownLine(push.messageId, message))
             val channel =detail.kind == ConversationKind.Channel
             val header = PushHeader(
@@ -393,6 +439,7 @@ class AndroidSystemNotifier(
             )
             val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
             manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, alert = false))
+            NotificationImages.store.retain(push.tag, lines.filter { it.message.dataUri != null }.map { it.id })
         }
     }
 
@@ -578,6 +625,7 @@ class AndroidSystemNotifier(
 
     override fun cancelAccount(accountId: String) {
         for (active in activeOf(accountId)) manager.cancel(active.tag, active.id)
+        NotificationImages.store.dropPrefix(tagPrefix(accountId))
     }
 
     override fun removeAccount(accountId: String) {

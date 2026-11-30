@@ -8,7 +8,6 @@ import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationActionOutcome
 import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.PushDetail
-import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
@@ -87,7 +86,7 @@ class NotificationActionsSessionTest {
         override fun removeAccount(accountId: String) = Unit
     }
 
-    private val texts = NotificationTexts("Anexo", "usuário", "Nova mensagem", "Você", "Não saiu")
+    private val texts = testTexts()
 
     /** A sessão da conta [id], que fala com [server] e já sabe os canais e as permissões (depois do `sync`). */
     private suspend fun TestScope.session(id: String, server: Server, notifier: FakeNotifier): AccountSession {

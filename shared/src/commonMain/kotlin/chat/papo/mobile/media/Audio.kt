@@ -17,6 +17,9 @@ private val LEGACY_AUDIO_NAME = Regex(".*\\.(m4a|m4b|m4p|mp3|wav|ogg|opus|aac|fl
 
 private const val GENERIC_MIME = "application/octet-stream"
 
+/** O nome é o de uma gravação de voz (`audio_*.webm` e afins), como o app e o web nomeiam o que gravam. */
+fun isRecordedAudioName(fileName: String): Boolean = RECORDED_AUDIO_NAME.matches(fileName)
+
 /**
  * O anexo é um áudio que o player toca? A regra é a do web (`Attachment.svelte`): MIME de tipo `audio` (qualquer subtipo); ou o nome
  * de uma gravação (`audio_` e uma extensão webm, ogg, wav, mp3, m4a, aac ou opus), seja qual for o MIME; ou, num MIME genérico, uma extensão de áudio. O servidor

@@ -26,6 +26,14 @@
   image, thumbnail, video, footer), with the limits counted as you type and a
   live preview that looks like the sent message.
 
+## Notifications
+
+- A message with only a photo, video, audio, file or embed no longer shows an
+  empty notification: it says what was sent ("📷 Foto", "🎥 Vídeo", "🎤
+  Mensagem de voz", the file name, the embed's title), and a photo, GIF or
+  video shows its picture, like WhatsApp. With the app locked, a push without
+  text says "Enviou um anexo ou embed".
+
 ## Fixes
 
 - The clip menu opens right above the clip button instead of floating higher

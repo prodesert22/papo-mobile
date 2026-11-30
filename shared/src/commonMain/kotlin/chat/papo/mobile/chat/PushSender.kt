@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.data.api.MessageDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -89,6 +90,10 @@ data class PushDetail(
  * direta o autor é a outra pessoa; num canal vale o nome que o servidor pôs no título do push, sem foto. O texto é o que o
  * servidor mandou na prévia, sem o nome do autor ([PushNotification.text]), como as mensagens do app: sem marcação e com as
  * menções pelo nome. Nunca lê mais que o push e o que [conversation] já traz.
+ *
+ * Um push de mensagem sem texto (só anexo ou embed) chega com o texto vazio. Com [parts], a mensagem como o servidor a tem, a
+ * linha diz o que foi enviado ([notificationText]) e leva a miniatura [image] (a de [previewAttachment], se veio); sem [parts], ou
+ * se a mensagem já não tem anexo nem embed, a linha diz só que veio algo sem texto ([AttachmentLabels.unknownContent]).
  */
 fun pushDetailOf(
     push: PushNotification,
@@ -99,6 +104,8 @@ fun pushDetailOf(
     source: AvatarSource?,
     avatar: NotificationAvatar?,
     nowMillis: Long,
+    parts: MessageParts? = null,
+    image: NotificationImage? = null,
 ): PushDetail {
     val kind = conversation.kind
     val known = row?.let { it.authorId?.let(userName) ?: it.externalAuthor?.name }
@@ -107,6 +114,13 @@ fun pushDetailOf(
     val key = if (row != null) authorKeyOf(row.authorId, row.webhookId, row.externalAuthor?.name) else conversation.peerId?.let { "u:$it" }
     val peerAvatar = avatar.takeIf { kind == ConversationKind.Dm && source == conversation.peerId?.let(AvatarSource::User) }
     val heading = notificationHeading(kind, conversation.name, conversation.info)
+    val withoutText = push.text.text.isBlank()
+    val described = parts?.takeIf { withoutText && (it.attachments.isNotEmpty() || it.embeds.isNotEmpty()) }
+    val text = when {
+        described != null -> notificationText(null, described.attachments, described.embeds, userName, texts)
+        withoutText -> texts.labels.unknownContent
+        else -> notificationText(push.text.text, emptyList(), emptyList(), userName, texts)
+    }
     return PushDetail(
         kind = kind,
         heading = heading.title,
@@ -114,10 +128,11 @@ fun pushDetailOf(
         largeIcon = largeIconFor(kind, conversation.accountId, conversation.info, conversation.name, conversation.peerId, peerAvatar),
         line = NotificationLine(
             author = author,
-            text = notificationText(push.text.text, hasAttachments = false, nameOf = userName, texts = texts),
+            text = text,
             at = Instant.fromEpochMilliseconds(push.sentAtMillis ?: nowMillis),
             authorKey = key,
             avatar = avatar,
+            image = image.takeIf { described != null },
         ),
         selfName = texts.you,
     )
@@ -133,6 +148,15 @@ interface PushSenderAccount {
 
     /** A imagem de [source], ou nulo se não tem. */
     suspend fun avatar(source: AvatarSource): ByteArray?
+
+    /**
+     * A mensagem de [push] como o servidor a tem (anexos e embeds), para dizer o que um push sem texto trouxe; nulo se a conta não
+     * a acha. O push só traz o texto, e `message_content` da caixa também. Custa um pedido ao servidor; falha se o pedido falha.
+     */
+    suspend fun partsOf(push: PushNotification): MessageParts? = null
+
+    /** A miniatura do anexo [attachmentId] da mensagem de [push], ou nulo se não tem. */
+    suspend fun thumbnail(push: PushNotification, attachmentId: String): ByteArray? = null
 
     /** A conversa [channelId] como a conta a conhece, ou nulo se ela não a conhece (ou não a lê). */
     fun conversationOf(channelId: String): PushConversation?
@@ -158,6 +182,10 @@ class InboxPushSender(
     private val directory: ConversationDirectory,
     private val info: () -> NotificationAccountInfo,
     override val texts: NotificationTexts,
+    /** As mensagens mais novas do canal, num pedido só (o mesmo da conversa), para achar a de um push sem texto; nulo sem ele. */
+    private val newest: (suspend (channelId: String) -> List<MessageDto>)? = null,
+    /** As miniaturas dos anexos, pelo cache de mídia cifrado da conta; nulo sem elas. */
+    private val thumbnails: AttachmentThumbnails? = null,
 ) : PushSenderAccount {
     override suspend fun rowOf(push: PushNotification): NotificationItem? {
         inbox.state.value.items.firstOrNull { it.messageId == push.messageId }?.let { return it }
@@ -167,6 +195,13 @@ class InboxPushSender(
     }
 
     override suspend fun avatar(source: AvatarSource): ByteArray? = avatars.of(source)
+
+    override suspend fun partsOf(push: PushNotification): MessageParts? {
+        val message = newest?.invoke(push.channelId)?.firstOrNull { it.id == push.messageId } ?: return null
+        return MessageParts(message.content, message.attachments, message.embeds)
+    }
+
+    override suspend fun thumbnail(push: PushNotification, attachmentId: String): ByteArray? = thumbnails?.of(push.messageId, attachmentId)
 
     override fun conversationOf(channelId: String): PushConversation? {
         // Como o despachante: uma conversa direta primeiro; só então um canal que a conta lê.
@@ -216,7 +251,9 @@ interface PushSenderEnvironment {
  *     sem a imagem (falha, 429, autor sem foto) o push é refeito do mesmo jeito, só sem o que faltou.
  *
  * Um push custa, no máximo, um pedido da caixa (só se o push diz que a linha existe) e um da imagem (o cache de mídia da conta
- * responde sem pedido a imagem que já tem), sem repetir nenhum. O trabalho roda no [scope] (o do grafo, que é o dono) e tem
+ * responde sem pedido a imagem que já tem), sem repetir nenhum. Um push sem texto (só anexo ou embed) custa mais dois: um pedido
+ * das mensagens mais novas do canal, para saber o que a mensagem tem, e um da miniatura do anexo (só se [images] deixa); um push com
+ * texto não pede nenhum dos dois. O trabalho roda no [scope] (o do grafo, que é o dono) e tem
  * [limit] no total, abrir a sessão incluído: quem chama só espera. Se estoura o teto, os pushes dos próximos [STALL_PAUSE] não
  * buscam nada, para uma rede parada não atrasar, um a um, os pushes seguintes (o serviço do FCM os entrega numa thread só).
  *
@@ -236,6 +273,8 @@ class PushSenderResolver(
     private val memory: NotificationMemory? = null,
     /** O push refeito sem sessão, pelo cache; nulo sem o cache, e então o push fica como chegou. */
     private val withoutSession: (suspend (PushNotification) -> PushDetail?)? = null,
+    /** A notificação pode levar a miniatura de um anexo ([SystemNotifier.imagesAllowed])? Senão a miniatura nem é pedida. */
+    private val images: () -> Boolean = { false },
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     /** Quando a última busca estourou o teto; só mexe quem roda no [scope] (a thread do grafo). */
@@ -283,7 +322,12 @@ class PushSenderResolver(
         val row = optional { account.rowOf(push) }?.takeIf { it.channelId == push.channelId }
         val source = if (row != null) avatarSourceOf(row.authorId, row.webhookId, row.externalAuthor?.avatarUrl) else conversation.peerId?.let(AvatarSource::User)
         val avatar = source?.let { optional { account.avatar(it) } }?.let(::NotificationAvatar)
-        return pushDetailOf(push, conversation, row, account.texts, account::userName, source, avatar, nowMillis()).also { remember(push, conversation, it) }
+        // Só um push sem texto precisa saber o que a mensagem tem: com texto, o texto do push já é a linha.
+        val parts = if (push.text.text.isBlank()) optional { account.partsOf(push) } else null
+        val preview = parts?.let { previewAttachment(it.attachments) }
+        val image = if (preview != null && images()) optional { account.thumbnail(push, preview.id) }?.let(::notificationImageOf) else null
+        return pushDetailOf(push, conversation, row, account.texts, account::userName, source, avatar, nowMillis(), parts, image)
+            .also { remember(push, conversation, it) }
     }
 
     /**

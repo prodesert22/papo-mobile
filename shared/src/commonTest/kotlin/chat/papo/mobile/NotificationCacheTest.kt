@@ -10,7 +10,6 @@ import chat.papo.mobile.chat.NotificationCache
 import chat.papo.mobile.chat.NotificationCacheStore
 import chat.papo.mobile.chat.NotificationCacheUpdate
 import chat.papo.mobile.chat.NotificationIcon
-import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushNotification
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-internal val CACHE_TEXTS = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "(sem texto)", you = "Você", replyFailed = "Não enviada")
+internal val CACHE_TEXTS = testTexts(replyFailed = "Não enviada")
 
 /** O arquivo do cache na memória: guarda o que lhe gravam e conta o que lhe fazem. */
 internal class FakeCacheStore : NotificationCacheStore {
@@ -737,13 +736,15 @@ class NotificationCacheTest {
     }
 
     @Test
-    fun pushSemTextoUsaOTextoParaMensagemSemTexto() = runTest {
+    fun pushSemTextoDizQueVeioAlgoSemTexto() = runTest {
         val cache = cache()
         cache.fill()
 
-        val detail = assertNotNull(cache.detailOf(push(body = ""), CACHE_TEXTS))
+        val semTexto = assertNotNull(cache.detailOf(push(body = ""), CACHE_TEXTS))
+        val soOAutor = assertNotNull(cache.detailOf(push(body = "ana: "), CACHE_TEXTS))
 
-        assertEquals("(sem texto)", detail.line.text)
+        assertEquals("Enviou um anexo ou embed", semTexto.line.text)
+        assertEquals("Enviou um anexo ou embed", soOAutor.line.text)
     }
 
     @Test

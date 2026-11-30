@@ -342,7 +342,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   digital: o push ganha o mesmo visual para quem já apareceu numa notificação,
   e fica com o texto do servidor (nome de usuário e mensagem) e uma inicial
   para os demais. Ocultar o conteúdo das notificações desliga e apaga o cache.
-  Tocar numa notificação abre a mensagem, depois
+  Uma mensagem sem texto diz o que ela traz ("📷 Foto", "🎥 Vídeo", "🎤
+  Mensagem de voz", "📄 nome do arquivo", "📷 3 fotos" ou o título do embed), e
+  uma foto, GIF ou vídeo sem texto mostra a imagem na notificação, guardada só
+  na memória do app e não mostrada depois que o app trava; anexos sensíveis
+  nunca a mostram. Um push sem texto que o app não consegue resolver (app
+  travado) diz "Enviou um anexo ou embed". Tocar numa notificação abre a
+  mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone

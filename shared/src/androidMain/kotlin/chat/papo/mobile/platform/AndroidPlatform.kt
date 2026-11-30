@@ -20,6 +20,8 @@ import io.ktor.client.engine.okhttp.OkHttp
 import android.os.Process
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -100,6 +102,14 @@ fun createAndroidGraph(
                 PhotoCapture.store.cancel()
             }
         }
+    }
+    // As miniaturas das notificações vivem só na memória e só se servem com o app desbloqueado (ou sem bloqueio): ao bloquear, o
+    // depósito fecha e esquece tudo, e as notificações montadas com o app bloqueado (o serviço do segundo plano mantém a sessão)
+    // saem só com o texto.
+    graph.scope.launch {
+        combine(graph.lock.state, graph.lock.lockEnabled) { state, lockEnabled -> !lockEnabled || state is LockState.Unlocked }
+            .distinctUntilChanged()
+            .collect(NotificationImages::setServing)
     }
     // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto)
     // e um serviço curto em primeiro plano impede o sistema de matar o processo, que levaria a foto junto.

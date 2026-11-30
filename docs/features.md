@@ -342,7 +342,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   the push gets the same look for anyone who already appeared in a
   notification, and keeps the server's text (user name and message) with an
   initial for anyone else. Hiding the notification content turns the cache
-  off and erases it. Tapping
+  off and erases it. A message without text says what it brings ("📷 Foto",
+  "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
+  embed's title), and a photo, GIF or video without text shows its picture in
+  the notification, kept only in the app's memory and not shown once the app
+  locks; sensitive attachments never show it. A push without text that the app
+  cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping
   a notification opens the message, after the unlock when the app lock is on.
   Each
   account has its own

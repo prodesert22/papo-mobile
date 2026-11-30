@@ -162,5 +162,16 @@
             android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!--
+            Entrega à barra de notificações, direto da memória (sem arquivo em disco), a miniatura de uma foto, GIF ou vídeo que uma
+            notificação mostra. Não é exportado: só lê o sistema, pela concessão que o app dá a cada endereço, e só enquanto o app
+            não está bloqueado.
+        -->
+        <provider
+            android:name="chat.papo.mobile.platform.NotificationImageProvider"
+            android:authorities="${applicationId}.notification"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

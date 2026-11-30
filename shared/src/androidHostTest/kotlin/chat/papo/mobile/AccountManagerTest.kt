@@ -9,7 +9,6 @@ import chat.papo.mobile.account.InvalidServerUrl
 import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
 import chat.papo.mobile.chat.PushDetail
-import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
@@ -318,7 +317,7 @@ class AccountManagerTest {
             }
         }
         val f = Fixture(this)
-        val manager = f.manager(this, SystemNotifications(notifier, NotificationTexts("Anexo", "usuário", "Nova mensagem", "Você", "Não saiu"))).also { it.load() }
+        val manager = f.manager(this, SystemNotifications(notifier, testTexts())).also { it.load() }
         val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
         val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
 

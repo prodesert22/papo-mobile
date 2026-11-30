@@ -38,6 +38,12 @@ data class NotificationLine(
      * saber, quando um push da mesma conversa chega, se a mensagem já está nela. Nulo onde a linha não vem de uma mensagem.
      */
     val messageId: String? = null,
+    /**
+     * A miniatura do anexo (foto, GIF ou capa de vídeo) que a notificação mostra no lugar do texto da linha, que é então só o rótulo
+     * ("📷 Foto"): o Android troca o texto de uma linha pela imagem, então uma mensagem com legenda nunca leva a miniatura. Só se a
+     * mensagem tem um anexo que pode aparecer e a miniatura chegou a tempo; quem mostra só a usa se [SystemNotifier.imagesAllowed].
+     */
+    val image: NotificationImage? = null,
 )
 
 /**
@@ -122,6 +128,13 @@ interface SystemNotifier {
     /** O sistema deixa o app notificar? Falso sem a permissão ou com as notificações do app desligadas no aparelho. */
     fun isPermissionGranted(): Boolean
 
+    /**
+     * A notificação pode levar a miniatura de um anexo ([NotificationLine.image])? Falso onde a plataforma não a mostra, com o
+     * conteúdo das notificações escondido e com o app bloqueado (a plataforma deixa de servir as imagens, que só vivem na memória):
+     * quem decide não busca a miniatura. Ler de novo a cada notificação: muda com o bloqueio.
+     */
+    fun imagesAllowed(): Boolean = false
+
     /** Mostra a notificação da conversa, ou troca a que já estava. Sem permissão, não faz nada. */
     suspend fun post(notification: ConversationNotification)
 
@@ -205,16 +218,16 @@ class SystemNotifications(val notifier: SystemNotifier, val texts: NotificationT
 
 /** Os textos que a decisão de notificar escreve sozinha; vêm do arquivo de strings (regra 10), não do código. */
 data class NotificationTexts(
-    /** No lugar do texto de uma mensagem que só traz anexo. */
+    /** No lugar do texto de um anexo que o servidor marcou como sensível ou bloqueou (não se diz o que ele é). */
     val attachment: String,
     /** Quem enviou ou foi mencionado e o app não conhece. */
     val unknownUser: String,
-    /** Mensagem sem texto nem anexo (só um embed, por exemplo). */
-    val emptyMessage: String,
     /** Quem aparece como autor da resposta dada pela notificação. */
     val you: String,
     /** No lugar do texto de uma resposta que não saiu; não repete o que a pessoa escreveu. */
     val replyFailed: String,
+    /** O que a linha de uma mensagem sem texto diz: o tipo do anexo, ou o embed. */
+    val labels: AttachmentLabels,
 )
 
 /**

@@ -639,7 +639,23 @@
     <!-- Notificações: sistema -->
     <string name="notif_system_attachment">Anexo</string>
     <string name="notif_system_unknown_user">usuário</string>
-    <string name="notif_system_empty">Nova mensagem</string>
+    <!-- O que a notificação diz de uma mensagem sem texto; %1$d é a quantidade, %1$s o nome do arquivo. -->
+    <string name="notif_att_photo">📷 Foto</string>
+    <string name="notif_att_photos">📷 %1$d fotos</string>
+    <string name="notif_att_gif">GIF</string>
+    <string name="notif_att_gifs">%1$d GIFs</string>
+    <string name="notif_att_video">🎥 Vídeo</string>
+    <string name="notif_att_videos">🎥 %1$d vídeos</string>
+    <string name="notif_att_voice">🎤 Mensagem de voz</string>
+    <string name="notif_att_voices">🎤 %1$d mensagens de voz</string>
+    <string name="notif_att_audio">🎵 Áudio</string>
+    <string name="notif_att_audios">🎵 %1$d áudios</string>
+    <string name="notif_att_file">📄 Arquivo</string>
+    <string name="notif_att_file_named">📄 %1$s</string>
+    <string name="notif_att_files">📄 %1$d arquivos</string>
+    <string name="notif_att_mixed">📎 %1$d anexos</string>
+    <string name="notif_att_embed">Embed</string>
+    <string name="notif_push_attachment">Enviou um anexo ou embed</string>
     <string name="notif_system_channel_mentions">Menções e respostas</string>
     <string name="notif_system_channel_dms">Mensagens diretas</string>
     <string name="notif_system_channel_messages">Mensagens</string>
