@@ -545,8 +545,11 @@ fun ChatScreen(
                                 } else {
                                     Modifier
                                 }
-                                Text(
+                                // Texto simples: só o `:nome:` de emoji do servidor vira imagem; o resto não é interpretado.
+                                EmojiPlainText(
+                                    session,
                                     it,
+                                    serverEmojis.idByName,
                                     modifier = openTopic,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -984,6 +987,8 @@ fun ChatScreen(
     val fullTopic = channel?.topic?.takeIf { it.isNotBlank() }
     if (topicOpen && channel != null && fullTopic != null) {
         ChannelTopicSheet(
+            session = session,
+            emojiIds = serverEmojis.idByName,
             name = channel.name,
             topic = fullTopic,
             onEdit = if (canEditChannel) ({ topicOpen = false; onOpenChannelSettings() }) else null,

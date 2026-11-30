@@ -119,7 +119,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Toque na descrição abaixo do nome de um canal para lê-la inteira. Quem pode
   gerenciar canais muda o nome e a descrição de um canal pelo menu da
   conversa, pela descrição ou segurando o canal na lista; ninguém mais vê a
-  opção.
+  opção. A descrição mostra os emojis do servidor como imagem, inclusive os
+  animados, e editá-la (aqui ou ao criar um canal na administração) oferece as
+  mesmas sugestões com `:` de uma mensagem.
 - As mensagens aparecem assim que você as envia e saem uma de cada vez; a que
   falha fica com o motivo e um botão para reenviar, e nunca é reenviada sozinha.
 - Um rascunho para cada conversa, com a mensagem que você estava respondendo.

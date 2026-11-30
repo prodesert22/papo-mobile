@@ -62,10 +62,13 @@ class ChannelSettingsViewModelTest {
         runCurrent()
         assertNull(vm.state.value.channel)
         assertFalse(vm.state.value.canSave)
+        assertFalse(vm.state.value.loaded) // a tela espera: o campo da descrição parte do texto que já está no estado
 
         session.chat.sync()
         runCurrent()
         assertEquals("papo", vm.state.value.name)
+        assertEquals("Conversa fiada", vm.state.value.topic)
+        assertTrue(vm.state.value.loaded)
 
         vm.setName("digitado")
         session.chat.handle(WsEvent.ChannelUpdated("c1", "de outro", 2, "Conversa fiada", "cat"))

@@ -616,7 +616,7 @@ private fun Unlocked(
                 val vm = viewModel(key = "channel-settings/${route.accountId}/${route.channelId}/${accountSession.hashCode()}") {
                     ChannelSettingsViewModel(accountSession.chat, accountSession.userId, route.channelId)
                 }
-                ChannelSettingsScreen(vm, onBack = { navController.popBackStack() })
+                ChannelSettingsScreen(accountSession, vm, onBack = { navController.popBackStack() })
             }
         }
         // ---- fim da trilha D ----
