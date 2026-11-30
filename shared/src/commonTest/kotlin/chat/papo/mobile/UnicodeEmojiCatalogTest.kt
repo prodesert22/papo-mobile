@@ -36,6 +36,31 @@ class UnicodeEmojiCatalogTest {
     }
 
     @Test
+    fun nomeEPalavrasEmEspanholEInglesSaoLidosEBuscados() {
+        val full = UnicodeEmojiCatalog.parse(
+            "👍\t1\tpolegar para cima\tthumbs up\tjoia\t+1|thumbsup\tpulgar hacia arriba\tapproval|yes\taprobación|sí",
+        )
+        val emoji = full.emojis.single()
+
+        assertEquals("pulgar hacia arriba", emoji.nameFor("es"))
+        assertEquals("thumbs up", emoji.nameFor("en"))
+        assertEquals("polegar para cima", emoji.nameFor("pt"))
+        assertEquals("polegar para cima", emoji.nameFor("fr"), "idioma que o app não tem cai para o português")
+        assertEquals(listOf("👍"), full.search("pulgar").map { it.char })
+        assertEquals(listOf("👍"), full.search("aprobacion").map { it.char }, "palavra-chave em espanhol, sem acento")
+        assertEquals(listOf("👍"), full.search("approval").map { it.char })
+        assertEquals(listOf("👍"), full.search("joia").map { it.char })
+    }
+
+    @Test
+    fun arquivoSemAsColunasNovasUsaOPortuguesNoLugarDoNomeEmEspanhol() {
+        val old = UnicodeEmojiCatalog.parse("👍\t1\tpolegar para cima\tthumbs up\tjoia\t+1").emojis.single()
+
+        assertEquals("polegar para cima", old.nameFor("es"))
+        assertEquals(emptyList(), old.keywordsEs)
+    }
+
+    @Test
     fun foldTiraAcentoEMaiuscula() {
         assertEquals("joao", foldForSearch("João"))
         assertEquals("acao", foldForSearch("AÇÃO"))

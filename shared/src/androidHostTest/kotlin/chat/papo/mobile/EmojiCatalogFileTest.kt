@@ -20,10 +20,29 @@ class EmojiCatalogFileTest {
     }
 
     @Test
-    fun todasAsLinhasTemSeisColunas() {
+    fun todasAsLinhasTemNoveColunas() {
         val rows = file.readLines().filter { it.isNotEmpty() && !it.startsWith("#") }
-        assertTrue(rows.all { it.split('\t').size == 6 }, "linha malformada")
+        assertTrue(rows.all { it.split('\t').size == 9 }, "linha malformada")
         assertEquals(rows.size, catalog.emojis.size)
+    }
+
+    @Test
+    fun cadaEmojiTemNomeNosTresIdiomas() {
+        assertTrue(catalog.emojis.all { it.name.isNotBlank() && it.nameEn.isNotBlank() && it.nameEs.isNotBlank() }, "nome em branco")
+        val joia = catalog.forChar("👍")!!
+        assertEquals(joia.name, joia.nameFor("pt"))
+        assertEquals(joia.nameEn, joia.nameFor("en"))
+        assertEquals(joia.nameEs, joia.nameFor("es"))
+        assertEquals(joia.name, joia.nameFor("fr"))
+    }
+
+    @Test
+    fun buscaCasaComOsTresIdiomasSejaQualForOIdiomaDaInterface() {
+        assertEquals("👍", catalog.search("pulgar hacia arriba").first().char)
+        assertTrue(catalog.search("corazon").any { it.char == "❤️" })
+        assertTrue(catalog.search("bandera brasil").any { it.char == "🇧🇷" })
+        assertTrue(catalog.search("perro").any { it.char == "🐶" })
+        assertTrue(catalog.search("dog").any { it.char == "🐶" })
     }
 
     @Test

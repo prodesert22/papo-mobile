@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Os idiomas que o app tem: o Android 13 ou mais os mostra em Configurações > Apps > Papo > Idioma. O português é o padrão
+     (`values/`); inglês e espanhol vêm de `values-en/` e `values-es/` em `shared/src/commonMain/composeResources`. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="pt-BR" />
+    <locale android:name="en" />
+    <locale android:name="es" />
+</locale-config>

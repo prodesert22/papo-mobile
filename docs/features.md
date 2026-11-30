@@ -77,6 +77,21 @@ release notes in [releases/](../releases/) describe each version's changes.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
 
+## Language
+
+- The interface is in Portuguese, English and Spanish, and follows the phone's
+  language: with any other language it stays in Portuguese. On Android 13 or
+  newer you can also set a language for Papo alone, in the phone's settings
+  (Apps, Papo, Language); on Android 11 and 12 the phone's language is the only
+  choice. Dates and times follow the language and the phone's 12 or 24-hour
+  clock. The emoji picker names each emoji in the interface language, and its
+  search finds it by the name or keywords in any of the three languages. The
+  notification channels of each account (mentions and replies, direct
+  messages, messages) are renamed when the language changes.
+- What other people write, the server's names and the names of the files the
+  camera creates ("foto-…jpg", "video-…mp4") are not translated. A few messages
+  of the server come in its own language.
+
 ## About the app
 
 - "Sobre o Papo Mobile", in the app settings, shows the version and build,
@@ -520,4 +535,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   stops the recording: it is kept to listen to and send when you come back. It
   is discarded when you leave the conversation or the app locks. The microphone
   permission you refuse for good has to be given in the phone's settings.
-- The interface is in Portuguese.
+- The interface has Portuguese, English and Spanish only. The names of an
+  account's notification channels change to the new language only the next time
+  that account notifies, not at the moment the language changes. A mention of
+  someone the app does not know shows as "@?" in copied text and "@usuário",
+  "@user" or "@usuario" on screen.

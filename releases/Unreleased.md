@@ -1,3 +1,14 @@
+## Language
+
+- The interface is now in Portuguese, English and Spanish, and follows the
+  phone's language (any other language stays in Portuguese). On Android 13 or
+  newer you can also pick a language for Papo alone in the phone's settings.
+- Dates and times follow the language and the phone's 12 or 24-hour clock.
+- The emoji picker names each emoji in the interface language, and the search
+  finds emojis by name or keyword in Portuguese, English or Spanish.
+- The notification channels of each account are renamed when the language
+  changes.
+
 ## Channels
 
 - Opening the app after it was closed goes back to the conversation you had

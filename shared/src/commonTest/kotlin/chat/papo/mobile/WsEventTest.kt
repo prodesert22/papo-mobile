@@ -167,7 +167,7 @@ class WsEventTest {
         val id = "0b0e7c1e-1111-2222-3333-444455556666"
         val raw = "oi @mention(<@$id>), tudo bem?"
         assertEquals("oi @Ana, tudo bem?", renderMentions(raw) { if (it == id) "Ana" else null })
-        assertEquals("oi @usuário, tudo bem?", renderMentions(raw) { null })
+        assertEquals("oi @?, tudo bem?", renderMentions(raw) { null })
         assertEquals(listOf(id), mentionedIds(raw))
         assertEquals(raw, encodeMentions("oi @ana, tudo bem?", mapOf("ana" to id), emptyList()))
         // Não confunde um nome que é prefixo de outro, nem e-mails.

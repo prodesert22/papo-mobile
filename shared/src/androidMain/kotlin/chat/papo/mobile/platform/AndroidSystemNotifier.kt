@@ -107,7 +107,7 @@ class AndroidSystemNotifier(
     private val app = context.applicationContext
     private val manager = NotificationManagerCompat.from(app)
 
-    /** O rótulo com que os canais de cada conta foram criados; o grupo só é recriado se ele muda. */
+    /** O rótulo e o idioma com que os canais de cada conta foram criados; o grupo só é recriado se algum muda. */
     private val labels = ConcurrentHashMap<String, String>()
 
     /**
@@ -798,7 +798,9 @@ class AndroidSystemNotifier(
     }
 
     private suspend fun ensureChannels(accountId: String, label: String) {
-        if (labels[accountId] == label) return
+        // O nome dos canais segue o idioma: trocá-lo (idioma do aparelho ou do app) refaz os canais, sem mudar as escolhas da pessoa neles.
+        val stamp = label + "|" + java.util.Locale.getDefault().toLanguageTag()
+        if (labels[accountId] == stamp) return
         val group = groupId(accountId)
         manager.createNotificationChannelGroup(NotificationChannelGroupCompat.Builder(group).setName(label).build())
         // O canal de mensagens das versões até a 0.10.3 era sem selo, e o selo de um canal criado não muda: ele dá lugar
@@ -811,7 +813,7 @@ class AndroidSystemNotifier(
                 channel(accountId, MESSAGES, getString(Res.string.notif_system_channel_messages), NotificationManager.IMPORTANCE_DEFAULT, badge = true),
             ),
         )
-        labels[accountId] = label
+        labels[accountId] = stamp
     }
 
     private fun channel(accountId: String, kind: String, name: String, importance: Int, badge: Boolean) =

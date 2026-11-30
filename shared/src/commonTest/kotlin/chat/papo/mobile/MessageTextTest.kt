@@ -156,7 +156,7 @@ class MessageTextTest {
     @Test
     fun mencoesViramNomeDentroDoItem() {
         val item = build("- oi @mention(<@$id>) e @mention(<@ffffffff-ffff-ffff-ffff-ffffffffffff>)").texts().single()
-        assertEquals("•${nbsp}oi @Ana e @usuário", item.text)
+        assertEquals("•${nbsp}oi @Ana e @?", item.text)
     }
 
     @Test

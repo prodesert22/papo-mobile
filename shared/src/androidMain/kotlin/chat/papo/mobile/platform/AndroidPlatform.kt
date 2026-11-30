@@ -14,6 +14,7 @@ import chat.papo.mobile.AppGraph
 import chat.papo.mobile.PlatformDeps
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.BuildInfo
+import chat.papo.mobile.core.DateTimeFormats
 import chat.papo.mobile.security.LockState
 import chat.papo.mobile.security.NotificationPrivacy
 import io.ktor.client.engine.okhttp.OkHttp
@@ -62,6 +63,8 @@ fun createAndroidGraph(
     val prefs = AndroidPrefs(app)
     val notificationPrivacy = NotificationPrivacy(prefs)
     val notifier = AndroidSystemNotifier(app, notificationIcon, pushColor) { notificationPrivacy.content.value }
+    // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
+    DateTimeFormats.formatter = AndroidDateTimeFormatter()
     // O app ainda não criou nenhum WebView: o que um processo encerrado com o player do YouTube aberto deixou sai agora.
     YouTubeWebData.sweepLeftovers(app)
     val graph = AppGraph(

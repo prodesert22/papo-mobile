@@ -76,6 +76,21 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
 
+## Idioma
+
+- A interface está em português, inglês e espanhol, e segue o idioma do
+  celular: com qualquer outro idioma ela fica em português. No Android 13 ou
+  mais novo dá para escolher também um idioma só para o Papo, nas configurações
+  do celular (Apps, Papo, Idioma); no Android 11 e 12 vale só o idioma do
+  celular. Datas e horas seguem o idioma e o relógio de 12 ou 24 horas do
+  celular. O seletor de emojis dá o nome de cada emoji no idioma da interface,
+  e a busca o acha pelo nome ou pelas palavras-chave em qualquer um dos três
+  idiomas. Os canais de notificação de cada conta (menções e respostas,
+  mensagens diretas, mensagens) são renomeados quando o idioma muda.
+- O que as outras pessoas escrevem, os nomes do servidor e os nomes dos
+  arquivos que a câmera cria ("foto-…jpg", "video-…mp4") não são traduzidos.
+  Algumas mensagens do servidor vêm no idioma dele.
+
 ## Sobre o app
 
 - "Sobre o Papo Mobile", nas configurações do app, mostra a versão e o build,
@@ -520,4 +535,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   app para a gravação: ela fica guardada para você ouvir e enviar quando voltar.
   Ela é descartada quando você sai da conversa ou o app trava. A permissão do
   microfone recusada de vez precisa ser dada nas configurações do celular.
-- A interface está em português.
+- A interface tem só português, inglês e espanhol. Os nomes dos canais de
+  notificação de uma conta mudam para o idioma novo só na próxima vez que a
+  conta notifica, não na hora em que o idioma muda. Uma menção a alguém que o
+  app não conhece aparece como "@?" no texto copiado e como "@usuário",
+  "@user" ou "@usuario" na tela.

@@ -15,27 +15,43 @@ class UnicodeEmoji(
     /** Nome em português. */
     val name: String,
     val nameEn: String,
+    /** Palavras-chave em português. */
     val keywords: List<String>,
     /** Atalhos `:nome:` sem os dois-pontos; o primeiro é o principal. */
     val shortcodes: List<String>,
+    val nameEs: String = "",
+    val keywordsEn: List<String> = emptyList(),
+    val keywordsEs: List<String> = emptyList(),
 ) {
     internal val nameKey = foldForSearch(name)
     internal val nameEnKey = foldForSearch(nameEn)
-    internal val keywordKeys = keywords.map(::foldForSearch)
+    internal val nameEsKey = foldForSearch(nameEs)
+    internal val keywordKeys = (keywords + keywordsEn + keywordsEs).map(::foldForSearch)
     internal val shortcodeKeys = shortcodes.map { it.lowercase() }
+
+    /** Os nomes nos três idiomas, sem acento: a busca casa com qualquer um, seja qual for o idioma da interface. */
+    internal val nameKeys = listOf(nameKey, nameEnKey, nameEsKey).filter { it.isNotEmpty() }
 
     /** Palavras de todos os nomes e palavras-chave, sem acento, para casar o começo de uma palavra. */
     internal val words: List<String> = buildList {
-        for (text in listOf(nameKey, nameEnKey) + keywordKeys) addAll(text.split(' ').filter { it.isNotEmpty() })
+        for (text in nameKeys + keywordKeys) addAll(text.split(' ').filter { it.isNotEmpty() })
         for (code in shortcodeKeys) addAll(code.split('_').filter { it.isNotEmpty() })
     }.distinct()
+
+    /** O nome no idioma [language] (`pt`, `en` ou `es`); outro idioma, ou um nome que falta, cai para o português. */
+    fun nameFor(language: String): String = when (language) {
+        "en" -> nameEn
+        "es" -> nameEs
+        else -> name
+    }.ifBlank { name }
 }
 
 /**
  * Catálogo dos emojis Unicode: busca por nome, palavra-chave e atalho, e
  * reconhecimento de emojis dentro de um texto (inclusive sequências com tom de
  * pele, ZWJ, bandeiras e teclas). Os dados vêm de `files/emoji-catalog.tsv`,
- * gerado por `tools/dev/emoji_catalog.py`.
+ * gerado por `tools/dev/emoji_catalog.py`. A busca casa com os nomes e as palavras-chave em português, inglês e espanhol, seja qual
+ * for o idioma da interface; o nome mostrado segue o da interface ([UnicodeEmoji.nameFor]).
  */
 class UnicodeEmojiCatalog(val emojis: List<UnicodeEmoji>) {
     private val byShortcode: Map<String, UnicodeEmoji> = buildMap {
@@ -89,7 +105,7 @@ class UnicodeEmojiCatalog(val emojis: List<UnicodeEmoji>) {
         var best = Int.MAX_VALUE
         for (token in tokens) {
             for (code in emoji.shortcodeKeys) if (code.startsWith(token) && code.length < best) best = code.length
-            for (name in listOf(emoji.nameKey, emoji.nameEnKey)) if (name.startsWith(token) && name.length < best) best = name.length
+            for (name in emoji.nameKeys) if (name.startsWith(token) && name.length < best) best = name.length
         }
         return best
     }
@@ -131,10 +147,9 @@ class UnicodeEmojiCatalog(val emojis: List<UnicodeEmoji>) {
             val compact = token.replace("_", "")
             val level = when {
                 token in emoji.shortcodeKeys -> 0
-                emoji.shortcodeKeys.any { it.startsWith(token) } ||
-                    emoji.nameKey.startsWith(token) || emoji.nameEnKey.startsWith(token) -> 1
+                emoji.shortcodeKeys.any { it.startsWith(token) } || emoji.nameKeys.any { it.startsWith(token) } -> 1
                 emoji.words.any { it.startsWith(token) } -> 2
-                emoji.nameKey.contains(token) || emoji.nameEnKey.contains(token) ||
+                emoji.nameKeys.any { it.contains(token) } ||
                     emoji.keywordKeys.any { it.contains(token) } ||
                     (compact.length >= 3 && emoji.shortcodeKeys.any { it.replace("_", "").contains(compact) }) -> 3
                 else -> return null
@@ -219,6 +234,10 @@ class UnicodeEmojiCatalog(val emojis: List<UnicodeEmoji>) {
                     nameEn = cols[3],
                     keywords = cols[4].split('|').filter { it.isNotEmpty() },
                     shortcodes = cols[5].split('|').filter { it.isNotEmpty() },
+                    // Colunas 6 a 8 (nome em espanhol e palavras-chave em inglês e espanhol): um arquivo mais antigo não as tem.
+                    nameEs = cols.getOrElse(6) { "" },
+                    keywordsEn = cols.getOrElse(7) { "" }.split('|').filter { it.isNotEmpty() },
+                    keywordsEs = cols.getOrElse(8) { "" }.split('|').filter { it.isNotEmpty() },
                 )
             }
             return UnicodeEmojiCatalog(rows)

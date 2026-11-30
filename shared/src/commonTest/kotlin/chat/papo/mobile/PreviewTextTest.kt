@@ -66,7 +66,7 @@ class PreviewTextTest {
 
     @Test
     fun mencaoDeQuemOAppNaoConheceViraUsuario() {
-        assertEquals(listOf(EmojiPiece.Plain("@usuário!")), pieces("${mention("44444444-4444-4444-8444-444444444444")}!"))
+        assertEquals(listOf(EmojiPiece.Plain("@?!")), pieces("${mention("44444444-4444-4444-8444-444444444444")}!"))
     }
 
     @Test

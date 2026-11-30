@@ -98,6 +98,8 @@ import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_edited
 import chat.papo.mobile.resources.chat_reply_missing
 import chat.papo.mobile.resources.chat_reply_open
+import chat.papo.mobile.resources.notif_system_unknown_user
+import chat.papo.mobile.chat.UNKNOWN_MENTION
 import chat.papo.mobile.resources.chat_reply_unloaded
 import chat.papo.mobile.resources.chat_unknown_user
 import chat.papo.mobile.resources.msg_pinned
@@ -236,7 +238,7 @@ private fun spanStyle(span: TextSpan, accent: Color, codeBackground: Color, mute
 
 /** O que o trecho mostra: a menção vira `@nome`, o `@everyone` fica como foi escrito, e a citação ganha a barra. */
 private fun spanText(span: TextSpan, nameOf: (String) -> String?): String = when {
-    span.mentionUserId != null -> "@" + (nameOf(span.mentionUserId) ?: "usuário")
+    span.mentionUserId != null -> "@" + (nameOf(span.mentionUserId) ?: UNKNOWN_MENTION)
     span.everyone -> span.text
     span.quote -> "▎ " + span.text
     else -> span.text
@@ -324,9 +326,10 @@ fun MessagePreviewText(
     // não refaz as prévias que não têm `:` nem menção.
     val relevantIds = if (':' in content) emojiIds else emptyMap()
     val relevantUsers = if ("@mention(" in content) users else emptyMap()
-    val built = remember(content, prefix, fallback, relevantUsers, relevantIds) {
+    val unknownUser = stringResource(Res.string.notif_system_unknown_user)
+    val built = remember(content, prefix, fallback, relevantUsers, relevantIds, unknownUser) {
         val used = LinkedHashSet<String>()
-        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName }, prefix, fallback)
+        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName ?: unknownUser }, prefix, fallback)
         buildAnnotatedString { appendEmojiPieces(pieces, used) } to used
     }
     val inlineContent = if (built.second.isEmpty()) emptyMap() else emojiContent(session, built.second, EMOJI_TEXT_PX, animate = false)
@@ -597,8 +600,10 @@ fun MessageBodyText(
     val relevantIds = if (':' in content) emojiIds else emptyMap()
     // O link que o texto esconde só abre depois de o usuário ver o destino.
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val text = remember(content, users, accent, codeBackground, muted, relevantIds, lists, highlightEveryone) {
-        messageText(content, { users[it]?.displayName }, accent, codeBackground, muted, relevantIds, lists, highlightEveryone) { pendingLink = it }
+    // Quem o app não conhece aparece como `@usuário` no idioma da interface.
+    val unknownUser = stringResource(Res.string.notif_system_unknown_user)
+    val text = remember(content, users, accent, codeBackground, muted, relevantIds, lists, highlightEveryone, unknownUser) {
+        messageText(content, { users[it]?.displayName ?: unknownUser }, accent, codeBackground, muted, relevantIds, lists, highlightEveryone) { pendingLink = it }
     }
     pendingLink?.let { LinkConfirmDialog(it, onDismiss = { pendingLink = null }) }
     // Mensagem só de emoji aparece maior; as imagens acompanham o corpo do texto (em `em`).

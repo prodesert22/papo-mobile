@@ -138,8 +138,14 @@ fun topTextChannel(channels: List<Channel>): Channel? =
 
 internal val mentionPattern = Regex("""@mention\(<@([0-9a-fA-F-]{36})>\)""")
 
-/** Como a menção de [userId] aparece em texto: `@nome`, ou `@usuário` se o app não conhece quem é. */
-internal fun mentionLabel(userId: String, nameOf: (String) -> String?): String = "@" + (nameOf(userId) ?: "usuário")
+/**
+ * O que fica no lugar do nome de quem o app não conhece quando quem chama não dá um texto no idioma da interface: sem letras, para
+ * não valer em um idioma só. As telas dão o delas (`@usuário`, `@user`, `@usuario`) devolvendo-o em `nameOf`.
+ */
+const val UNKNOWN_MENTION = "?"
+
+/** Como a menção de [userId] aparece em texto: `@nome`, ou `@?` ([UNKNOWN_MENTION]) se o app não conhece quem é e `nameOf` não diz. */
+internal fun mentionLabel(userId: String, nameOf: (String) -> String?): String = "@" + (nameOf(userId) ?: UNKNOWN_MENTION)
 
 /** Troca `@mention(<@id>)` pelo nome de exibição. */
 fun renderMentions(content: String, nameOf: (String) -> String?): String =
