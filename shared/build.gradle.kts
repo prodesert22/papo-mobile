@@ -80,7 +80,13 @@ kotlin {
             implementation(libs.androidx.fragment)
             implementation(libs.androidx.webkit)
             implementation(libs.androidx.sqlite)
-            implementation(libs.accompanist.drawablepainter)
+            // O POM da APNG4Android pede o AppCompat 1.6.1 em runtime, mas ela só usa dele a interface Animatable2Compat
+            // (vectordrawable-animated, logo abaixo). Sem a exclusão o AppCompat que o biometric traz (1.2.0) subiria
+            // para a 1.6.1 no app inteiro. Notação em texto pelo mesmo motivo do media3-datasource-ktor mais abaixo.
+            implementation(libs.apng.get().let { "${it.group}:${it.name}:${it.version}" }) {
+                exclude(group = "androidx.appcompat", module = "appcompat")
+            }
+            implementation(libs.androidx.vectordrawable.animated)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.ui.compose)
             // O módulo declara o motor Ktor Android como `api`, mas o código dele só usa o

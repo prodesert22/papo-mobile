@@ -3,12 +3,11 @@ package chat.papo.mobile
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.AnimatedImageDrawable
-import android.os.Build
-import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
-import android.util.Log
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
@@ -19,19 +18,24 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.papo.mobile.platform.AndroidPlatformUi
+import chat.papo.mobile.platform.AnimatedImagePainter
 import chat.papo.mobile.ui.components.PlatformImage
-import com.google.accompanist.drawablepainter.DrawablePainter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.nio.ByteBuffer
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -87,8 +91,62 @@ class ImageDecodingTest {
         shell("settings put global animator_duration_scale $value")
     }
 
-    private fun isRunning(image: PlatformImage): Boolean =
-        ((image.painter as DrawablePainter).drawable as AnimatedImageDrawable).isRunning
+    private fun isRunning(image: PlatformImage): Boolean = (image.painter as AnimatedImagePainter).isRunning
+
+    /**
+     * O APNG muda de estado na thread do decodificador: logo depois de um `start` seguido de um `stop` (ou o contrário) o
+     * estado pode passar por um valor antigo. O que conta é o estado a que se chega, então espera por ele.
+     */
+    private fun assertRunning(image: PlatformImage, expected: Boolean, message: String = "") {
+        val reached = runBlocking {
+            withTimeoutOrNull(5_000) {
+                while (isRunning(image) != expected) delay(20)
+                true
+            }
+        }
+        assertNotNull(reached, "esperava isRunning=$expected. $message")
+    }
+
+    /** Uma cópia da imagem entrando na composição (um `remember` do painter), como o Compose a anuncia. */
+    private fun show(image: PlatformImage): RememberObserver = (image.painter as RememberObserver).also { it.onRemembered() }
+
+    /** Põe uma cópia à vista e espera ver os três discos, na ordem em que o quadro muda; devolve o que viu (pode incluir "transparente" antes do primeiro quadro). */
+    private fun awaitAllFrames(image: PlatformImage, px: Int = 64): Set<String> {
+        show(image)
+        return awaitFrames(image, px)
+    }
+
+    /** Espera ver os três discos numa imagem que já está à vista. */
+    private fun awaitFrames(image: PlatformImage, px: Int = 64): Set<String> = runBlocking {
+        val seen = mutableSetOf<String>()
+        withTimeout(10_000) {
+            while (!seen.containsAll(listOf("vermelho", "amarelo", "verde"))) {
+                seen += discColor(render(image, px))
+                delay(40)
+            }
+        }
+        seen
+    }
+
+    /** Os arquivos de uma pasta e dos que há dentro dela, com o tamanho: o que o app guarda no disco. */
+    private fun filesOnDisk(): Map<String, Long> = listOfNotNull(
+        context.filesDir, context.cacheDir, context.codeCacheDir, context.noBackupFilesDir,
+        context.getExternalFilesDir(null), context.externalCacheDir,
+    ).flatMap { root -> root.walkTopDown().filter(File::isFile).toList() }.associate { it.path to it.length() }
+
+    /** Os chunks de um PNG, na ordem, cada um com o comprimento, o tipo, os dados e o CRC. */
+    private fun chunksOf(png: ByteArray): List<ByteArray> {
+        val chunks = mutableListOf<ByteArray>()
+        var offset = 8 // depois da assinatura
+        while (offset < png.size) {
+            val end = offset + 12 + ByteBuffer.wrap(png, offset, 4).int
+            chunks += png.copyOfRange(offset, end)
+            offset = end
+        }
+        return chunks
+    }
+
+    private fun typeOf(chunk: ByteArray) = String(chunk, 4, 4, Charsets.US_ASCII)
 
     /** Pinta o [PlatformImage.painter] como o Compose faria, num bitmap de [px] x [px]. */
     private fun render(image: PlatformImage, px: Int = 64): Bitmap {
@@ -141,14 +199,28 @@ class ImageDecodingTest {
     }
 
     @Test
-    fun apngRegistraOQueEsteAndroidFaz() {
+    fun apngDeTresQuadrosAnimaNoTamanhoDaImagem() {
         val image = decoded(ImageSamples.apng)
-        val note = "api=${Build.VERSION.SDK_INT} animated=${image.animated}"
-        Log.i("ImageDecodingTest", "APNG: $note")
-        instrumentation.sendStatus(0, Bundle().apply { putString("apng", note) })
-        // Anime ou não, o APNG tem de abrir e começar no primeiro quadro.
+        assertTrue(image.animated)
         assertEquals(64 to 64, image.width to image.height)
-        if (!image.animated) assertEquals("vermelho", discColor(render(image)))
+    }
+
+    @Test
+    fun apngDeUmQuadroSoVemParado() {
+        // O acTL ainda promete três quadros, mas só o primeiro fcTL fica: a biblioteca vê um quadro e o ImageDecoder decodifica a imagem.
+        val chunks = chunksOf(ImageSamples.apng)
+        val secondFrame = chunks.indices.filter { typeOf(chunks[it]) == "fcTL" }[1]
+        val oneFrame = ImageSamples.apng.copyOf(8) + chunks.take(secondFrame).fold(ByteArray(0), ByteArray::plus) + chunks.last()
+        val image = decoded(oneFrame)
+        assertFalse(image.animated)
+        assertEquals(64 to 64, image.width to image.height)
+        assertEquals("vermelho", discColor(render(image)))
+    }
+
+    @Test
+    fun apngCortadoNuncaAnimaNemTrava() {
+        val image = decode(ImageSamples.apng.copyOf(ImageSamples.apng.size - 60))
+        assertTrue(image == null || !image.animated)
     }
 
     @Test
@@ -177,7 +249,7 @@ class ImageDecodingTest {
 
     @Test
     fun oLadoMaiorSeReduzAoLimiteSemAmpliarNuncaNosDoisCaminhos() {
-        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.animatedWebp, ImageSamples.png, ImageSamples.stillWebp, ImageSamples.jpeg)) {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.animatedWebp, ImageSamples.apng, ImageSamples.png, ImageSamples.stillWebp, ImageSamples.jpeg)) {
             val reduced = decoded(bytes, maxPx = 32)
             assertEquals(32 to 32, reduced.width to reduced.height)
             val kept = decoded(bytes, maxPx = 256)
@@ -187,7 +259,7 @@ class ImageDecodingTest {
 
     @Test
     fun oPainterTemOTamanhoPedido() {
-        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.png)) {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng, ImageSamples.png)) {
             val image = decoded(bytes, maxPx = 32)
             assertEquals(Size(32f, 32f), image.painter.intrinsicSize)
         }
@@ -199,7 +271,7 @@ class ImageDecodingTest {
     fun aAnimacaoAvancaOsQuadrosDepoisDeStart() = runBlocking {
         val image = decoded(ImageSamples.animatedGif)
         assertEquals("vermelho", discColor(render(image)))
-        image.start()
+        show(image)
         val seen = mutableSetOf<String>()
         withTimeout(10_000) {
             while (seen.size < 3) {
@@ -211,19 +283,158 @@ class ImageDecodingTest {
     }
 
     @Test
-    fun startPararEFecharControlamAAnimacao() {
-        val image = decoded(ImageSamples.animatedWebp)
-        assertFalse(isRunning(image), "decodificada, ainda não começou")
-        image.start()
-        assertTrue(isRunning(image))
+    fun apngAvancaOsQuadrosDepoisDeStart() {
+        assertTrue(awaitAllFrames(decoded(ImageSamples.apng)).containsAll(listOf("vermelho", "amarelo", "verde")))
+    }
+
+    @Test
+    fun apngReduzidoPelaAmostragemAindaPintaOsTresQuadros() {
+        // maxPx 16 sobre 64: os quadros são decodificados com a amostragem 4, e os de região parcial caem na posição certa.
+        val image = decoded(ImageSamples.apng, maxPx = 16)
+        assertEquals(16 to 16, image.width to image.height)
+        assertTrue(awaitAllFrames(image, px = 16).containsAll(listOf("vermelho", "amarelo", "verde")))
+    }
+
+    @Test
+    fun apngDesenhadoMaiorQueOPedidoContinuaNaAmostragemDoPedido() {
+        // O Compose pode desenhar a imagem maior que o `maxPx`; a biblioteca, sozinha, passaria à tela inteira. O resultado tem de ser o mesmo.
+        val image = decoded(ImageSamples.apng, maxPx = 16)
+        assertTrue(awaitAllFrames(image, px = 256).containsAll(listOf("vermelho", "amarelo", "verde")))
+    }
+
+    @Test
+    fun apngNaoGravaNadaNoDisco() {
+        val before = filesOnDisk()
+        val image = decoded(ImageSamples.apng)
+        awaitAllFrames(image)
         image.stop()
-        assertFalse(isRunning(image))
         image.start()
-        assertTrue(isRunning(image), "start depois de stop retoma")
         image.close()
-        assertFalse(isRunning(image), "fechar para")
-        image.start()
-        assertFalse(isRunning(image), "depois de fechada não volta a animar")
+        assertEquals(before, filesOnDisk())
+    }
+
+    @Test
+    fun startPararEFecharControlamAAnimacao() {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.animatedWebp, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            assertRunning(image, false, "decodificada, sem nenhuma cópia à vista, não anima")
+            val copy = show(image)
+            assertRunning(image, true, "com uma cópia à vista anima")
+            image.stop()
+            assertRunning(image, false)
+            image.start()
+            assertRunning(image, true, "start depois de stop retoma")
+            copy.onForgotten()
+            assertRunning(image, false, "sem cópia à vista para")
+            image.start()
+            assertRunning(image, false, "start sem cópia à vista não anima")
+            show(image)
+            assertRunning(image, true)
+            image.close()
+            assertRunning(image, false, "fechar para")
+            image.start()
+            show(image)
+            assertRunning(image, false, "depois de fechada não volta a animar")
+        }
+    }
+
+    @Test
+    fun cadaCopiaDaMesmaImagemMudaDeQuadroSemDecodificarDeNovo() {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            // Duas cópias do mesmo painter, em tamanhos diferentes (um emoji no texto e outro numa reação).
+            show(image)
+            show(image)
+            runBlocking {
+                val seenSmall = mutableSetOf<String>()
+                val seenLarge = mutableSetOf<String>()
+                withTimeout(10_000) {
+                    while (!seenSmall.containsAll(listOf("vermelho", "amarelo", "verde")) || !seenLarge.containsAll(listOf("vermelho", "amarelo", "verde"))) {
+                        seenSmall += discColor(render(image, 32))
+                        seenLarge += discColor(render(image, 128))
+                        delay(40)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun cadaCopiaDaMesmaImagemERedesenhadaACadaQuadro() {
+        // O Compose redesenha quem leu o estado do painter: as duas cópias, não só a última, têm de ser avisadas de cada quadro novo.
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            val redraws = IntArray(2)
+            val observer = SnapshotStateObserver { it() }
+            observer.start()
+            try {
+                // Lê o painter como uma cópia faria ao desenhar, e lê de novo a cada aviso.
+                fun watch(index: Int) {
+                    observer.observeReads(index, { scope -> redraws[scope]++; watch(scope) }) { render(image) }
+                }
+                repeat(2) { show(image); watch(it) }
+                runBlocking {
+                    withTimeout(10_000) {
+                        while (redraws.any { it < 6 }) {
+                            Snapshot.sendApplyNotifications()
+                            delay(40)
+                        }
+                    }
+                }
+            } finally {
+                observer.stop()
+            }
+        }
+    }
+
+    @Test
+    fun pararUmaCopiaNaoParaAOutraEAUltimaAPararParaAAnimacao() {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            val first = show(image)
+            val second = show(image)
+            assertRunning(image, true)
+            first.onForgotten()
+            assertRunning(image, true, "a outra cópia ainda está à vista")
+            assertTrue(awaitFrames(image).containsAll(listOf("vermelho", "amarelo", "verde")), "e continua mudando de quadro")
+            second.onForgotten()
+            assertRunning(image, false, "a última cópia saiu")
+            val third = show(image)
+            assertRunning(image, true, "uma cópia nova a faz andar de novo")
+            third.onForgotten()
+            assertRunning(image, false)
+        }
+    }
+
+    @Test
+    fun copiaAbandonadaAntesDeEntrarNaoContaComoAVista() {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            (image.painter as RememberObserver).onAbandoned()
+            assertRunning(image, false)
+            val copy = show(image)
+            (image.painter as RememberObserver).onAbandoned()
+            assertRunning(image, true, "abandonar outra não tira a que está à vista")
+            copy.onForgotten()
+            copy.onForgotten() // um a mais não deixa a conta negativa
+            assertRunning(image, false)
+            show(image)
+            assertRunning(image, true)
+        }
+    }
+
+    @Test
+    fun pausarAImagemParaTodasAsCopiasERetomarAsFazAnimarDeNovo() {
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val image = decoded(bytes)
+            show(image)
+            show(image)
+            assertRunning(image, true)
+            image.stop()
+            assertRunning(image, false, "pausar para todas as cópias")
+            image.start()
+            assertRunning(image, true)
+        }
     }
 
     @Test
@@ -253,24 +464,43 @@ class ImageDecodingTest {
     fun desligarAsAnimacoesDepoisDeDecodificarImpedeOStart() {
         val image = decoded(ImageSamples.animatedGif)
         setAnimationScale("0")
+        show(image)
+        assertRunning(image, false, "uma cópia que entra depois de desligar as animações não anima")
         image.start()
-        assertFalse(isRunning(image))
+        assertRunning(image, false)
         setAnimationScale("1")
         image.start()
-        assertTrue(isRunning(image))
+        assertRunning(image, true)
     }
 
     // Quem chama
 
     @Test
     fun osBytesDeOrigemNaoMudam() {
-        val bytes = ImageSamples.animatedGif
-        val copy = bytes.copyOf()
-        val image = decoded(bytes)
-        image.start()
-        repeat(5) { render(image) }
-        image.close()
-        assertContentEquals(copy, bytes)
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            val copy = bytes.copyOf()
+            val image = decoded(bytes)
+            awaitAllFrames(image) // anima por todos os quadros
+            image.close()
+            assertContentEquals(copy, bytes)
+        }
+    }
+
+    @Test
+    fun variasCopiasDecodificadasAoMesmoTempoAnimamTodas() {
+        // Uma mensagem com o mesmo emoji várias vezes decodifica uma cópia por vez de composição, em paralelo.
+        for (bytes in listOf(ImageSamples.animatedGif, ImageSamples.apng)) {
+            repeat(5) {
+                val copies = runBlocking {
+                    (1..8).map { async(Dispatchers.Default) { ui.decodeImage(bytes, 128, true) } }.awaitAll()
+                }.filterNotNull().also { opened += it }
+                assertEquals(8, copies.size)
+                assertEquals(List(8) { true }, copies.map { it.animated })
+                // E todas andam de verdade (cada uma com o seu decodificador, sobre os mesmos bytes).
+                copies.forEach(::show)
+                copies.forEach { assertTrue(awaitFrames(it).containsAll(listOf("vermelho", "amarelo", "verde"))) }
+            }
+        }
     }
 
     @Test

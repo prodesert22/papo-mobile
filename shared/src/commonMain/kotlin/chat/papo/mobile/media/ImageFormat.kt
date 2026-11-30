@@ -26,6 +26,7 @@ private val JPEG_SIGNATURE = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toBy
 
 private const val PNG_CHUNK_HEADER_SIZE = 8 // comprimento (4) e tipo (4)
 private const val PNG_CHUNK_TRAILER_SIZE = 4 // CRC
+private const val PNG_IHDR_WIDTH = 16 // assinatura (8), comprimento (4) e tipo (4) do IHDR
 private const val WEBP_FIRST_CHUNK = 12
 private const val WEBP_VP8X_FLAGS = 20
 private const val WEBP_ANIMATION_FLAG = 0x02
@@ -55,6 +56,39 @@ fun fitWithin(width: Int, height: Int, maxPx: Int): PixelSize {
     // Em Long: lado * limite estoura Int com imagens de bilhões de pixels.
     fun scaled(side: Int) = ((side.toLong() * limit + longest / 2) / longest).toInt().coerceAtLeast(1)
     return PixelSize(scaled(w), scaled(h))
+}
+
+/**
+ * O que a plataforma precisa para animar um APNG: a tela (o tamanho do `IHDR`) e o fator de amostragem dos quadros.
+ * Cada quadro é decodificado com as medidas divididas por [sampleSize] (uma potência de 2), o que limita a memória do
+ * decodificador ao tamanho pedido em vez de ao tamanho do arquivo.
+ */
+data class ApngPlan(val canvas: PixelSize, val sampleSize: Int)
+
+/** Mais pixels que isto na tela de um APNG e ele não é animado (vem como imagem parada): 1024 x 1024. */
+const val MAX_APNG_CANVAS_PIXELS = 1024L * 1024L
+
+/**
+ * Como animar o APNG [bytes] com o lado maior em torno de [maxPx], ou null se a tela dele não pode ser lida (arquivo cortado,
+ * medidas zeradas ou acima de [MAX_APNG_CANVAS_PIXELS]). O fator é o maior que ainda deixa o lado maior com [maxPx] pixels
+ * ou mais, nunca abaixo de 1: quem desenha reduz o resto.
+ */
+fun apngPlan(bytes: ByteArray, maxPx: Int): ApngPlan? {
+    val canvas = pngCanvasSize(bytes) ?: return null
+    if (canvas.width.toLong() * canvas.height > MAX_APNG_CANVAS_PIXELS) return null
+    val ratio = maxOf(canvas.width, canvas.height) / maxPx.coerceAtLeast(1)
+    var sample = 1
+    while (sample <= ratio / 2) sample *= 2
+    return ApngPlan(canvas, sample)
+}
+
+/** Largura e altura do `IHDR`, o primeiro chunk de todo PNG; null se o arquivo acaba antes, se ele não vem primeiro ou se uma medida é zero. */
+private fun pngCanvasSize(bytes: ByteArray): PixelSize? {
+    if (bytes.size < PNG_IHDR_WIDTH + 8 || !bytes.startsWith(PNG_SIGNATURE) || !bytes.hasAscii(PNG_SIGNATURE.size + 4, "IHDR")) return null
+    val width = bytes.uint32At(PNG_IHDR_WIDTH)
+    val height = bytes.uint32At(PNG_IHDR_WIDTH + 4)
+    if (width !in 1..Int.MAX_VALUE || height !in 1..Int.MAX_VALUE) return null
+    return PixelSize(width.toInt(), height.toInt())
 }
 
 /**

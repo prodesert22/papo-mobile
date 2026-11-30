@@ -475,8 +475,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   tem chamadas em conversas diretas. Sua câmera e sua tela não podem ser
   transmitidas ao mesmo tempo, e os outros veem a sua câmera como uma tela
   transmitida.
-- Emojis em APNG mostram só o primeiro quadro, e os GIFs ficam parados quando o
-  celular está com as animações removidas.
+- Imagens animadas (GIF, WebP animado e APNG) ficam paradas quando o celular
+  está com as animações removidas, e um APNG maior que 1024 × 1024 mostra só o
+  primeiro quadro.
 - Vídeos e áudios pausam quando você sai do app e não continuam em segundo plano.
   Um vídeo tocando na mensagem para, e perde o ponto, quando sai da tela.
 - O YouTube precisa do WebView do sistema Android 133 ou mais novo; com um mais

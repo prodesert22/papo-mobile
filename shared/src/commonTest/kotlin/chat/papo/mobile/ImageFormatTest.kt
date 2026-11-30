@@ -1,12 +1,17 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.media.ApngPlan
 import chat.papo.mobile.media.ImageKind
+import chat.papo.mobile.media.MAX_APNG_CANVAS_PIXELS
 import chat.papo.mobile.media.PixelSize
+import chat.papo.mobile.media.apngPlan
 import chat.papo.mobile.media.fitWithin
 import chat.papo.mobile.media.sniffImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImageFormatTest {
@@ -149,6 +154,84 @@ class ImageFormatTest {
         assertEquals(listOf(ImageKind.Gif, ImageKind.Apng, ImageKind.WebpAnimated), animating)
         assertFalse(ImageKind.Png.mayAnimate)
         assertTrue(ImageKind.Gif.mayAnimate)
+    }
+
+    // apngPlan
+
+    /** O IHDR de um PNG de [width] x [height] (CRC zerado, como em [chunk]). */
+    private fun ihdr(width: Long, height: Long) = u32(13) + ascii("IHDR") + u32(width) + u32(height) + ByteArray(5) + ByteArray(4)
+
+    private fun apngOf(width: Long, height: Long) = png(ihdr(width, height), chunk("acTL", 8), chunk("fcTL", 26), chunk("IDAT", 20), chunk("IEND"))
+
+    private fun sampleOf(side: Long, maxPx: Int) = apngPlan(apngOf(side, side), maxPx)?.sampleSize
+
+    @Test
+    fun oPlanoTrazATelaDoIhdr() {
+        assertEquals(ApngPlan(PixelSize(64, 48), 1), apngPlan(apngOf(64, 48), 128))
+    }
+
+    @Test
+    fun imagemQueJaCabeNoPedidoNaoEAmostrada() {
+        assertEquals(1, sampleOf(128, 128))
+        assertEquals(1, sampleOf(500, 501))
+        assertEquals(1, sampleOf(255, 128)) // 1,99: a metade ficaria abaixo do pedido
+    }
+
+    @Test
+    fun oFatorEAPotenciaDeDoisQueMantemOLadoMaiorNoPedidoOuAcima() {
+        assertEquals(2, sampleOf(256, 128))
+        assertEquals(4, sampleOf(512, 128))
+        assertEquals(4, sampleOf(512, 100)) // 5,12: 8 deixaria 64 pixels, abaixo dos 100
+        assertEquals(4, sampleOf(1000, 128)) // 7,8
+        assertEquals(8, sampleOf(1024, 128))
+        assertEquals(2, sampleOf(1000, 500))
+        assertEquals(1, sampleOf(1000, 501))
+    }
+
+    @Test
+    fun oLadoMaiorDecideOFatorNumaImagemEmRetratoOuPaisagem() {
+        assertEquals(8, apngPlan(apngOf(300, 1000), 100)?.sampleSize)
+        assertEquals(8, apngPlan(apngOf(1000, 300), 100)?.sampleSize)
+    }
+
+    @Test
+    fun pedidoInvalidoCaiNoMenorPedidoPossivel() {
+        assertEquals(apngPlan(apngOf(512, 512), 1), apngPlan(apngOf(512, 512), 0))
+        assertEquals(apngPlan(apngOf(512, 512), 1), apngPlan(apngOf(512, 512), -7))
+    }
+
+    @Test
+    fun telaNoLimiteDePixelsAnimaEAcimaDeleNao() {
+        assertEquals(PixelSize(1024, 1024), apngPlan(apngOf(1024, 1024), 128)?.canvas)
+        assertEquals(PixelSize(2048, 512), apngPlan(apngOf(2048, 512), 128)?.canvas)
+        assertNull(apngPlan(apngOf(1025, 1024), 128))
+        assertNull(apngPlan(apngOf(4096, 4096), 128))
+        assertEquals(1024L * 1024L, MAX_APNG_CANVAS_PIXELS)
+    }
+
+    @Test
+    fun telaGiganteNaoEstouraAConta() {
+        assertNull(apngPlan(apngOf(Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong()), 128))
+        assertNull(apngPlan(apngOf(0xFFFFFFFFL, 1), 128)) // não cabe em Int
+        assertNull(apngPlan(apngOf(1, 0x80000000L), 128))
+    }
+
+    @Test
+    fun medidaZeradaNaoTemPlano() {
+        assertNull(apngPlan(apngOf(0, 64), 128))
+        assertNull(apngPlan(apngOf(64, 0), 128))
+    }
+
+    @Test
+    fun arquivoCortadoAntesDasMedidasOuQueNaoComecaPeloIhdrNaoTemPlano() {
+        val whole = apngOf(64, 64)
+        assertNull(apngPlan(whole.copyOf(23), 128)) // falta o último byte da altura
+        assertNotNull(apngPlan(whole.copyOf(24), 128))
+        assertNull(apngPlan(whole.copyOf(pngSignature.size + 4), 128))
+        assertNull(apngPlan(pngSignature, 128))
+        assertNull(apngPlan(ByteArray(0), 128))
+        assertNull(apngPlan(png(chunk("tEXt", 13) + ihdr(64, 64)), 128))
+        assertNull(apngPlan(ascii("GIF89a") + ByteArray(30), 128))
     }
 
     // fitWithin

@@ -22,7 +22,10 @@ ktor = "3.6.1"
 navigation = "2.10.0"
 lifecycle = "2.11.0"
 coil = "3.6.3"
-accompanist = "0.37.3"
+# Anima APNG (o ImageDecoder do Android o entrega parado). Apache-2.0; decodifica dos bytes em memória, sem arquivo nem cache em disco.
+apng4android = "3.0.5"
+# A única classe do AppCompat que a APNG4Android usa é a Animatable2Compat, que mora neste artefato.
+androidx-vectordrawable = "1.2.0"
 zoomable = "2.16.0"
 # Lista de licenças de terceiros: o plugin gera o JSON na compilação e o `core` o lê (sem a interface pronta, que abre links sem o filtro da regra 6).
 aboutlibraries = "15.3.0"
@@ -101,7 +104,8 @@ androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "androidx-s
 
 # Imagens
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
-accompanist-drawablepainter = { module = "com.google.accompanist:accompanist-drawablepainter", version.ref = "accompanist" }
+apng = { module = "com.github.penfeizhou.android.animation:apng", version.ref = "apng4android" }
+androidx-vectordrawable-animated = { module = "androidx.vectordrawable:vectordrawable-animated", version.ref = "androidx-vectordrawable" }
 # Pinça, toque duplo e arrasto do visualizador de imagens (Compose Multiplatform, Apache-2.0).
 zoomable = { module = "net.engawapg.lib:zoomable", version.ref = "zoomable" }
 # Esquemas de cor do Material por cor semente, para as predefinições de tema.

@@ -476,8 +476,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   Calls exist only in voice channels: the server has none in direct messages.
   Your camera and your screen cannot be shared at the same time, and other
   people see your camera as a shared screen.
-- APNG emoji show only their first frame, and GIFs stay still when the phone has
-  animations removed.
+- Animated images (GIF, animated WebP and APNG) stay still when the phone has
+  animations removed, and an APNG larger than 1024 × 1024 shows only its first
+  frame.
 - Videos and audio pause when you leave the app and do not keep playing in the
   background. A video playing in a message stops, and loses its place, when it
   scrolls off the screen.

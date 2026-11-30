@@ -15,9 +15,13 @@
   closes. One that had not left goes out after you unlock; one that was
   leaving comes back as unconfirmed, for you to send again or discard.
   Messages with files are still lost.
+- APNG emojis and images now animate, like GIFs.
 
 ## Fixes
 
+- The same animated emoji repeated on screen (twice in a message, for
+  instance) now animates in every copy; before, only one of them did, or
+  none.
 - Taking a photo with "Câmera" could close the app by itself: on Android 11
   to 13, and on any phone when the photo ended right after it started (for
   instance with no camera app to open). The camera's waiting notice no
