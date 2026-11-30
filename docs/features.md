@@ -118,7 +118,10 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Tap the description under a channel's name to read it in full. People
   allowed to manage channels can rename a channel and change its
   description, from the conversation menu, from the description or by
-  holding the channel in the list; nobody else sees the option.
+  holding the channel in the list; nobody else sees the option. The
+  description shows the server's emojis as images, animated ones included,
+  and editing it (here or when creating a channel in the administration)
+  offers the same `:` suggestions as a message.
 - Messages show as soon as you send them and go out one at a time; one that
   fails stays with the reason and a button to send it again, and is never sent
   again on its own.

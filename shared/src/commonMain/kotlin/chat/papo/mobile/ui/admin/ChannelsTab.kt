@@ -163,6 +163,7 @@ import chat.papo.mobile.resources.admin_member_roles_failed
 import chat.papo.mobile.resources.channel_edit_counter
 import chat.papo.mobile.resources.channel_edit_name_empty
 import chat.papo.mobile.resources.server_channels
+import chat.papo.mobile.ui.chat.EmojiTextField
 import chat.papo.mobile.ui.components.parseHexColor
 import chat.papo.mobile.ui.settings.ConfirmDialog
 import org.jetbrains.compose.resources.StringResource
@@ -250,7 +251,7 @@ internal fun ChannelsTab(session: AccountSession, onOpenChannelSettings: (channe
         if (draft != null) DraftBar(busy = busy, onDiscard = viewModel::discard, onSave = viewModel::save)
     }
 
-    state.form?.let { form -> NewChannelDialog(viewModel, form, state.roles, listing, busy) }
+    state.form?.let { form -> NewChannelDialog(session, viewModel, form, state.roles, listing, busy) }
     state.moving?.let { channel -> MoveToCategoryDialog(viewModel, channel, channels, draft ?: displayedOrder(channels), listing) }
     state.deleting?.let { channel ->
         ConfirmDialog(
@@ -506,7 +507,14 @@ private fun ChannelType.labelRes(): StringResource = when (this) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NewChannelDialog(viewModel: ChannelsViewModel, form: NewChannelForm, roles: AdminRolesLoad, listing: AdminChannelListing, busy: Boolean) {
+private fun NewChannelDialog(
+    session: AccountSession,
+    viewModel: ChannelsViewModel,
+    form: NewChannelForm,
+    roles: AdminRolesLoad,
+    listing: AdminChannelListing,
+    busy: Boolean,
+) {
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val categories = remember(listing) { listing.sections.mapNotNull { it.category } }
     val isCategory = form.type == ChannelType.Category
@@ -550,22 +558,17 @@ private fun NewChannelDialog(viewModel: ChannelsViewModel, form: NewChannelForm,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (!isCategory) {
-                    OutlinedTextField(
+                    // A descrição aceita emoji como uma mensagem: o `:abc` sugere emojis e o `:nome:` do servidor aparece como imagem.
+                    EmojiTextField(
+                        session = session,
                         value = form.topic,
                         onValueChange = viewModel::setTopic,
-                        label = { Text(stringResource(Res.string.admin_channel_form_topic)) },
-                        supportingText = {
-                            Row(Modifier.fillMaxWidth()) {
-                                Spacer(Modifier.weight(1f))
-                                Text(stringResource(Res.string.channel_edit_counter, codePointLength(form.topic.trim()), MAX_CHANNEL_TOPIC))
-                            }
-                        },
+                        label = stringResource(Res.string.admin_channel_form_topic),
+                        counter = stringResource(Res.string.channel_edit_counter, codePointLength(form.topic.trim()), MAX_CHANNEL_TOPIC),
+                        enabled = !busy,
                         isError = !form.topicFits,
                         minLines = 2,
                         maxLines = 5,
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth(),
                     )
                     ParentChoice(form.parentId, categories, enabled = !busy, onChoose = viewModel::setParent)
                     AccessRolesChoice(form, roles, enabled = !busy, onToggle = viewModel::toggleAccessRole, onRetry = viewModel::loadRoles)

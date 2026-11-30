@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.ChannelEditResult
 import chat.papo.mobile.chat.ChannelNameProblem
 import chat.papo.mobile.chat.MAX_CHANNEL_NAME
@@ -44,6 +45,7 @@ import chat.papo.mobile.resources.channel_edit_no_permission
 import chat.papo.mobile.resources.channel_edit_topic
 import chat.papo.mobile.resources.channel_edit_uncertain
 import chat.papo.mobile.resources.channel_settings
+import chat.papo.mobile.ui.chat.EmojiTextField
 import chat.papo.mobile.ui.components.failureText
 import chat.papo.mobile.ui.settings.SettingsDetailScaffold
 import chat.papo.mobile.ui.settings.SettingsPadding
@@ -54,7 +56,7 @@ import org.jetbrains.compose.resources.stringResource
  * `manage_channels` não chega aqui pelo menu, e se perder a permissão com a tela aberta os campos ficam desligados.
  */
 @Composable
-fun ChannelSettingsScreen(viewModel: ChannelSettingsViewModel, onBack: () -> Unit) {
+fun ChannelSettingsScreen(session: AccountSession, viewModel: ChannelSettingsViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.saved) { if (state.saved) onBack() }
 
@@ -66,7 +68,8 @@ fun ChannelSettingsScreen(viewModel: ChannelSettingsViewModel, onBack: () -> Uni
                 .padding(horizontal = SettingsPadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.channel == null && !state.gone) {
+            // O campo da descrição parte do texto que está no estado quando aparece: espera os campos serem preenchidos.
+            if (!state.loaded || (state.channel == null && !state.gone)) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@Column
             }
@@ -77,7 +80,7 @@ fun ChannelSettingsScreen(viewModel: ChannelSettingsViewModel, onBack: () -> Uni
             }
             notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             NameField(state, viewModel::setName)
-            if (state.hasTopic) TopicField(state, viewModel::setTopic)
+            if (state.hasTopic) TopicField(session, state, viewModel::setTopic)
             val failure = state.failure?.takeIf { it != ChannelEditResult.NotFound }?.text()
             failure?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -112,24 +115,19 @@ private fun NameField(state: ChannelSettingsState, onChange: (String) -> Unit) {
     )
 }
 
+/** A descrição aceita emoji como uma mensagem: o `:abc` sugere emojis e o `:nome:` do servidor aparece como imagem. */
 @Composable
-private fun TopicField(state: ChannelSettingsState, onChange: (String) -> Unit) {
-    OutlinedTextField(
+private fun TopicField(session: AccountSession, state: ChannelSettingsState, onChange: (String) -> Unit) {
+    EmojiTextField(
+        session = session,
         value = state.topic,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(stringResource(Res.string.channel_edit_topic)) },
+        label = stringResource(Res.string.channel_edit_topic),
+        counter = stringResource(Res.string.channel_edit_counter, codePointLength(state.topic.trim()), MAX_CHANNEL_TOPIC),
         enabled = state.editable,
+        isError = !state.topicFits,
         minLines = 3,
         maxLines = 8,
-        isError = !state.topicFits,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        supportingText = {
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.weight(1f))
-                Text(stringResource(Res.string.channel_edit_counter, codePointLength(state.topic.trim()), MAX_CHANNEL_TOPIC))
-            }
-        },
     )
 }
 

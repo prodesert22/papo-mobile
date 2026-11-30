@@ -37,6 +37,8 @@ data class ChannelSettingsState(
     val failure: ChannelEditResult? = null,
     /** O servidor confirmou: a tela fecha. */
     val saved: Boolean = false,
+    /** O canal já foi copiado para [name] e [topic]; antes disso os campos estão vazios. */
+    val loaded: Boolean = false,
 ) {
     /** Categoria não tem descrição. */
     val hasTopic: Boolean get() = channel != null && channel.type != ChannelType.Category
@@ -117,6 +119,7 @@ class ChannelSettingsViewModel(
         busy = form.busy,
         failure = form.failure,
         saved = form.saved,
+        loaded = form.loaded,
     )
 
     fun setName(value: String) = edit { it.copy(name = value, failure = null) }
