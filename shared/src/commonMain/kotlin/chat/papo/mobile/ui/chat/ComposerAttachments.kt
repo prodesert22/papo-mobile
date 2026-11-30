@@ -53,7 +53,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.papo.mobile.ui.components.PapoAnchoredCard
@@ -178,16 +177,14 @@ internal fun AttachButton(
                 }
                 if (onEmbed != null) add(AttachAction(Icons.Filled.ViewAgenda, stringResource(Res.string.attach_embed), AttachGroup.Compose, onClick = onEmbed))
             }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                for (row in actions.chunked(ATTACH_COLUMNS)) {
-                    Row {
-                        for (action in row) {
-                            AttachTile(action, onPick = {
-                                open = false
-                                action.onClick()
-                            })
-                        }
-                    }
+            Column(Modifier.width(AttachMenuWidth).padding(horizontal = 8.dp, vertical = 8.dp)) {
+                actions.forEachIndexed { index, action ->
+                    // Um respiro a mais entre os grupos.
+                    if (index > 0 && actions[index - 1].group != action.group) Spacer(Modifier.height(6.dp))
+                    AttachTile(action, onPick = {
+                        open = false
+                        action.onClick()
+                    })
                 }
                 // Por que um item está desligado: a câmera é da chamada (a da foto e a do vídeo dizem o mesmo, então só uma aparece) ou o microfone é.
                 val notes = listOfNotNull(
@@ -199,7 +196,7 @@ internal fun AttachButton(
                         note,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(AttachTileWidth * ATTACH_COLUMNS).padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
                     )
                 }
             }
@@ -207,10 +204,8 @@ internal fun AttachButton(
     }
 }
 
-/** Quantos itens do clipe cabem em cada fileira da grade. */
-private const val ATTACH_COLUMNS = 3
-
-private val AttachTileWidth = 92.dp
+/** A largura do menu do clipe: uma coluna de itens, cada um com o ícone e o nome ao lado. */
+private val AttachMenuWidth = 232.dp
 
 /** O que um item do clipe agrupa: o que já existe, o que se cria na hora e o que se monta; cada grupo tem a sua cor. */
 private enum class AttachGroup { Existing, Capture, Compose }
@@ -225,7 +220,7 @@ private class AttachAction(
     val onClick: () -> Unit,
 )
 
-/** Um item da grade do clipe: o ícone num círculo da cor do grupo e o nome embaixo. Desligado, fica apagado e não responde ao toque. */
+/** Um item do clipe: o ícone num círculo da cor do grupo e o nome ao lado. Desligado, fica apagado e não responde ao toque. */
 @Composable
 private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -235,24 +230,23 @@ private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
         AttachGroup.Compose -> scheme.tertiaryContainer to scheme.onTertiaryContainer
     }
     val fade = if (action.enabled) 1f else 0.38f
-    Column(
+    Row(
         Modifier
-            .width(AttachTileWidth)
-            .clip(RoundedCornerShape(16.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = action.enabled, role = Role.Button, onClick = onPick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).background(container.copy(alpha = fade), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(action.icon, contentDescription = null, tint = content.copy(alpha = fade))
+        Box(Modifier.size(38.dp).background(container.copy(alpha = fade), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(action.icon, contentDescription = null, tint = content.copy(alpha = fade), modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             action.label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurface.copy(alpha = fade),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
