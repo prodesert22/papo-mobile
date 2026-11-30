@@ -11,6 +11,7 @@ import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ConversationAccess
 import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Draft
+import chat.papo.mobile.chat.EmbedForm
 import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.Located
 import chat.papo.mobile.chat.Message
@@ -20,7 +21,9 @@ import chat.papo.mobile.chat.checkLimits
 import chat.papo.mobile.chat.conversationAccess
 import chat.papo.mobile.chat.encodeMentions
 import chat.papo.mobile.chat.renderMentions
+import chat.papo.mobile.chat.toOutgoing
 import chat.papo.mobile.data.api.ApiException
+import chat.papo.mobile.data.api.OutgoingEmbed
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.data.ws.WsState
@@ -588,12 +591,7 @@ class ChatViewModel(
         val content = encodeMentions(text, pickedMentions, chat.users.value.values)
         val editing = s.editing
         if (editing == null) {
-            chat.enqueue(channelId, content, s.replyTo?.id, s.files)
-            pickedMentions.clear()
-            _state.update { it.copy(replyTo = null, files = emptyList(), attachProblem = null, error = null) }
-            replaceDraft("")
-            session.drafts.save(channelId, null)
-            session.drafts.flush()
+            enqueueComposer(content, emptyList())
             return
         }
         _state.update { it.copy(savingEdit = true, error = null) }
@@ -605,6 +603,31 @@ class ChatViewModel(
             }
             _state.update { it.copy(savingEdit = false) }
         }
+    }
+
+    /** Põe na fila de envio o que o compositor tem (resposta e arquivos) com [content] e [embeds], e o esvazia. */
+    private fun enqueueComposer(content: String, embeds: List<OutgoingEmbed>) {
+        val s = _state.value
+        chat.enqueue(channelId, content, s.replyTo?.id, s.files, embeds)
+        pickedMentions.clear()
+        _state.update { it.copy(replyTo = null, files = emptyList(), attachProblem = null, error = null) }
+        replaceDraft("")
+        session.drafts.save(channelId, null)
+        session.drafts.flush()
+    }
+
+    /**
+     * Envia o embed de [form] como uma mensagem, com o texto, a resposta e os arquivos que o compositor tem. Devolve false
+     * (nada sai, o compositor fica como está) se o formulário tem problema, se a conta não pode enviar (ou anexar, quando
+     * o embed leva uma imagem da galeria), se está editando ou se algum arquivo do compositor foi perdido.
+     */
+    fun sendEmbed(form: EmbedForm): Boolean {
+        val s = _state.value
+        if (s.editing != null || !access.value.send || s.files.any { it.unavailable }) return false
+        val embed = form.toOutgoing(s.files.mapTo(HashSet()) { it.name }, s.files) ?: return false
+        if (embed.files.isNotEmpty() && !access.value.attach) return false
+        enqueueComposer(encodeMentions(draft.text, pickedMentions, chat.users.value.values), listOf(embed))
+        return true
     }
 
     /** Manda de novo uma mensagem que falhou; a incerta só vai com [confirmedDuplicate]. */

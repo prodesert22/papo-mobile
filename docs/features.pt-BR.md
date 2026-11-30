@@ -138,6 +138,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
   regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
   mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
+- Envie um embed pelo menu do clipe com **Embed**: uma tela com todas as
+  partes de um cartão (título e o link dele, descrição, nome do site, cor,
+  autor com link e ícone, até 25 campos lado a lado ou não, imagem ou miniatura
+  por link ou da galeria, link de vídeo e rodapé), os limites do servidor
+  contados enquanto você digita e uma prévia ao vivo desenhada como o cartão da
+  conversa. O texto do campo de mensagem e os arquivos dele vão na mesma
+  mensagem. Imagens dadas por link não são carregadas pelo celular na prévia:
+  o servidor as baixa quando a mensagem é enviada. Um embed por mensagem.
 - Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
   celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
   nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão

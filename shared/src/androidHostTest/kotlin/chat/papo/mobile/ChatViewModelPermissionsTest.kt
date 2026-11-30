@@ -6,7 +6,10 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.ConversationAccess
 import chat.papo.mobile.chat.Draft
+import chat.papo.mobile.chat.EmbedForm
+import chat.papo.mobile.chat.EmbedFormMedia
 import chat.papo.mobile.data.api.MemoryCookieStore
+import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.ws.WsEvent
@@ -339,6 +342,62 @@ class ChatViewModelPermissionsTest {
         vm.submit()
         account.chat.outbox.first { it.isEmpty() }
         assertEquals(1, count("POST /messages"))
+    }
+
+    @Test
+    fun semPermissaoDeEnvioONaoEnviaEmbedTambem() = runTest {
+        channelsBody = channels(channel("c1", entries = entries(READERS, read = true)))
+        usersBody = users(user("me", roles = """[{"id":"$READERS","name":"Leitores"}]"""))
+        val account = account()
+        account.chat.sync()
+        runCurrent()
+        val vm = ChatViewModel(account.session, "c1")
+        vm.state.first { it.loadedOnce }
+        assertFalse(vm.access.value.send)
+
+        vm.type("oi")
+        assertFalse(vm.sendEmbed(EmbedForm(title = "t")))
+        flush(account)
+
+        assertEquals(emptyList(), account.chat.outbox.value)
+        assertEquals(0, count("POST /messages"))
+        assertEquals("oi", vm.draft.text)
+    }
+
+    @Test
+    fun embedComImagemDaGaleriaPedeAPermissaoDeAnexarMasSoComEnderecosNao() = runTest {
+        channelsBody = channels(channel("c1", entries = entries(READERS, read = true, send = true)))
+        usersBody = users(user("me", roles = """[{"id":"$READERS","name":"Leitores"}]"""))
+        val account = account()
+        account.chat.sync()
+        runCurrent()
+        val vm = ChatViewModel(account.session, "c1")
+        vm.state.first { it.loadedOnce }
+        val mine = vm.messages.first { list -> list.any { it.authorId == "me" } }.first { it.authorId == "me" }
+        assertTrue(vm.access.value.send)
+        assertFalse(vm.access.value.attach)
+
+        val picture = EmbedForm(title = "t", image = EmbedFormMedia(file = bytesFile("f.png", "image/png", byteArrayOf(1))))
+        assertFalse(vm.sendEmbed(picture))
+        assertEquals(emptyList(), account.chat.outbox.value)
+
+        // Um arquivo do compositor que o provedor perdeu segura o envio, e o formulário com problema também.
+        vm.addFiles(listOf(OutgoingFile("x.bin", "application/octet-stream", 1, open = { error("sumiu") }, unavailable = true)))
+        assertFalse(vm.sendEmbed(EmbedForm(title = "t")))
+        vm.removeFile(vm.state.value.files.single())
+        assertFalse(vm.sendEmbed(EmbedForm(color = "azul", title = "t")))
+
+        // Editando uma mensagem o compositor não manda embed.
+        vm.startEdit(mine)
+        assertFalse(vm.sendEmbed(EmbedForm(title = "t")))
+        vm.cancelContext()
+
+        // Com endereços só, e com o texto do compositor junto, vai.
+        vm.type("veja")
+        assertTrue(vm.sendEmbed(EmbedForm(title = "t", image = EmbedFormMedia(url = "https://a.test/i.png"))))
+        account.chat.outbox.first { it.isEmpty() }
+        assertEquals(1, count("POST /messages"))
+        assertEquals("", vm.draft.text)
     }
 
     // O que a conta pode

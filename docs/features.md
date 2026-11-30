@@ -138,6 +138,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   rotated (a picture taken upright is stored lying down, with a note to turn
   it) is rewritten upright when it is attached, so every app and the server's
   preview show it the right way; a photo over 20 MB is sent as it is.
+- Send an embed from the clip menu with **Embed**: a screen with every part of
+  a card (title and its link, description, site name, colour, author with link
+  and icon, up to 25 fields side by side or not, image or thumbnail from a
+  link or the gallery, video link and footer), the server's limits counted as
+  you type, and a live preview drawn like the card in the conversation. The
+  text in the message field and its files go in the same message. Pictures
+  given as a link are not loaded by the phone in the preview: the server
+  downloads them when the message is sent. One embed per message.
 - Take a photo from the clip menu with **Câmera**: it opens the phone's camera
   app, and the photo comes back as an attachment. The photo is kept only in
   memory until it is sent, never as a file on the phone, and may have up to

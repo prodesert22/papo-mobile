@@ -73,6 +73,8 @@ import chat.papo.mobile.ui.call.joinedVoiceChannel
 import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
+import chat.papo.mobile.ui.chat.EmbedEditorScreen
+import chat.papo.mobile.ui.chat.EmbedEditorViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
 import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
@@ -199,6 +201,13 @@ private data object LicensesRoute
 /** Configurações do canal [channelId] da conta [accountId] (nome e descrição); só para quem tem `manage_channels`. */
 @Serializable
 private data class ChannelSettingsRoute(val accountId: String, val channelId: String)
+
+/**
+ * O editor de embed da conversa [channelId] da conta [accountId]. [storeKey] é a chave do armazém da conversa
+ * ([ParkedChatStores.keyOf]): o editor usa o ViewModel dela para enviar e guarda o próprio formulário nele.
+ */
+@Serializable
+private data class EmbedEditorRoute(val accountId: String, val channelId: String, val storeKey: String)
 
 @Serializable
 private data object CallRoute
@@ -626,6 +635,23 @@ private fun Unlocked(
         }
         // ---- fim da trilha D ----
 
+        composable<EmbedEditorRoute> { entry ->
+            val route = entry.toRoute<EmbedEditorRoute>()
+            val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
+            val accountSession = sessions[route.accountId]
+            if (accountSession == null) {
+                LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
+            } else {
+                // Os dois ViewModels moram no armazém da conversa (o mesmo da tela de onde se veio), que o bloqueio esvazia.
+                val owner = remember(chatStores, route.storeKey) { chatStores.owner(route.storeKey) }
+                val chatViewModel = viewModel(viewModelStoreOwner = owner, key = route.storeKey) {
+                    ChatViewModel(accountSession, route.channelId, null, session.voiceRecording)
+                }
+                val editor = viewModel(viewModelStoreOwner = owner, key = "${route.storeKey}/embed") { EmbedEditorViewModel() }
+                EmbedEditorScreen(accountSession, chatViewModel, editor, onBack = { navController.popBackStack() })
+            }
+        }
+
         composable<NotificationsRoute> { entry ->
             val route = entry.toRoute<NotificationsRoute>()
             val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
@@ -890,6 +916,7 @@ private fun ParkedChatContent(
                 onOpenProfile = openProfile,
                 onOpenMembers = { membersScope.launch { members.open() } },
                 onOpenChannelSettings = { navController.navigate(ChannelSettingsRoute(accountId, chat.channelId)) },
+                onOpenEmbedEditor = { navController.navigate(EmbedEditorRoute(accountId, chat.channelId, storeKey)) },
                 active = active,
             )
         }

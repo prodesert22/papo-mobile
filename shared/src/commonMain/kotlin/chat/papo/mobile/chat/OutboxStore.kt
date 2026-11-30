@@ -1,5 +1,8 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.data.api.OutgoingEmbed
+import chat.papo.mobile.data.api.decodeEmbeds
+import chat.papo.mobile.data.api.encodeEmbeds
 import chat.papo.mobile.data.db.account.MetaQueries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,7 +21,8 @@ import kotlin.time.Instant
 /**
  * A fila de envio de uma conta no disco: as mensagens **sem anexos** que o usuário mandou e o servidor ainda não
  * confirmou, como uma lista em JSON na chave `outbox` da tabela `meta` do banco cifrado da conta. Anexos não
- * entram (o arquivo pode não existir mais ao reabrir): uma mensagem com anexo fica toda de fora, nunca só o texto.
+ * entram (o arquivo pode não existir mais ao reabrir): uma mensagem com anexo fica toda de fora, nunca só o texto. O
+ * mesmo vale para o embed que cita um arquivo escolhido na galeria; o embed só com URLs entra, junto do texto.
  *
  * Cada mudança da fila vai para o banco assim que o escritor fica livre, sempre o valor mais novo (um escritor por
  * vez, o que chegou no meio da gravação toma o lugar do que esperava). Não há atraso: a fila muda poucas vezes por
@@ -41,9 +45,9 @@ class OutboxStore(
     /** O que está guardado, como foi gravado (um [PendingStatus.Sending] continua [PendingStatus.Sending]). Vazio se o valor está estragado. */
     suspend fun load(): List<PendingMessage> = decode(withContext(io) { meta.get(KEY).executeAsOneOrNull() })
 
-    /** Guarda a fila inteira, sem as mensagens com anexo e só as [MAX_STORED] mais novas. */
+    /** Guarda a fila inteira, sem as mensagens com arquivo (anexo ou de embed) e só as [MAX_STORED] mais novas. */
     fun save(messages: List<PendingMessage>) {
-        val storable = messages.filter { it.files.isEmpty() }.takeLast(MAX_STORED)
+        val storable = messages.filter { it.uploads.isEmpty() }.takeLast(MAX_STORED)
         if (storable == latest) return
         latest = storable
         waiting.value = storable
@@ -122,14 +126,26 @@ class OutboxStore(
                 },
                 reason = failure?.reason?.name,
                 detail = failure?.detail?.take(MAX_DETAIL),
+                embeds = message.embeds.takeIf { it.isNotEmpty() }?.let { list -> encodeEmbeds(list.map { it.input }) },
             )
         }
 
         private fun Stored.toPending(): PendingMessage? {
             if (id.isEmpty() || id.length > MAX_ID || channel.isEmpty() || channel.length > MAX_ID) return null
             if (replyTo != null && (replyTo.isEmpty() || replyTo.length > MAX_ID)) return null
-            // Sem anexos, uma mensagem sem texto não existe.
-            if (content.isBlank() || content.length > MAX_CONTENT_CHARS) return null
+            val embedInputs = if (embeds == null) {
+                emptyList()
+            } else {
+                try {
+                    decodeEmbeds(embeds)
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+            }
+            // Nada guardado cita um arquivo: o que citava ficou de fora ao gravar, então isto é lixo.
+            if (embedInputs.size > MAX_EMBEDS_PER_MESSAGE || embedInputs.any { it.referencesFile }) return null
+            // Sem anexos nem embeds, uma mensagem sem texto não existe.
+            if ((content.isBlank() && embedInputs.isEmpty()) || content.length > MAX_CONTENT_CHARS) return null
             val enqueuedAt = try {
                 Instant.parse(at)
             } catch (_: IllegalArgumentException) {
@@ -142,7 +158,7 @@ class OutboxStore(
                 FAILED -> SendFailure.entries.firstOrNull { it.name == reason }?.let { PendingStatus.Failed(it, detail) } ?: PendingStatus.Uncertain
                 else -> return null
             }
-            return PendingMessage(id, channel, content, replyTo, emptyList(), enqueuedAt, status)
+            return PendingMessage(id, channel, content, replyTo, emptyList(), enqueuedAt, status, embeds = embedInputs.map { OutgoingEmbed(it) })
         }
     }
 
@@ -157,5 +173,7 @@ class OutboxStore(
         val state: String,
         val reason: String? = null,
         val detail: String? = null,
+        /** Os embeds como o campo `embeds` do envio ([encodeEmbeds]); ausente numa fila gravada antes dos embeds existirem. */
+        val embeds: String? = null,
     )
 }

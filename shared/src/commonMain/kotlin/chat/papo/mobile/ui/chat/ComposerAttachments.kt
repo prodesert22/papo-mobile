@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +72,7 @@ import chat.papo.mobile.resources.attach_badge_gif
 import chat.papo.mobile.resources.attach_file
 import chat.papo.mobile.resources.attach_camera
 import chat.papo.mobile.resources.attach_camera_in_call
+import chat.papo.mobile.resources.attach_embed
 import chat.papo.mobile.resources.attach_location_removed
 import chat.papo.mobile.resources.attach_photo_video
 import chat.papo.mobile.resources.attach_preview_open
@@ -110,7 +112,8 @@ private val NO_CAMERA_IN_CALL: StateFlow<Boolean> = MutableStateFlow(false)
  * de armazenamento), o seletor de arquivos e, com [onRecordVoice], a gravação de um áudio (que pede o microfone). [freeSlots]
  * são as vagas que restam na mensagem, o teto do seletor de fotos; o que passar disso é recusado com aviso por quem recebe
  * os arquivos. Sem [voiceAvailable] (o microfone é de uma chamada) o item de gravar aparece desligado, e com [cameraInCall]
- * (a câmera é da chamada) o da câmera também. [onCameraProblem] recebe o que impediu a foto de chegar.
+ * (a câmera é da chamada) o da câmera também. [onCameraProblem] recebe o que impediu a foto de chegar. Com [onEmbed] o menu
+ * leva também ao editor de embed.
  */
 @Composable
 internal fun AttachButton(
@@ -121,6 +124,7 @@ internal fun AttachButton(
     onRecordVoice: (() -> Unit)? = null,
     voiceAvailable: Boolean = true,
     cameraInCall: Boolean = false,
+    onEmbed: (() -> Unit)? = null,
 ) {
     val platform = LocalPlatformUi.current
     val pickMedia = platform.rememberMediaPicker(freeSlots, onFiles)
@@ -161,6 +165,16 @@ internal fun AttachButton(
                     pickFile()
                 },
             )
+            if (onEmbed != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.attach_embed)) },
+                    leadingIcon = { Icon(Icons.Filled.ViewAgenda, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onEmbed()
+                    },
+                )
+            }
             if (onRecordVoice != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(if (voiceAvailable) Res.string.attach_voice else Res.string.attach_voice_in_call)) },
@@ -299,7 +313,7 @@ private val SCRIM = Color.Black.copy(alpha = 0.55f)
 
 /** A prévia de [file] em [px]; esta função é a dona da imagem e a fecha ao trocar ou sair da composição. */
 @Composable
-private fun rememberPreview(file: OutgoingFile, px: Int): State<PlatformImage?> {
+internal fun rememberPreview(file: OutgoingFile, px: Int): State<PlatformImage?> {
     val image = produceState<PlatformImage?>(null, file, px) {
         value = try {
             file.preview(px)

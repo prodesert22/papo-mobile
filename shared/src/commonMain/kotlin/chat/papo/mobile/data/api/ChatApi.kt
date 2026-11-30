@@ -165,6 +165,10 @@ class ChatApi(private val client: PapoClient) {
      * do corpo já entregues ao motor HTTP e o total (null se o motor não o conhece: algum arquivo sem tamanho faz o
      * corpo sair em pedaços); quando o total é alcançado, o servidor pode ter recebido tudo. Sai do zero de novo se
      * o cliente repete o pedido. Lança [FileUnavailableException] se um arquivo não abre ou falha na leitura.
+     *
+     * [embeds] vão no campo `embeds`, um array JSON em texto ([encodeEmbeds]). O servidor lê `attachment_name` de um embed
+     * entre os arquivos do campo `attachments`, pelo nome do arquivo (e deixa de mostrá-lo como anexo): por isso os
+     * [OutgoingEmbed.files] seguem no mesmo campo, depois de [files].
      */
     suspend fun sendMessage(
         channelId: String,
@@ -172,6 +176,7 @@ class ChatApi(private val client: PapoClient) {
         replyTo: String?,
         files: List<OutgoingFile>,
         onProgress: ((sent: Long, total: Long?) -> Unit)? = null,
+        embeds: List<OutgoingEmbed> = emptyList(),
     ): MessageDto {
         val opened = OpenedFiles()
         try {
@@ -181,7 +186,8 @@ class ChatApi(private val client: PapoClient) {
                     append("channel_id", channelId)
                     if (content.isNotEmpty()) append("content", content)
                     replyTo?.let { append("reply_to", it) }
-                    files.forEach { file ->
+                    if (embeds.isNotEmpty()) append("embeds", encodeEmbeds(embeds.map { it.input }))
+                    (files + embeds.flatMap { it.files }).forEach { file ->
                         append(
                             "attachments",
                             ChannelProvider(file.size) { opened.open(file) },

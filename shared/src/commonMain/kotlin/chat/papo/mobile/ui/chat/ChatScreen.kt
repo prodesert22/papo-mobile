@@ -284,6 +284,8 @@ fun ChatScreen(
     onOpenMembers: () -> Unit,
     /** Abre as configurações do canal (nome e descrição). Só se oferece a quem tem `manage_channels` ([canManageChannels]). */
     onOpenChannelSettings: () -> Unit = {},
+    /** Abre o editor de embed (item **Embed** do clipe); sem ele o item não aparece. */
+    onOpenEmbedEditor: (() -> Unit)? = null,
     /**
      * A conversa está à vista. Com o painel dela fechado (a lista de canais por cima), ela segue montada mas não é lida:
      * mensagens novas contam como não lidas, nada é marcado como lido e o vídeo que tocava para.
@@ -889,6 +891,7 @@ fun ChatScreen(
                 voice = voice,
                 voiceOwner = viewModel.voiceOwner,
                 onSendVoice = viewModel::sendVoice,
+                onEmbed = onOpenEmbedEditor,
                 focusRequests = replyFocus,
                 pickedMentions = viewModel.picked,
             )
@@ -1260,6 +1263,7 @@ private fun Composer(
     voice: VoiceRecording?,
     voiceOwner: String,
     onSendVoice: () -> Unit,
+    onEmbed: (() -> Unit)?,
     /** Muda quando o campo deve receber o foco com o teclado aberto, como ao começar uma resposta. */
     focusRequests: Int,
     /** Os nomes escolhidos no autocompletar deste rascunho (username para id). */
@@ -1493,6 +1497,14 @@ private fun Composer(
                         },
                         voiceAvailable = !callActive,
                         cameraInCall = cameraInCall,
+                        onEmbed = onEmbed?.let {
+                            {
+                                // O teclado cede o lugar ao editor, que tem os próprios campos.
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                                it()
+                            }
+                        },
                     )
                 } else {
                     // O campo ocuparia o lugar do clipe: a folga mantém o recuo de quando ele existe.

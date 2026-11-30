@@ -16,6 +16,10 @@
   leaving comes back as unconfirmed, for you to send again or discard.
   Messages with files are still lost.
 - APNG emojis and images now animate, like GIFs.
+- New "Embed" item in the clip menu: a screen to build a card with every part
+  the server accepts (title, link, description, colour, author, fields,
+  image, thumbnail, video, footer), with the limits counted as you type and a
+  live preview that looks like the sent message.
 
 ## Fixes
 

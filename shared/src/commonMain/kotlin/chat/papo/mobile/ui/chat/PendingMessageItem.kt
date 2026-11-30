@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,9 +56,11 @@ import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.pendingContinuesGroup
 import chat.papo.mobile.chat.renderMentions
+import chat.papo.mobile.data.api.EmbedInput
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_unknown_user
+import chat.papo.mobile.resources.embed_pending_untitled
 import chat.papo.mobile.resources.outbox_cancel_send
 import chat.papo.mobile.resources.outbox_copy
 import chat.papo.mobile.resources.outbox_discard
@@ -198,8 +201,12 @@ private fun PendingMessageItem(
                     Spacer(Modifier.height(6.dp))
                     FileChip(file)
                 }
+                pending.embeds.forEach { embed ->
+                    Spacer(Modifier.height(6.dp))
+                    EmbedChip(embed.input)
+                }
             }
-            if (pending.status == PendingStatus.Sending && pending.files.isNotEmpty()) {
+            if (pending.status == PendingStatus.Sending && pending.uploads.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 val bar = Modifier.widthIn(max = 280.dp).fillMaxWidth()
                 val progress = pending.progress
@@ -230,7 +237,7 @@ private fun StatusLine(pending: PendingMessage) {
 @Composable
 private fun statusText(pending: PendingMessage): String = when (val status = pending.status) {
     PendingStatus.Queued -> stringResource(Res.string.outbox_queued)
-    PendingStatus.Sending -> pending.progress?.takeIf { pending.files.isNotEmpty() }
+    PendingStatus.Sending -> pending.progress?.takeIf { pending.uploads.isNotEmpty() }
         ?.let { stringResource(Res.string.outbox_sending_progress, "${(it * 100).toInt()}%") }
         ?: stringResource(Res.string.outbox_sending)
     is PendingStatus.Failed -> when (status.reason) {
@@ -284,6 +291,26 @@ private fun FileChip(file: OutgoingFile) {
             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             file.size?.let { Text(formatBytes(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+    }
+}
+
+/** Um embed em saída: só o título (ou, sem ele, o começo da descrição, o autor ou o rodapé); o cartão de verdade vem do servidor. */
+@Composable
+private fun EmbedChip(embed: EmbedInput) {
+    val summary = listOf(embed.title, embed.description, embed.author?.name, embed.footer?.text)
+        .firstNotNullOfOrNull { it?.lineSequence()?.firstOrNull { line -> line.isNotBlank() } }
+        ?: stringResource(Res.string.embed_pending_untitled)
+    Row(
+        Modifier
+            .widthIn(max = 320.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.ViewAgenda, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(summary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     }
 }
 

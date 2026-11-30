@@ -2,6 +2,7 @@ package chat.papo.mobile.chat
 
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.FileUnavailableException
+import chat.papo.mobile.data.api.OutgoingEmbed
 import chat.papo.mobile.data.api.OutgoingFile
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import kotlinx.coroutines.CancellationException
@@ -65,7 +66,8 @@ sealed interface PendingStatus {
 /**
  * Uma mensagem em saída. [content] já vem aparado e com as menções no formato do servidor.
  * [progress] vai de 0 a 1 enquanto ela sai com anexos; null quando não há o que medir (sem anexos,
- * ou com algum de tamanho desconhecido: a tela mostra uma barra indeterminada).
+ * ou com algum de tamanho desconhecido: a tela mostra uma barra indeterminada). [embeds] são os embeds customizados
+ * que saem com ela; uma mensagem só de embed tem [content] vazio.
  */
 data class PendingMessage(
     val localId: String,
@@ -76,9 +78,13 @@ data class PendingMessage(
     val enqueuedAt: Instant,
     val status: PendingStatus = PendingStatus.Queued,
     val progress: Float? = null,
+    val embeds: List<OutgoingEmbed> = emptyList(),
 ) {
     /** Pode já existir no servidor sem o app saber: é a única que uma mensagem recebida pode confirmar. */
     internal val mayExist: Boolean get() = status == PendingStatus.Sending || status == PendingStatus.Uncertain
+
+    /** Tudo o que sobe no corpo do envio: os anexos e os arquivos que os embeds citam. */
+    val uploads: List<OutgoingFile> get() = if (embeds.isEmpty()) files else files + embeds.flatMap { it.files }
 }
 
 /**
@@ -112,7 +118,9 @@ private val CLOCK_SKEW = 5.minutes
  * conteúdo aparado, mesma resposta e mesmo número de anexos. Só conta quem pode já existir no servidor
  * (enviando ou incerta). [createdAt], quando dado, descarta mensagens criadas antes do envio: serve a
  * páginas lidas do histórico, onde há mensagens antigas iguais; no evento de tempo real fica null.
- * [pending] está na ordem em que as mensagens foram enfileiradas.
+ * [pending] está na ordem em que as mensagens foram enfileiradas. Os embeds não entram na comparação: os do servidor
+ * incluem os de link que ele extrai do texto, e os arquivos que um embed cita não voltam como anexo da mensagem
+ * (`it.files` conta só os anexos de verdade), então a mensagem só de embed casa pelo canal, pelo texto vazio e pela hora.
  */
 fun matchPending(
     pending: List<PendingMessage>,
@@ -202,9 +210,15 @@ class Outbox(
     }
 
     /** Põe a mensagem no fim da fila do canal; ela sai assim que chegar a vez. Devolve o id local dela. */
-    fun enqueue(channelId: String, content: String, replyToId: String?, files: List<OutgoingFile>): String {
+    fun enqueue(
+        channelId: String,
+        content: String,
+        replyToId: String?,
+        files: List<OutgoingFile>,
+        embeds: List<OutgoingEmbed> = emptyList(),
+    ): String {
         // Aleatório: o id também vai para o disco, e um contador que recomeça a cada sessão repetiria os de antes.
-        val entry = PendingMessage("local-${Uuid.random()}", channelId, content.trim(), replyToId, files, now())
+        val entry = PendingMessage("local-${Uuid.random()}", channelId, content.trim(), replyToId, files, now(), embeds = embeds)
         _pending.update { it + entry }
         persist()
         pump(channelId)
@@ -290,10 +304,10 @@ class Outbox(
         val id = entry.localId
         val upload = UploadProgress()
         // Com todos os tamanhos conhecidos o corpo tem total e a barra começa em zero; senão ela fica indeterminada (null).
-        update(id) { it.copy(status = PendingStatus.Sending, progress = if (it.files.isEmpty() || it.files.any { f -> f.size == null }) null else 0f) }
+        update(id) { it.copy(status = PendingStatus.Sending, progress = if (it.uploads.isEmpty() || it.uploads.any { f -> f.size == null }) null else 0f) }
         // O disco precisa dizer "saindo" antes de o primeiro byte sair: se o processo morrer no meio do envio, a próxima
-        // sessão não pode achar a mensagem ainda na fila e mandá-la de novo. Com anexos nada vai ao disco.
-        if (entry.files.isEmpty()) store?.flush()
+        // sessão não pode achar a mensagem ainda na fila e mandá-la de novo. Com arquivos (anexos ou de embed) nada vai ao disco.
+        if (entry.uploads.isEmpty()) store?.flush()
         // Enquanto o disco gravava, o usuário pode ter retirado a mensagem, ou o tempo real a ter confirmado: não há mais o que mandar.
         if (find(id)?.status != PendingStatus.Sending) return
         try {
@@ -302,7 +316,7 @@ class Outbox(
                 val job = async(start = CoroutineStart.LAZY) {
                     deliver(entry) { sent, total ->
                         upload.record(sent, total)
-                        if (entry.files.isNotEmpty()) publishProgress(id, upload)
+                        if (entry.uploads.isNotEmpty()) publishProgress(id, upload)
                     }
                 }
                 flights[id] = Flight(job)

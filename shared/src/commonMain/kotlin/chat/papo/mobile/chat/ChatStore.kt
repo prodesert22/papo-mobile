@@ -14,6 +14,7 @@ import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.api.MessageDto
 import chat.papo.mobile.data.api.MessageListResponse
+import chat.papo.mobile.data.api.OutgoingEmbed
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoJson
 import chat.papo.mobile.data.api.ReactionRequest
@@ -792,8 +793,8 @@ class ChatStore(
     suspend fun flushOutbox() = queue.flush()
 
     /** Põe a mensagem na fila de envio do canal, que segue mesmo se a tela sair. Devolve o id local dela. */
-    fun enqueue(channelId: String, content: String, replyTo: String?, files: List<OutgoingFile>): String =
-        queue.enqueue(channelId, content, replyTo, files)
+    fun enqueue(channelId: String, content: String, replyTo: String?, files: List<OutgoingFile>, embeds: List<OutgoingEmbed> = emptyList()): String =
+        queue.enqueue(channelId, content, replyTo, files, embeds)
 
     /** Manda de novo o que falhou. Uma mensagem incerta só vai com [confirmedDuplicate]: ela pode sair duplicada. */
     fun retry(localId: String, confirmedDuplicate: Boolean = false): Boolean = queue.retry(localId, confirmedDuplicate)
@@ -803,7 +804,7 @@ class ChatStore(
 
     private suspend fun deliver(message: PendingMessage, onProgress: (sent: Long, total: Long?) -> Unit) {
         val sent = reportingForbidden {
-            api.sendMessage(message.channelId, message.content, message.replyToId, message.files, onProgress)
+            api.sendMessage(message.channelId, message.content, message.replyToId, message.files, onProgress, message.embeds)
         }
         retention.recentConversations()
         val away = storing(listOf(sent.id)) {
