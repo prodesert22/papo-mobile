@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -65,6 +66,7 @@ import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.rail_add
 import chat.papo.mobile.resources.rail_mentions
 import chat.papo.mobile.resources.rail_settings
+import chat.papo.mobile.resources.rail_settings_update
 import chat.papo.mobile.resources.rail_unread
 import chat.papo.mobile.resources.security_alert_body
 import chat.papo.mobile.resources.security_alert_dismiss
@@ -76,6 +78,7 @@ import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.components.AccountAvatar
 import chat.papo.mobile.ui.notifications.ServerMuteMenu
 import chat.papo.mobile.ui.theme.LocalPapoColors
+import chat.papo.mobile.update.UpdateCheck
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
@@ -96,8 +99,11 @@ fun HomeScreen(
     /** Troca rápida de conversa; vale para todas as contas, não só a ativa. */
     onSwitch: () -> Unit,
     onAppSettings: () -> Unit,
+    /** O aviso de nova versão: a faixa abaixo do cabeçalho da conta e o ponto no ícone de configurações. */
+    updates: UpdateCheck,
     content: @Composable (Account) -> Unit,
 ) {
+    val updateState by updates.state.collectAsStateWithLifecycle()
     val accounts by session.accounts.accounts.collectAsStateWithLifecycle()
     val activeId by session.accounts.activeId.collectAsStateWithLifecycle()
     val alerts by session.accounts.securityAlerts.collectAsStateWithLifecycle()
@@ -113,6 +119,7 @@ fun HomeScreen(
             onSelect = { session.accounts.select(it.id) },
             onAdd = onAddServer,
             onSettings = onAppSettings,
+            settingsDot = updateState.showDot,
         )
         if (active != null) {
             Column(
@@ -140,6 +147,7 @@ fun HomeScreen(
                         error = true,
                     )
                 } else {
+                    updateState.banner?.let { UpdateBanner(it, onDismiss = updates::dismiss) }
                     if (active.id in alerts) {
                         Notice(
                             title = stringResource(Res.string.security_alert_title),
@@ -165,6 +173,7 @@ private fun AccountRail(
     onSelect: (Account) -> Unit,
     onAdd: () -> Unit,
     onSettings: () -> Unit,
+    settingsDot: Boolean,
 ) {
     val colors = LocalPapoColors.current
     val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
@@ -191,7 +200,12 @@ private fun AccountRail(
                 RailAction(Icons.Filled.Add, stringResource(Res.string.rail_add), onAdd)
             }
         }
-        RailAction(Icons.Filled.Settings, stringResource(Res.string.rail_settings), onSettings)
+        RailAction(
+            Icons.Filled.Settings,
+            stringResource(if (settingsDot) Res.string.rail_settings_update else Res.string.rail_settings),
+            onSettings,
+            dot = settingsDot,
+        )
     }
 }
 
@@ -279,7 +293,7 @@ private fun RailItem(account: Account, accountSession: AccountSession?, selected
 }
 
 @Composable
-private fun RailAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RailAction(icon: ImageVector, label: String, onClick: () -> Unit, dot: Boolean = false) {
     val colors = LocalPapoColors.current
     Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
         Box(
@@ -287,6 +301,18 @@ private fun RailAction(icon: ImageVector, label: String, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = colors.onRail)
+        }
+        // Fora do círculo recortado, para o ponto não ser cortado; o anel na cor do trilho o separa do botão.
+        if (dot) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(x = 16.dp, y = (-16).dp)
+                    .size(14.dp)
+                    .background(colors.rail, CircleShape)
+                    .padding(2.dp)
+                    .background(colors.accent, CircleShape),
+            )
         }
     }
 }

@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.User
-import chat.papo.mobile.chat.webhookAvatarId
+import chat.papo.mobile.chat.AvatarSource
+import chat.papo.mobile.chat.avatarSourceOf
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_app_badge
 import chat.papo.mobile.resources.chat_app_badge_description
@@ -58,9 +59,10 @@ fun AuthorAvatar(
 }
 
 /**
- * Avatar do autor de uma mensagem de webhook. A imagem só vem do servidor da conta e só quando [avatarUrl] é o
- * caminho do próprio webhook (ver [webhookAvatarId]); com qualquer outra coisa, ou sem imagem, ficam as iniciais de
- * [name] sobre a cor dele, como o avatar de quem não tem foto, para que autores de pontes continuem distinguíveis.
+ * Avatar do autor de uma mensagem de webhook. A imagem vem do servidor da conta, quando [avatarUrl] é o caminho do próprio
+ * webhook (ver [webhookAvatarId]), ou de uma CDN da lista fixa de [externalAvatarUrl], pelo cache de mídia da conta; com
+ * qualquer outra coisa, ou se a busca falha, ficam as iniciais de [name] sobre a cor dele, como o avatar de quem não tem foto,
+ * para que autores de pontes continuem distinguíveis.
  */
 @Composable
 fun WebhookAvatar(
@@ -71,14 +73,20 @@ fun WebhookAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
-    val avatarId = remember(webhookId, avatarUrl) { webhookAvatarId(webhookId, avatarUrl) }
-    // O cache de mídia não serve aqui: o caminho não tem versão, e uma imagem já guardada nunca chamaria o servidor.
-    val image = produceState<ImageBitmap?>(null, session, avatarId) {
+    val source = remember(webhookId, avatarUrl) { avatarSourceOf(null, webhookId, avatarUrl) }
+    val image = produceState<ImageBitmap?>(null, session, source) {
         value = null
-        if (avatarId == null) return@produceState
-        // Primeiro o que já está guardado, sem esperar a rede; depois a resposta do servidor desta sessão.
-        value = decodeAvatar { session.webhookAvatars.cached(avatarId) }
-        value = decodeAvatar { session.webhookAvatars.get(avatarId) }
+        when (source) {
+            is AvatarSource.Webhook -> {
+                // O cache de mídia sozinho não serve: o caminho não tem versão, e uma imagem já guardada nunca chamaria o servidor.
+                // Primeiro o que já está guardado, sem esperar a rede; depois a resposta do servidor desta sessão.
+                value = decodeAvatar { session.webhookAvatars.cached(source.webhookId) }
+                value = decodeAvatar { session.webhookAvatars.get(source.webhookId) }
+            }
+            // O endereço leva o hash da imagem, então o que está guardado vale: o cache só busca o que falta, uma vez.
+            is AvatarSource.External -> value = decodeAvatar { session.externalAvatars?.get(source.url) }
+            is AvatarSource.User, null -> Unit
+        }
     }
     val bitmap = image.value
     // A cor de fundo é só das iniciais: uma imagem com transparência mostra o que está atrás dela.

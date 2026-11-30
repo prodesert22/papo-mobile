@@ -19,7 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Monta, à mão, os bytes de um JPEG com o EXIF que cada teste pede. Nada aqui lê o que o código de produção lê. */
-private object Jpeg {
+internal object Jpeg {
     private const val LATITUDE = 2
     private const val LONGITUDE = 4
 
@@ -49,6 +49,17 @@ private object Jpeg {
             gpsTags.fold(u16(gpsTags.size, little)) { bytes, tag -> bytes + entry(tag, 0, little) } + u32(0, little)
         }
         return header + ifd0 + gps
+    }
+
+    /**
+     * O bloco TIFF com o fabricante e a orientação [value] no IFD0 (ou só a orientação, se [first]); a etiqueta é de tipo [type]
+     * com [count] valores, e o valor curto fica no começo do campo de 4 bytes, como o padrão manda nos dois sentidos de byte.
+     */
+    fun orientationTiff(little: Boolean, value: Int, type: Int = 3, count: Int = 1, first: Boolean = false, magic: Int = 42): ByteArray {
+        val header = (if (little) "II".encodeToByteArray() else "MM".encodeToByteArray()) + u16(magic, little) + u32(8, little)
+        val orientation = u16(0x0112, little) + u16(type, little) + u32(count, little) + u16(value, little) + u16(0, little)
+        val entries = if (first) orientation else entry(0x010F, 0, little) + orientation
+        return header + u16(if (first) 1 else 2, little) + entries + u32(0, little)
     }
 
     fun segment(marker: Int, payload: ByteArray) = byteArrayOf(0xFF.toByte(), marker.toByte()) + u16(payload.size + 2, false) + payload

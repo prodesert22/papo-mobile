@@ -15,8 +15,24 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!--
+        Notificações em segundo plano (opção desligada por padrão): o serviço mantém o tempo real com o app fora da tela;
+        o receptor o sobe de novo depois de reiniciar o aparelho ou atualizar o app; o pedido de isenção da bateria é feito
+        pela própria pessoa, na tela da opção, e o app não muda nada sozinho.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- O item Câmera dos anexos só aparece se há um aplicativo que tire fotos; no Android 11 em diante a consulta precisa ser declarada. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".PapoApplication"
@@ -44,10 +60,12 @@
         </activity>
 
         <!--
-            Push (FCM). Com o app em segundo plano ou fechado o Android mostra sozinho a notificação que o servidor manda,
-            e para isso usa os valores abaixo no lugar dos do app: o canal global (criado ao abrir o app, em
-            AndroidSystemNotifier.ensurePushChannel; o id repete PUSH_CHANNEL_ID), o ícone e a cor. O toque abre a MainActivity
-            com os dados da mensagem como extras. Sem o google-services.json o serviço nunca é chamado.
+            Push (FCM). Com o app em segundo plano ou fechado quem mostra a notificação que o servidor manda é o próprio app
+            (PapoMessagingService.handleIntent), com "Marcar como lida" e "Responder"; se ele não puder, o Android a mostra
+            sozinho. Nos dois casos valem os valores abaixo: o canal global (criado ao abrir o app, em
+            AndroidSystemNotifier.ensurePushChannel; o id repete PUSH_CHANNEL_ID), o ícone e a cor (o app lê a cor daqui
+            pelo mesmo recurso). O toque abre a MainActivity com os dados da mensagem como extras. Sem o google-services.json o
+            serviço nunca é chamado.
         -->
         <service
             android:name=".PapoMessagingService"
@@ -66,11 +84,61 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/push_notification_color" />
 
+        <!--
+            Recebe "Marcar como lida" e "Responder" das notificações que o app monta. Não é exportado: só os PendingIntent
+            do próprio app chegam aqui, e o que vem no Intent é conferido antes de qualquer uso.
+        -->
+        <receiver
+            android:name="chat.papo.mobile.platform.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!--
+            Faz "Marcar como lida" e "Responder" quando só a digital abre a sessão (o app bloqueado, sem sessão): transparente,
+            sem conteúdo, fora dos recentes, sem histórico e numa tarefa própria, para não trazer o app à frente nem ficar na
+            pilha dele. Não é exportada: só os PendingIntent do próprio app chegam aqui.
+        -->
+        <activity
+            android:name="chat.papo.mobile.platform.NotificationActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="chat.papo.mobile.notification_action"
+            android:theme="@style/Theme.Papo.Invisible" />
+
         <!-- Mantém a chamada com o app fora da tela; cada uso só é ativado quando começa. -->
         <service
             android:name="chat.papo.mobile.platform.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera|mediaProjection" />
+
+        <!--
+            Mantém o tempo real ligado com o app fora da tela quando a pessoa liga as notificações em segundo plano. O tipo
+            remoteMessaging existe a partir do Android 14; antes, o atributo é ignorado e o serviço roda sem tipo.
+        -->
+        <service
+            android:name="chat.papo.mobile.platform.BackgroundSyncService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <!--
+            Segura o processo do app enquanto a câmera do sistema tira a foto pedida pelo menu de anexos: a foto só existe na
+            memória do app, e sem isto o sistema pode matá-lo com a câmera na frente. O tipo shortService existe a partir do
+            Android 14 (cerca de três minutos); antes, o atributo é ignorado e o serviço roda sem tipo.
+        -->
+        <service
+            android:name="chat.papo.mobile.platform.PhotoCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <!-- Sobe o serviço depois de reiniciar o aparelho ou atualizar o app. Não é exportado: só o sistema o chama. -->
+        <receiver
+            android:name="chat.papo.mobile.platform.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!--
             Entrega a outros aplicativos o que o visualizador compartilha, direto da memória (sem arquivo em disco).
@@ -79,6 +147,16 @@
         <provider
             android:name="chat.papo.mobile.platform.SharedMediaProvider"
             android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!--
+            Recebe, na memória, a foto que o aplicativo de câmera do sistema tira para o anexo Câmera. Não é exportado: só escreve
+            quem o sistema autorizou naquela captura (a concessão é só de escrita), e só no endereço da captura em curso.
+        -->
+        <provider
+            android:name="chat.papo.mobile.platform.PhotoCaptureProvider"
+            android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

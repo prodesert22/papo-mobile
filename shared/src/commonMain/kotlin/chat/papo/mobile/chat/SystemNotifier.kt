@@ -2,6 +2,7 @@ package chat.papo.mobile.chat
 
 import chat.papo.mobile.core.parseInstant
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Uma conversa é um canal ou uma conversa direta; muda o canal do Android em que a notificação sai e o título dela. */
@@ -30,6 +31,35 @@ data class NotificationLine(
     val authorKey: String? = null,
     /** A imagem do autor, se o app a tinha a tempo; sem ela quem mostra usa a inicial do nome. */
     val avatar: NotificationAvatar? = null,
+    /** É uma resposta do próprio usuário, dada pela notificação: quem mostra a põe como "Você", sem imagem. */
+    val fromMe: Boolean = false,
+    /**
+     * O id da mensagem desta linha (na resposta do próprio usuário, o id local dela); quem mostra o guarda na notificação para
+     * saber, quando um push da mesma conversa chega, se a mensagem já está nela. Nulo onde a linha não vem de uma mensagem.
+     */
+    val messageId: String? = null,
+)
+
+/**
+ * De onde vem o ícone grande da notificação (a versão recolhida): a imagem, ou, sem ela, as iniciais de [text] numa cor
+ * que só depende de [colorSeed], como no resto do app. Quem mostra decodifica e desenha; nada disso vai para o disco.
+ */
+sealed interface NotificationIcon {
+    data class Image(val avatar: NotificationAvatar) : NotificationIcon
+
+    data class Initials(val text: String, val colorSeed: String) : NotificationIcon
+}
+
+/**
+ * O que a notificação diz da conta, lido a cada troca porque o usuário pode mudar o rótulo e o servidor, o nome e o ícone.
+ * [serverName] é o nome da conta como o app a mostra (o rótulo que o usuário deu, ou o nome do servidor).
+ */
+data class NotificationAccountInfo(
+    val serverName: String,
+    val serverIcon: NotificationAvatar?,
+    val username: String,
+    /** Há mais de uma conta no aparelho: só então o `@usuário` entra na notificação. */
+    val multipleAccounts: Boolean,
 )
 
 /**
@@ -57,7 +87,31 @@ data class ConversationNotification(
     /** Menções não lidas da conversa (em conversa direta, as mensagens não lidas). Com 1 ou mais, a notificação conta no selo. */
     val mentionCount: Int,
     val target: NotificationTarget,
+    /** O título da conversa: `Servidor #canal`, ou o nome da pessoa numa conversa direta (ver [notificationHeading]). */
+    val heading: String,
+    /** O texto pequeno: o servidor (conversa direta) e/ou o `@usuário` (só com mais de uma conta); nulo se não há. */
+    val subText: String?,
+    /** O ícone grande da versão recolhida: o do servidor num canal, a foto da pessoa numa conversa direta. */
+    val largeIcon: NotificationIcon,
+    /** Como o próprio usuário aparece nas respostas dadas pela notificação ("Você"). */
+    val selfName: String,
+    /** A conta pode, com certeza, enviar nesta conversa: só então a notificação oferece "Responder" (ver [offersReply]). */
+    val canReply: Boolean,
+    /**
+     * Toca e vibra. Falso numa troca que só atualiza o que já está na barra (a foto que chegou depois, uma resposta
+     * dada ou a notificação que voltou depois de uma falha): o canal já avisou da mensagem.
+     */
+    val alert: Boolean,
+    /** A foto da própria conta, para as respostas dadas pela notificação; sem ela o sistema desenha a inicial de [selfName]. */
+    val selfAvatar: NotificationAvatar? = null,
 )
+
+/**
+ * O começo da marca (`tag`) que o servidor põe na notificação de push de cada mensagem da conversa [conversationId], quando o
+ * Android mostra o push sozinho: `papo:<canal>:<mensagem>`. Cada mensagem tem a sua. A notificação que o app monta de um push
+ * é uma por conversa ([pushTag]); [isPushTagOf] acha as duas.
+ */
+fun pushTagPrefix(conversationId: String): String = "papo:$conversationId:"
 
 /**
  * Notificações do sistema (a área de notificações do aparelho). A implementação mora na plataforma, e quem decide se
@@ -73,6 +127,50 @@ interface SystemNotifier {
 
     /** Tira a notificação da conversa [conversationId] da conta [accountId], se existe. */
     fun cancelConversation(accountId: String, conversationId: String)
+
+    /**
+     * Tira as notificações de push da conversa [conversationId], a que o app montou ([postPush], marcada com [pushTag]) e as
+     * que o Android mostrou sozinho ([pushTagPrefix]). O push não diz de que conta é: vale para a conversa com esse id, e o
+     * mesmo id em outra conta só existiria no mesmo servidor, onde é a mesma conversa.
+     */
+    fun cancelPushes(accountId: String, conversationId: String)
+
+    /**
+     * Mostra a notificação de um push de mensagem, no lugar do aviso que o Android mostraria sozinho, com "Marcar como
+     * lida" e "Responder". Uma notificação por conversa ([pushTag]): se a conversa já tem a notificação na barra, a mensagem
+     * entra nela como mais uma linha (até [NotificationDispatcher.MAX_LINES]) e toca de novo. Roda sem sessão e até com o app
+     * bloqueado: só lê o que o push traz, o que a própria notificação já mostra e as escolhas de privacidade que não são dados
+     * de conta (nada é guardado fora da notificação). [variant] diz por onde os botões chegam ao app. Sem permissão, não faz nada.
+     *
+     * Uma conversa que o app já avisou ([post]) não ganha uma segunda notificação: com uma só notificação do app para a conversa
+     * (uma conta) a mensagem do push entra nela, ou, se ela já tem a mensagem, nada acontece; com mais de uma (duas contas do
+     * mesmo servidor no mesmo canal) o push não sabe de que conta é e mostra a dele ([placePush]). Quando [post] vem depois, a
+     * notificação do app substitui a do push e traz as linhas dela que o app ainda não tem ([carryPushLines]).
+     */
+    suspend fun postPush(push: PushNotification, variant: ActionVariant)
+
+    /**
+     * Refaz, sem tocar de novo, a linha que [postPush] acabou de pôr e o cabeçalho da notificação com o que uma sessão sabe da
+     * conversa ([detail]): título "Servidor #canal", foto do servidor e a foto e o nome de quem escreveu. Só troca a
+     * notificação que ainda está na barra e cuja linha mais nova é a deste push: se a pessoa já a tocou ou a dispensou, ou outro
+     * push a trocou, não faz nada. Se o push entrou na notificação do app, refaz só a linha dele ali. Com o conteúdo das
+     * notificações escondido não muda nada.
+     */
+    suspend fun refinePush(push: PushNotification, detail: PushDetail)
+
+    /**
+     * O app bloqueou e a sessão vai fechar: troca, nas notificações que estão na barra, o caminho de "Marcar como lida" e
+     * de "Responder" para [ActionVariant.Activity], sem tocar de novo. Sem sessão o botão não age sozinho: ele pede a
+     * digital e só então age. As notificações que já usam esse caminho ficam como estão.
+     */
+    fun moveActionsToUnlock()
+
+    /**
+     * Repõe, sem tocar, as notificações da conversa [conversationId] (a do app da conta [accountId], se informada, e as de
+     * push) como estão: depois de uma resposta que não saiu o campo de resposta do Android fica "enviando" até a
+     * notificação ser trocada. Com [failure], as notificações de push passam a mostrar esse texto no lugar da mensagem.
+     */
+    fun restoreConversation(accountId: String?, conversationId: String, failure: String? = null)
 
     /** Tira todas as notificações da conta [accountId]; os canais dela continuam. */
     fun cancelAccount(accountId: String)
@@ -113,6 +211,10 @@ data class NotificationTexts(
     val unknownUser: String,
     /** Mensagem sem texto nem anexo (só um embed, por exemplo). */
     val emptyMessage: String,
+    /** Quem aparece como autor da resposta dada pela notificação. */
+    val you: String,
+    /** No lugar do texto de uma resposta que não saiu; não repete o que a pessoa escreveu. */
+    val replyFailed: String,
 )
 
 /**
@@ -144,7 +246,25 @@ data class NotificationOpen(
             createdAt: String?,
             approximate: Boolean,
         ): NotificationOpen? {
-            if (accountId == null || conversationId == null || !isSafeId(accountId) || !isSafeId(conversationId)) return null
+            if (accountId == null || !isSafeId(accountId)) return null
+            return parseConversation(accountId, conversationId, messageId, createdAt, approximate)
+        }
+
+        /**
+         * Como [parse], para o que o botão de um push traz: sem conta (o push não diz de que servidor nem de que usuário é),
+         * que se escolhe quando a ação roda. Os ids e o instante passam pela mesma conferência.
+         */
+        fun parseOfPush(conversationId: String?, messageId: String?, createdAt: String?, approximate: Boolean): NotificationOpen? =
+            parseConversation(null, conversationId, messageId, createdAt, approximate)
+
+        private fun parseConversation(
+            accountId: String?,
+            conversationId: String?,
+            messageId: String?,
+            createdAt: String?,
+            approximate: Boolean,
+        ): NotificationOpen? {
+            if (conversationId == null || !isSafeId(conversationId)) return null
             val instant = createdAt?.takeIf { it.length <= MAX_INSTANT && parseInstant(it) != null }
             val target = if (messageId != null && isSafeId(messageId) && instant != null) {
                 NotificationTarget(messageId, instant, approximate)
@@ -155,13 +275,42 @@ data class NotificationOpen(
         }
 
         /**
-         * Lê o toque numa notificação de push, que só traz o id do canal ou da conversa direta (`channel_id`). O que vem
-         * de fora não é confiável: um id fora do formato dos ids do servidor invalida o pedido (null). A mensagem não
-         * entra: o push não diz quando ela foi criada, e abrir uma mensagem pede o instante, então só a conversa abre.
+         * Lê o toque numa notificação de push, que traz o id do canal ou da conversa direta (`channel_id`) e, se o servidor
+         * o mandou, o da mensagem (`message_id`). O que vem de fora não é confiável: um canal fora do formato dos ids do
+         * servidor invalida o pedido (null).
+         *
+         * O push não diz quando a mensagem foi criada, e abrir uma mensagem pede o instante. O que ele tem é a hora em que o
+         * FCM o enviou ([sentAtMillis], `google.sent_time`), um pouco depois da mensagem: serve de instante aproximado,
+         * como o da linha da caixa de notificações (ver `ChatStore.locate`). Sem mensagem de id válido, ou sem hora
+         * plausível (depois de [PLAUSIBLE_FROM_MILLIS] e, no máximo, [MAX_AHEAD_MILLIS] à frente de [nowMillis]), abre só
+         * a conversa. A hora ganha [SKEW_MILLIS] de folga, para um relógio do servidor um pouco adiantado não deixar a
+         * mensagem fora da página que a procura.
          */
-        fun fromPush(channelId: String?): NotificationOpen? =
-            channelId?.takeIf(::isSafeId)?.let { NotificationOpen(accountId = null, conversationId = it, target = null) }
+        fun fromPush(
+            channelId: String?,
+            messageId: String? = null,
+            sentAtMillis: Long? = null,
+            nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+        ): NotificationOpen? {
+            val conversation = channelId?.takeIf(::isSafeId) ?: return null
+            val sent = sentAtMillis?.takeIf { it in PLAUSIBLE_FROM_MILLIS..(nowMillis + MAX_AHEAD_MILLIS) }
+            val target = if (messageId != null && isSafeId(messageId) && sent != null) {
+                NotificationTarget(messageId, Instant.fromEpochMilliseconds(sent + SKEW_MILLIS).toString(), approximate = true)
+            } else {
+                null
+            }
+            return NotificationOpen(accountId = null, conversationId = conversation, target = target)
+        }
 
-        private fun isSafeId(value: String?): Boolean = value != null && value.length <= MAX_ID && safeId.matches(value)
+        /** 2020-01-01: antes disso não havia este app nem este servidor, então uma hora menor é lixo, não um envio. */
+        private const val PLAUSIBLE_FROM_MILLIS = 1_577_836_800_000L
+
+        /** Quanto uma hora de envio pode estar à frente do relógio do aparelho (relógios diferentes) sem deixar de valer. */
+        private const val MAX_AHEAD_MILLIS = 5 * 60 * 1000L
+
+        internal const val SKEW_MILLIS = 2_000L
+
+        /** [value] tem o formato dos ids do servidor (sem isso, nada que vem de fora vira endereço, marca ou extra). */
+        internal fun isSafeId(value: String?): Boolean = value != null && value.length <= MAX_ID && safeId.matches(value)
     }
 }

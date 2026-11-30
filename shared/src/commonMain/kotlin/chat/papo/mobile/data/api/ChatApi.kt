@@ -20,8 +20,13 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
+import chat.papo.mobile.media.withoutLocation
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -170,7 +175,7 @@ class ChatApi(private val client: PapoClient) {
     ): MessageDto {
         val opened = OpenedFiles()
         try {
-            return http.submitFormWithBinaryData(
+            val sent: MessageDto = http.submitFormWithBinaryData(
                 url = path("/messages"),
                 formData = formData {
                     append("channel_id", channelId)
@@ -192,6 +197,9 @@ class ChatApi(private val client: PapoClient) {
                 timeout { requestTimeoutMillis = 10 * 60_000; socketTimeoutMillis = 120_000 }
                 if (onProgress != null) onUpload { sent, total -> onProgress(sent, total) }
             }.bodyOrThrow()
+            // Um arquivo que falhou no meio da leitura não saiu inteiro, mesmo que o pedido tenha terminado: não é um envio feito.
+            opened.failure?.let { throw it }
+            return sent
         } catch (e: Throwable) {
             // Quem cancelou o envio segue cancelando. O motor pode embrulhar o que o arquivo lançou (o OkHttp o
             // esconde numa IOException), então a falha do arquivo vale mais que o que chegou aqui.
@@ -311,10 +319,11 @@ class ChatApi(private val client: PapoClient) {
             setBody(request)
         }.bodyOrThrow()
 
-    suspend fun emojis(since: String? = null, lastId: String? = null): EmojisPage =
+    /** [order] é `asc` (a leitura inteira, por cursor) ou `desc` (sem cursor, os mais novos primeiro). */
+    suspend fun emojis(since: String? = null, lastId: String? = null, order: String = "asc"): EmojisPage =
         http.get {
             url(path("/emojis"))
-            parameter("order", "asc")
+            parameter("order", order)
             since?.let { parameter("since", it) }
             lastId?.let { parameter("last_id", it) }
         }.bodyOrThrow()
@@ -352,13 +361,17 @@ class ChatApi(private val client: PapoClient) {
 
 /**
  * Abre os arquivos de um envio, que o motor HTTP lê na thread dele, e é quem os fecha: uma leitura interrompida
- * (cancelamento, rede que caiu) não fecha o fluxo do provedor. Guarda a falha do primeiro arquivo que não abriu.
+ * (cancelamento, rede que caiu) não fecha o fluxo do provedor. Guarda a falha do primeiro arquivo que não abriu. Um JPEG
+ * sai sem a localização do EXIF (ver [withoutLocation]), seja qual for a origem dele: galeria, arquivo, teclado ou câmera.
  */
 private class OpenedFiles {
     @Volatile var failure: FileUnavailableException? = null
         private set
 
     @Volatile private var channels: List<ByteReadChannel> = emptyList()
+
+    // Dona das cópias que tiram a localização; closeAll a cancela.
+    private val scrubbing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun open(file: OutgoingFile): ByteReadChannel {
         val channel = try {
@@ -369,11 +382,16 @@ private class OpenedFiles {
             throw FileUnavailableException(file.name, e).also { failure = failure ?: it }
         }
         channels += channel
-        return channel
+        if (!file.mimeType.equals(JPEG_TYPE, ignoreCase = true)) return channel
+        // A cópia falha longe do motor, que pode encontrar o canal já fechado e tomá-lo por terminado: a falha fica guardada aqui.
+        return scrubbing.withoutLocation(channel) { cause ->
+            failure = failure ?: cause.fileFailure() ?: FileUnavailableException(file.name, cause)
+        }
     }
 
     /** Fecha o que ficou aberto; um fluxo já lido até o fim ignora o pedido. */
     fun closeAll() {
+        scrubbing.cancel()
         val open = channels
         channels = emptyList()
         for (channel in open) {
@@ -390,6 +408,8 @@ private fun Throwable.fileFailure(): FileUnavailableException? =
     generateSequence(this) { it.cause }.take(MAX_CAUSE_DEPTH).filterIsInstance<FileUnavailableException>().firstOrNull()
 
 private const val MAX_CAUSE_DEPTH = 10
+
+private const val JPEG_TYPE = "image/jpeg"
 
 /** Limite de ids de uma chamada a `PUT /users/{id}/read_notification`. */
 const val MAX_NOTIFICATION_IDS = 1000

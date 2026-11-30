@@ -1,6 +1,7 @@
 package chat.papo.mobile.ui.about
 
 import chat.papo.mobile.core.BuildInfo
+import chat.papo.mobile.core.ProjectRepository
 
 /** O que a tela Sobre mostra da versão: cada parte é null quando a compilação não a tem. */
 data class VersionSummary(
@@ -36,8 +37,8 @@ fun versionClipboardText(appName: String, build: BuildInfo): String {
 
 /** Os endereços que a tela Sobre abre, todos `https` (a regra 6 ainda os confere em quem abre). */
 enum class AboutLink(val url: String) {
-    Source("https://github.com/prodesert22/papo-mobile"),
-    Releases("https://github.com/prodesert22/papo-mobile/releases"),
+    Source(ProjectRepository.WEB_URL),
+    Releases(ProjectRepository.RELEASES_URL),
     Server("https://github.com/prodesert22/papo-backend"),
     Web("https://github.com/prodesert22/papo-frontend"),
     Terminal("https://github.com/prodesert22/papo-tui"),

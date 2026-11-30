@@ -2,6 +2,7 @@ package chat.papo.mobile
 
 import chat.papo.mobile.media.CropPlan
 import chat.papo.mobile.media.ImageKind
+import chat.papo.mobile.media.EMOJI_IMAGE_MAX_BYTES
 import chat.papo.mobile.media.PROFILE_IMAGE_MAX_BYTES
 import chat.papo.mobile.media.ProfileDraft
 import chat.papo.mobile.media.ProfileField
@@ -119,6 +120,30 @@ class ProfileImageTest {
         assertTrue(fitsLimits(1000, 2048, 2048, ProfileImageKind.Banner))
         assertFalse(fitsLimits(1000, 2049, 100, ProfileImageKind.Banner))
         assertFalse(fitsLimits(1000, 100, 2049, ProfileImageKind.Banner))
+    }
+
+    @Test
+    fun emojiAceitaAte256KiBE512Pixels() {
+        assertEquals(256 * 1024, EMOJI_IMAGE_MAX_BYTES)
+        assertTrue(fitsLimits(EMOJI_IMAGE_MAX_BYTES, 512, 512, ProfileImageKind.Emoji))
+        assertFalse(fitsLimits(EMOJI_IMAGE_MAX_BYTES + 1, 512, 512, ProfileImageKind.Emoji))
+        assertFalse(fitsLimits(0, 512, 512, ProfileImageKind.Emoji))
+        assertFalse(fitsLimits(1000, 513, 512, ProfileImageKind.Emoji))
+        assertFalse(fitsLimits(1000, 512, 513, ProfileImageKind.Emoji))
+    }
+
+    @Test
+    fun oLimiteDeBytesDoEmojiNaoMudaODoAvatarNemDoBanner() {
+        assertTrue(fitsLimits(EMOJI_IMAGE_MAX_BYTES + 1, 512, 512, ProfileImageKind.Avatar))
+        assertTrue(fitsLimits(EMOJI_IMAGE_MAX_BYTES + 1, 2048, 512, ProfileImageKind.Banner))
+        assertEquals(PROFILE_IMAGE_MAX_BYTES, ProfileImageKind.Avatar.maxBytes)
+        assertEquals(PROFILE_IMAGE_MAX_BYTES, ProfileImageKind.Banner.maxBytes)
+    }
+
+    @Test
+    fun emojiERecortadoNoCentroEmQuadradoDeAte512() {
+        assertEquals(CropPlan(500, 0, 3000, 3000, 512, 512), planCrop(4000, 3000, ProfileImageKind.Emoji))
+        assertEquals(CropPlan(0, 0, 100, 100, 100, 100), planCrop(100, 100, ProfileImageKind.Emoji))
     }
 
     @Test

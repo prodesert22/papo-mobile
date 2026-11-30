@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 /** A chamada em curso. Só existe uma por vez no app, seja qual for a conta. */
@@ -34,6 +35,11 @@ class CallManager(
     /** Há chamada em andamento (mantém o app desbloqueado e conectado em segundo plano). */
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
+    private val _cameraOn = MutableStateFlow(false)
+
+    /** A chamada em andamento está com a câmera do aparelho ligada: o aplicativo de câmera dos anexos não consegue abri-la. */
+    val cameraOn: StateFlow<Boolean> = _cameraOn.asStateFlow()
+
     val supported: Boolean get() = engines != null
 
     /** Entra no canal de voz; sai antes da chamada anterior, se houver. */
@@ -60,6 +66,10 @@ class CallManager(
         latest = controller
         outside(session, controller)
         controller.start()
+        scope.launch {
+            controller.state.takeWhile { it.phase != CallPhase.Ended }.collect { if (latest === controller) _cameraOn.value = it.cameraOn }
+            if (latest === controller) _cameraOn.value = false
+        }
         scope.launch {
             controller.state.first { it.phase == CallPhase.Ended }
             if (_current.value === controller) {

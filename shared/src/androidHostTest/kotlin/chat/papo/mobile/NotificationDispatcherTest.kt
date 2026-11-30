@@ -1,8 +1,10 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelType
+import chat.papo.mobile.chat.ConversationActions
 import chat.papo.mobile.chat.ConversationDirectory
 import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.ConversationNotification
@@ -10,20 +12,30 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.InboxState
 import chat.papo.mobile.chat.InboxView
 import chat.papo.mobile.chat.Mute
+import chat.papo.mobile.chat.NotificationAccountInfo
+import chat.papo.mobile.chat.NotificationAction
+import chat.papo.mobile.chat.NotificationActionOutcome
 import chat.papo.mobile.chat.NotificationAvatar
 import chat.papo.mobile.chat.NotificationDispatcher
+import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationItem
 import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
+import chat.papo.mobile.chat.NotificationTarget
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushDetail
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.ReadMark
 import chat.papo.mobile.chat.SystemNotifier
+import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.ws.WsEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +87,24 @@ class NotificationDispatcherTest {
             calls += Call.Cancel(accountId, conversationId)
         }
 
+        /** As conversas cujos pushes foram tirados, à parte das chamadas acima. */
+        val pushCancels = ArrayList<Pair<String, String>>()
+
+        override fun cancelPushes(accountId: String, conversationId: String) {
+            pushCancels += accountId to conversationId
+        }
+
+        /** As conversas repostas depois de uma resposta que não saiu, com o texto de falha que os pushes passam a mostrar. */
+        val restores = ArrayList<Triple<String?, String, String?>>()
+
+        override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+        override suspend fun refinePush(push: PushNotification, detail: PushDetail) = Unit
+        override fun moveActionsToUnlock() = Unit
+
+        override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {
+            restores += Triple(accountId, conversationId, failure)
+        }
+
         override fun cancelAccount(accountId: String) = Unit
         override fun removeAccount(accountId: String) = Unit
     }
@@ -100,6 +130,7 @@ class NotificationDispatcherTest {
         val channels = HashMap<String, Channel>()
         val dms = HashMap<String, Dm>()
         val names = HashMap<String, String>()
+        val usernames = HashMap<String, String>()
 
         /** O canal que faz a consulta falhar, como uma plataforma ou um conteúdo que dá erro. */
         var failOn: String? = null
@@ -109,12 +140,14 @@ class NotificationDispatcherTest {
         }
         override fun dm(id: String): Dm? = dms[id]
         override fun userName(id: String): String? = names[id]
+        override fun username(id: String): String? = usernames[id]
     }
 
     /** As imagens de mentira: o que cada pedido pediu, quanto demora e se falha. */
     private class FakeAvatars : AuthorAvatars {
         val users = HashMap<String, ByteArray>()
         val webhooks = HashMap<String, ByteArray>()
+        val externals = HashMap<String, ByteArray>()
         val requests = ArrayList<String>()
         var wait = Duration.ZERO
         var failure: Exception? = null
@@ -129,11 +162,49 @@ class NotificationDispatcherTest {
             return answer(webhooks[webhookId])
         }
 
+        override suspend fun ofExternal(url: String): ByteArray? {
+            requests += "external:$url"
+            return answer(externals[url])
+        }
+
         private suspend fun answer(image: ByteArray?): ByteArray? {
             delay(wait)
             failure?.let { throw it }
             return image
         }
+    }
+
+    /** O que a conta faz por uma ação: guarda os pedidos, e cada resposta e leitura pode ser prendida ou falhar. */
+    private class FakeActions : ConversationActions {
+        /** As conversas em que a conta pode responder com certeza. */
+        val replyable = hashSetOf("c1", "d1")
+        val reads = ArrayList<Triple<String, String, String?>>()
+        val replies = ArrayList<Pair<String, String>>()
+        var readFailure: Exception? = null
+
+        /** Enquanto houver, a leitura espera por ele: o pedido está no ar. */
+        var readGate: CompletableDeferred<Unit>? = null
+        private val outcomes = HashMap<String, CompletableDeferred<Boolean>>()
+
+        override fun canReply(conversationId: String, kind: ConversationKind): Boolean = conversationId in replyable
+
+        override suspend fun markRead(conversationId: String, messageId: String, createdAt: String?) {
+            reads += Triple(conversationId, messageId, createdAt)
+            readGate?.await()
+            readFailure?.let { throw it }
+        }
+
+        override fun reply(conversationId: String, content: String): String {
+            replies += conversationId to content
+            return "local-${replies.size}"
+        }
+
+        override suspend fun awaitSent(localId: String): Boolean = outcome(localId).await()
+
+        /** Diz como terminou o envio de [localId]. */
+        fun finish(localId: String, delivered: Boolean) = outcome(localId).complete(delivered)
+
+        private fun outcome(localId: String) = outcomes.getOrPut(localId) { CompletableDeferred() }
     }
 
     private class Fixture(scope: TestScope, db: AccountDb, val accountId: String, val me: String, val notifier: FakeNotifier) {
@@ -142,8 +213,11 @@ class NotificationDispatcherTest {
         val inbox = FakeInbox()
         val directory = Directory()
         val avatars = FakeAvatars()
+        val actions = FakeActions()
+        val memory = RecordingMemory()
         val viewing = MutableStateFlow<String?>(null)
         var unread = HashMap<String, Int>()
+        var account = NotificationAccountInfo("Servidor", serverIcon = null, username = "eu", multipleAccounts = false)
         var label = "Servidor · @eu"
         val prefs = NotificationPrefs(db.metaQueries, scope.backgroundScope, StandardTestDispatcher(scope.testScheduler)) {
             Instant.fromEpochMilliseconds(1_700_000_000_000) + scope.testScheduler.currentTime.milliseconds
@@ -152,6 +226,8 @@ class NotificationDispatcherTest {
             accountId = accountId,
             userId = me,
             accountLabel = { label },
+            account = { account },
+            actions = actions,
             events = events,
             readMarks = marks,
             inbox = inbox,
@@ -161,15 +237,18 @@ class NotificationDispatcherTest {
             viewing = viewing,
             mentionCount = { unread[it] ?: 0 },
             notifier = notifier,
-            texts = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "Nova mensagem"),
+            texts = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "Nova mensagem", you = "Você", replyFailed = "Não saiu"),
             scope = scope.backgroundScope,
             timeSource = scope.testScheduler.timeSource,
+            clock = { Instant.fromEpochMilliseconds(1_800_000_000_000) + scope.testScheduler.currentTime.milliseconds },
+            memory = memory,
         )
 
         init {
             directory.channels["c1"] = Channel("c1", "geral", ChannelType.Text, 0, null, null, null, null, null, null, null, null)
             directory.dms["d1"] = Dm("d1", ANA, null, null, null, 0)
             directory.names[ANA] = "Ana"
+            directory.usernames[ANA] = "ana"
         }
 
         fun send(event: WsEvent) {
@@ -689,6 +768,40 @@ class NotificationDispatcherTest {
     }
 
     @Test
+    fun cadaLinhaDaNotificacaoLevaOIdDaMensagemParaOPushSaberQueElaJaFoiAvisada() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(300.milliseconds)
+        f.send(message("m2", channel = "d1", content = "dois", at = "2026-01-01T10:00:02Z"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(listOf("m1", "m2"), f.notifier.posts.last().messages.map { it.messageId })
+    }
+
+    @Test
+    fun aMesmaMensagemEntregueDeNovoNaoViraOutraLinhaNemTocaDeNovo() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        val posts = f.notifier.posts.size
+
+        // O WebSocket que chega depois de um push que já pôs a mensagem na notificação traz a mesma mensagem.
+        f.send(message("m1", channel = "d1", content = "um"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(posts, f.notifier.posts.size, "nada novo a mostrar")
+        assertEquals(listOf("m1"), f.notifier.posts.last().messages.map { it.messageId })
+    }
+
+    @Test
     fun aNotificacaoLevaSoAsUltimasMensagens() = runTest {
         val f = fixture()
 
@@ -776,6 +889,38 @@ class NotificationDispatcherTest {
         val last = f.notifier.posts.last()
         assertEquals(listOf("nova"), last.messages.map { it.text })
         assertFalse(f.notifier.calls.any { it is Call.Cancel })
+    }
+
+    @Test
+    fun cadaLeituraTiraOsPushesDaConversaMesmoSobrandoMensagemNaNotificacaoDoApp() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1", content = "velha", at = "2026-01-01T10:00:00Z"))
+        f.send(message("m2", channel = "d1", content = "nova", at = "2026-01-01T10:05:00Z"))
+        runCurrent()
+
+        f.marks.tryEmit(ReadMark("d1", "m1", "2026-01-01T10:00:00Z"))
+        runCurrent()
+        f.marks.tryEmit(ReadMark("c1", "m9", null))
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "d1", "conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun abrirAConversaTiraOsPushesDela() = runTest {
+        val f = fixture()
+
+        f.viewing.value = "c1"
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun aMarcaDoPushDeUmaConversaComecaPeloCanal() {
+        assertEquals("papo:c1:", pushTagPrefix("c1"))
+        assertTrue("papo:c1:m1".startsWith(pushTagPrefix("c1")))
+        assertFalse("papo:c10:m1".startsWith(pushTagPrefix("c1")))
     }
 
     @Test
@@ -923,6 +1068,7 @@ class NotificationDispatcherTest {
     // Imagem de quem escreveu
 
     private val image = byteArrayOf(1, 2, 3)
+    private val discordAvatar = "https://cdn.discordapp.com/avatars/123456789012345678/0123456789abcdef0123456789abcdef.png"
 
     @Test
     fun mensagemDeUsuarioLevaAImagemDele() = runTest {
@@ -962,6 +1108,33 @@ class NotificationDispatcherTest {
         assertEquals(NotificationAvatar(image), line.avatar)
         assertEquals("w:wh-1/Robô", line.authorKey)
         assertEquals(listOf("webhook:wh-1"), f.avatars.requests)
+    }
+
+    @Test
+    fun mensagemDeWebhookComImagemNaCdnDaListaLevaAImagemDela() = runTest {
+        val f = fixture()
+        f.avatars.externals["$discordAvatar?size=128"] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", "$discordAvatar?size=128")))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals(NotificationAvatar(image), line.avatar)
+        assertEquals("w:wh-1/Robô", line.authorKey)
+        // O pedido leva o endereço já conferido, o mesmo que dá nome à imagem no cache.
+        assertEquals(listOf("external:$discordAvatar?size=128"), f.avatars.requests)
+    }
+
+    @Test
+    fun webhookComImagemNaCdnDaListaMasSemRespostaNotificaComAInicial() = runTest {
+        val f = fixture()
+        f.avatars.failure = java.io.IOException("sem rede")
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", discordAvatar)))
+        runCurrent()
+
+        assertNull(f.notifier.posts.single().messages.single().avatar)
+        assertEquals(listOf("external:$discordAvatar"), f.avatars.requests)
     }
 
     @Test
@@ -1138,5 +1311,798 @@ class NotificationDispatcherTest {
         runCurrent()
 
         assertTrue(f.notifier.posts.isEmpty())
+    }
+
+    // Servidor, título e ícone grande
+
+    @Test
+    fun canalTemOServidorNoTituloESemTextoPequenoComUmaContaSo() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val post = f.notifier.posts.single()
+        assertEquals("Servidor #geral", post.heading)
+        assertNull(post.subText)
+        assertEquals("geral", post.title)
+    }
+
+    @Test
+    fun canalComMaisDeUmaContaPoeOUsuarioNoTextoPequeno() = runTest {
+        val f = fixture()
+        f.account = f.account.copy(multipleAccounts = true)
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        assertEquals("@eu", f.notifier.posts.single().subText)
+    }
+
+    @Test
+    fun conversaDiretaTemONomeDaPessoaNoTituloEOServidorNoTextoPequeno() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        val post = f.notifier.posts.single()
+        assertEquals("Ana", post.heading)
+        assertEquals("Servidor", post.subText)
+    }
+
+    @Test
+    fun conversaDiretaComMaisDeUmaContaJuntaServidorEUsuarioNoTextoPequeno() = runTest {
+        val f = fixture()
+        f.account = f.account.copy(multipleAccounts = true)
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        assertEquals("Servidor · @eu", f.notifier.posts.single().subText)
+    }
+
+    @Test
+    fun oServidorDoTituloEOLidoAgoraACadaTroca() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        f.account = f.account.copy(serverName = "Trabalho")
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        f.send(message("m2", content = mention, at = "2026-01-01T10:00:01Z"))
+        runCurrent()
+
+        assertEquals("Trabalho #geral", f.notifier.posts.last().heading)
+    }
+
+    @Test
+    fun iconeGrandeDoCanalESemImagemAsIniciaisDoServidor() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        assertEquals(NotificationIcon.Initials("Servidor", "conta-a"), f.notifier.posts.single().largeIcon)
+    }
+
+    @Test
+    fun iconeGrandeDoCanalEOIconeDoServidorQuandoHa() = runTest {
+        val f = fixture()
+        f.account = f.account.copy(serverIcon = NotificationAvatar(image))
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        assertEquals(NotificationIcon.Image(NotificationAvatar(image)), f.notifier.posts.single().largeIcon)
+    }
+
+    @Test
+    fun iconeGrandeDaConversaDiretaEAFotoDaPessoa() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        assertEquals(NotificationIcon.Image(NotificationAvatar(image)), f.notifier.posts.single().largeIcon)
+    }
+
+    @Test
+    fun iconeGrandeDaConversaDiretaSemFotoESaoAsIniciaisDaPessoa() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        assertEquals(NotificationIcon.Initials("Ana", ana), f.notifier.posts.single().largeIcon)
+    }
+
+    // Foto que chega depois
+
+    @Test
+    fun fotoQueChegaDepoisDoPrazoTrocaANotificacaoSemTocar() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = 5.seconds
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.AVATAR_WAIT)
+        runCurrent()
+        val first = f.notifier.posts.single()
+        assertNull(first.messages.single().avatar)
+        assertTrue(first.alert, "a mensagem nova toca")
+
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        val second = f.notifier.posts.last()
+        assertEquals(NotificationAvatar(image), second.messages.single().avatar)
+        assertFalse(second.alert, "só a foto mudou: não toca de novo")
+    }
+
+    @Test
+    fun fotoQueChegaDepoisAtualizaTambemOIconeGrandeDaConversaDireta() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = 5.seconds
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(NotificationIcon.Initials("Ana", ana), f.notifier.posts.first().largeIcon)
+        assertEquals(NotificationIcon.Image(NotificationAvatar(image)), f.notifier.posts.last().largeIcon)
+    }
+
+    @Test
+    fun fotoQueChegaDepoisRespeitaOIntervaloMinimoEntreTrocas() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = NotificationDispatcher.AVATAR_WAIT + 500.milliseconds
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.AVATAR_WAIT + 500.milliseconds)
+        runCurrent()
+        assertEquals(1, f.notifier.posts.size, "a foto chegou 0,5 s depois da notificação: a troca espera")
+
+        advanceTimeBy(500.milliseconds)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        assertEquals(NotificationAvatar(image), f.notifier.posts.last().messages.single().avatar)
+    }
+
+    @Test
+    fun fotoQueChegaDepoisDeALeituraTirarAConversaNaoRefazAnotificacao() = runTest {
+        val f = fixture()
+        f.avatars.users[ana] = image
+        f.avatars.wait = 5.seconds
+        f.send(message("m1", content = mention))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.AVATAR_WAIT)
+        runCurrent()
+        f.marks.tryEmit(ReadMark("c1", "m1", "2026-01-01T10:00:00Z"))
+        runCurrent()
+
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun fotoQueNaoChegaNuncaNaoTrocaANotificacao() = runTest {
+        val f = fixture()
+        f.avatars.wait = 5.seconds // o autor não tem imagem no servidor: o pedido termina sem nada
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+        advanceTimeBy(10.seconds)
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+    }
+
+    // "Marcar como lida"
+
+    /** Uma leitura pedida ao servidor: conversa, mensagem e o instante que foi junto (nulo se não foi). */
+    private fun read(conversation: String, message: String, createdAt: String?) = Triple(conversation, message, createdAt)
+
+    private fun TestScope.twoMessages(f: Fixture) {
+        f.send(message("m1", content = mention))
+        f.send(message("m2", content = mention, at = "2026-01-01T10:00:05Z"))
+        runCurrent()
+    }
+
+    @Test
+    fun marcarComoLidaVaiAteAMaisNovaDaNotificacaoComUmPedidoSoETiraANotificacao() = runTest {
+        val f = fixture()
+        twoMessages(f)
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val outcome = f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!)
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf(read("c1", "m2", "2026-01-01T10:00:05Z")), f.actions.reads)
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun marcarComoLidaUsaOInstanteExatoDaMensagemENaoODaLinhaDaCaixa() = runTest {
+        val f = fixture()
+        f.inbox.read(row("m1", content = "concordo"))
+        f.send(message("m1", content = "concordo"))
+        runCurrent()
+        assertTrue(f.notifier.posts.single().target.approximate)
+
+        f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!)
+
+        assertEquals(listOf(read("c1", "m1", "2026-01-01T10:00:00Z")), f.actions.reads)
+    }
+
+    @Test
+    fun marcarComoLidaTiraANotificacaoJaEEnquantoOPedidoEstaNoAr() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        f.actions.readGate = gate
+
+        val outcome = CompletableDeferred<NotificationActionOutcome>()
+        launch { outcome.complete(f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!)) }
+        runCurrent()
+
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+        assertFalse(outcome.isCompleted)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(NotificationActionOutcome.Done, outcome.await())
+        assertEquals(1, f.notifier.posts.size, "nada volta depois de lida")
+    }
+
+    @Test
+    fun depoisDeMarcadaComoLidaUmaMensagemNovaAbreUmaNotificacaoSoComEla() = runTest {
+        val f = fixture()
+        twoMessages(f)
+        f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!)
+        runCurrent()
+
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        f.send(message("m3", content = mention, at = "2026-01-01T10:00:09Z"))
+        runCurrent()
+
+        assertEquals(listOf("oi @usuário tudo bem?"), f.notifier.posts.last().messages.map { it.text })
+        assertEquals("m3", f.notifier.posts.last().target.messageId)
+    }
+
+    @Test
+    fun marcarComoLidaQueFalhaFazANotificacaoVoltarSemTocarESemRepetirOPedido() = runTest {
+        val f = fixture()
+        twoMessages(f)
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        val before = f.notifier.posts.last()
+        f.actions.readFailure = java.io.IOException("sem rede")
+
+        val outcome = f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!)
+        runCurrent()
+        advanceTimeBy(60.seconds)
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Failed, outcome)
+        assertEquals(1, f.actions.reads.size, "regra 15: nada é repetido sozinho")
+        val back = f.notifier.posts.last()
+        assertEquals(before.messages, back.messages)
+        assertFalse(back.alert, "a notificação volta sem tocar")
+        assertEquals(1, f.notifier.calls.count { it is Call.Cancel })
+    }
+
+    @Test
+    fun marcarComoLidaCanceladaNoMeioTambemFazANotificacaoVoltarSemTocar() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.actions.readGate = CompletableDeferred() // o pedido nunca termina
+        val job = launch { f.dispatcher.perform(NotificationAction.markRead("conta-a", "c1", null, null, false)!!) }
+        runCurrent()
+
+        job.cancel()
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(2, f.notifier.posts.size)
+        assertFalse(f.notifier.posts.last().alert)
+    }
+
+    @Test
+    fun marcarComoLidaSemNadaDestaSessaoUsaAMensagemQueABotaoTrouxe() = runTest {
+        val f = fixture()
+        val target = NotificationTarget("m9", "2026-01-01T09:00:00Z", approximate = false)
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead("conta-a", "c1", target))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf(read("c1", "m9", "2026-01-01T09:00:00Z")), f.actions.reads)
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun marcarComoLidaSemNadaDestaSessaoNaoPassaOInstanteAproximado() = runTest {
+        val f = fixture()
+        val target = NotificationTarget("m9", "2026-01-01T09:00:01Z", approximate = true)
+
+        f.dispatcher.perform(NotificationAction.MarkRead("conta-a", "c1", target))
+
+        assertEquals(listOf(read("c1", "m9", null)), f.actions.reads)
+    }
+
+    @Test
+    fun marcarComoLidaSemNadaDestaSessaoENemMensagemNaoFazNada() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead("conta-a", "c1", null))
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertTrue(f.actions.reads.isEmpty())
+    }
+
+    @Test
+    fun acaoDeOutraContaNaoFazNada() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val read = f.dispatcher.perform(NotificationAction.MarkRead("conta-b", "c1", null))
+        val reply = f.dispatcher.perform(NotificationAction.Reply("conta-b", "c1", "oi"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Ignored, read)
+        assertEquals(NotificationActionOutcome.Ignored, reply)
+        assertTrue(f.actions.reads.isEmpty() && f.actions.replies.isEmpty())
+        assertEquals(1, f.notifier.calls.size, "a notificação da conta certa fica como está")
+    }
+
+    // "Responder"
+
+    private fun reply(text: String, conversation: String = "c1") = NotificationAction.reply("conta-a", conversation, text)!!
+
+    @Test
+    fun respostaVaiParaAFilaDaContaNaConversaCertaEEntraNaNotificacaoComoVoce() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val outcome = f.dispatcher.perform(reply("  tudo bem!  "))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf("c1" to "tudo bem!"), f.actions.replies)
+        val post = f.notifier.posts.last()
+        assertEquals(listOf("Ana", "Você"), post.messages.map { it.author })
+        val own = post.messages.last()
+        assertEquals("tudo bem!", own.text)
+        assertTrue(own.fromMe)
+        assertNull(own.avatar)
+        assertFalse(post.alert, "a resposta não toca")
+        assertEquals("m1", post.target.messageId, "tocar na notificação abre a mensagem de quem escreveu")
+        assertEquals("Você", post.selfName)
+        assertEquals("m1", post.messages.first().messageId)
+        assertTrue(own.messageId?.startsWith("reply:") == true, "a linha da resposta tem o id local dela, que nunca é o de uma mensagem do servidor")
+    }
+
+    @Test
+    fun respostaLevaAFotoDaPropriaContaQuandoElaChegaSemTocarEPedidaUmaVezSo() = runTest {
+        val f = fixture()
+        val mine = byteArrayOf(9, 8, 7)
+        f.avatars.users[me] = mine
+        f.send(message("m1", content = mention))
+        runCurrent()
+        assertNull(f.notifier.posts.last().selfAvatar, "antes de responder ninguém pede a foto da conta")
+
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        f.dispatcher.perform(reply("de novo"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val post = f.notifier.posts.last()
+        assertEquals(NotificationAvatar(mine), post.selfAvatar)
+        assertFalse(post.alert, "a foto que chega não toca")
+        assertEquals(1, f.avatars.requests.count { it == "user:$me" }, "a foto da conta é pedida uma vez por sessão")
+    }
+
+    @Test
+    fun contaSemFotoDeixaOVoceComAInicial() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertNull(f.notifier.posts.last().selfAvatar)
+    }
+
+    @Test
+    fun respostaNaConversaDiretaVaiParaAConversaDireta() = runTest {
+        val f = fixture()
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        f.dispatcher.perform(reply("oi", conversation = "d1"))
+
+        assertEquals(listOf("d1" to "oi"), f.actions.replies)
+    }
+
+    @Test
+    fun respostaQueSaiDeixaALinhaComoEstaENaoTrocaMaisNada() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+        val posts = f.notifier.posts.size
+
+        f.actions.finish("local-1", delivered = true)
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(posts, f.notifier.posts.size)
+        assertEquals("oi", f.notifier.posts.last().messages.last().text)
+    }
+
+    @Test
+    fun respostaQueNaoSaiTrocaALinhaPorUmAvisoSemTocarESemRepetirOTexto() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("segredo"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        f.actions.finish("local-1", delivered = false)
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val post = f.notifier.posts.last()
+        assertEquals("Não saiu", post.messages.last().text)
+        assertTrue(post.messages.last().fromMe)
+        assertFalse(post.alert)
+        assertEquals(1, f.actions.replies.size, "nada é reenviado sozinho")
+    }
+
+    @Test
+    fun respostaSemPermissaoDeEnviarNaoVaiParaAFilaEFicaUmAviso() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        assertTrue(f.notifier.posts.single().canReply)
+        f.actions.replyable.remove("c1") // a permissão mudou depois de a notificação sair
+
+        val outcome = f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Rejected, outcome)
+        assertTrue(f.actions.replies.isEmpty())
+        val post = f.notifier.posts.last()
+        assertFalse(post.canReply, "e a notificação deixa de oferecer Responder")
+        assertEquals("Não saiu", post.messages.last().text)
+    }
+
+    @Test
+    fun respostaGrandeDemaisParaOServidorNaoVaiParaAFila() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val outcome = f.dispatcher.perform(reply("a".repeat(8193)))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Rejected, outcome)
+        assertTrue(f.actions.replies.isEmpty())
+    }
+
+    @Test
+    fun respostaNoLimiteDoServidorVai() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val outcome = f.dispatcher.perform(reply("a".repeat(8192)))
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(1, f.actions.replies.size)
+    }
+
+    @Test
+    fun respostaAUmaConversaQueAContaNaoConheceTiraANotificacaoENaoEnvia() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(reply("oi", conversation = "zz"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertTrue(f.actions.replies.isEmpty())
+        assertEquals(Call.Cancel("conta-a", "zz"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun respostaSemNadaDestaSessaoEnviaETiraANotificacaoAntiga() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(reply("oi"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf("c1" to "oi"), f.actions.replies)
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    // O push que o app mostrou não é uma conversa que o despachante acompanha: ele só o tira ou o repõe com a falha.
+
+    @Test
+    fun respostaQueSaiTiraOsPushesDaConversaQueElaRespondeu() = runTest {
+        val f = fixture()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        assertTrue(f.notifier.pushCancels.isEmpty(), "enquanto sai, o push fica na barra com o campo 'enviando'")
+
+        f.actions.finish("local-1", delivered = true)
+        runCurrent()
+
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+        assertTrue(f.notifier.restores.isEmpty(), "uma resposta que saiu não mostra falha")
+    }
+
+    @Test
+    fun respostaQueNaoSaiRepoeOsPushesComOTextoDeFalhaSemRepetirOEnvio() = runTest {
+        val f = fixture()
+        f.dispatcher.perform(reply("segredo"))
+        runCurrent()
+
+        f.actions.finish("local-1", delivered = false)
+        runCurrent()
+
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "c1", "Não saiu")), f.notifier.restores)
+        assertTrue(f.notifier.pushCancels.isEmpty(), "o push fica, para a pessoa ver que não saiu")
+        assertEquals(1, f.actions.replies.size, "nada é reenviado sozinho")
+        assertFalse(f.notifier.restores.any { it.third?.contains("segredo") == true }, "o aviso não repete o que a pessoa escreveu")
+    }
+
+    @Test
+    fun respostaSemPermissaoDeEnviarRepoeOsPushesComOTextoDeFalha() = runTest {
+        val f = fixture()
+        f.actions.replyable.remove("c1")
+
+        val outcome = f.dispatcher.perform(reply("oi"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Rejected, outcome)
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "c1", "Não saiu")), f.notifier.restores)
+    }
+
+    @Test
+    fun respostaAConversaQueAContaNaoConheceRepoeOsPushesComOTextoDeFalha() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(reply("oi", conversation = "zz"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertEquals(listOf(Triple<String?, String, String?>("conta-a", "zz", "Não saiu")), f.notifier.restores)
+    }
+
+    @Test
+    fun marcarComoLidaDeUmPushTiraOsPushesDaConversaSemPassarOInstanteAproximado() = runTest {
+        val f = fixture()
+        val target = NotificationTarget("m9", "2026-01-01T09:00:01Z", approximate = true)
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead(null, "c1", target).forAccount("conta-a"))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        assertEquals(listOf(read("c1", "m9", null)), f.actions.reads)
+        assertEquals(listOf("conta-a" to "c1"), f.notifier.pushCancels)
+    }
+
+    @Test
+    fun marcarComoLidaQueFalhaDeixaOPushNaBarra() = runTest {
+        val f = fixture()
+        f.actions.readFailure = IllegalStateException("sem rede de mentira")
+        val target = NotificationTarget("m9", "2026-01-01T09:00:01Z", approximate = true)
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead("conta-a", "c1", target))
+        runCurrent()
+
+        assertEquals(NotificationActionOutcome.Failed, outcome)
+        assertTrue(f.notifier.pushCancels.isEmpty(), "só uma leitura aceita pelo servidor tira o push")
+    }
+
+    @Test
+    fun acaoSemContaNaoEDeContaNenhumaParaODespachante() = runTest {
+        val f = fixture()
+
+        val outcome = f.dispatcher.perform(NotificationAction.MarkRead(null, "c1", null))
+
+        assertEquals(NotificationActionOutcome.Ignored, outcome)
+        assertTrue(f.actions.reads.isEmpty())
+    }
+
+    @Test
+    fun aNotificacaoOferecerRespostaSoOndeAContaPodeEnviar() = runTest {
+        val f = fixture()
+        f.actions.replyable.remove("d1")
+
+        f.send(message("m1", content = mention))
+        f.send(message("m2", channel = "d1"))
+        runCurrent()
+
+        assertTrue(f.notifier.posts.first { it.conversationId == "c1" }.canReply)
+        assertFalse(f.notifier.posts.first { it.conversationId == "d1" }.canReply)
+    }
+
+    @Test
+    fun soRestamRespostasDoUsuarioDepoisDaLeituraEANotificacaoSai() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+
+        f.marks.tryEmit(ReadMark("c1", "m1", "2026-01-01T10:00:00Z"))
+        runCurrent()
+
+        assertEquals(Call.Cancel("conta-a", "c1"), f.notifier.calls.last())
+    }
+
+    @Test
+    fun mensagemNovaDepoisDeUmaRespostaToca() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        f.send(message("m2", content = mention, at = "2026-01-01T10:00:09Z"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        val post = f.notifier.posts.last()
+        assertTrue(post.alert)
+        assertEquals("m2", post.target.messageId)
+        assertEquals(listOf("Ana", "Você", "Ana"), post.messages.map { it.author })
+    }
+
+    // O que fica para um push sem sessão (o cache das notificações)
+
+    @Test
+    fun aNotificacaoDeUmCanalDeixaNoCacheOServidorOCanalEOAutorComONomeDeUsuarioEAImagem() = runTest {
+        val f = fixture()
+        f.avatars.users[ANA] = image
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val (account, update) = f.memory.updates.single()
+        assertEquals("conta-a", account)
+        assertEquals("Servidor", update.server?.name)
+        assertEquals("eu", update.server?.username)
+        assertEquals(setOf("c1"), update.conversations.keys)
+        assertEquals(ConversationKind.Channel, update.conversations.getValue("c1").kind)
+        assertEquals("geral", update.conversations.getValue("c1").name)
+        assertNull(update.conversations.getValue("c1").peerId)
+        val author = update.authors.single()
+        assertEquals("u:$ANA", author.key)
+        assertEquals("ana", author.pushName)
+        assertEquals("Ana", author.displayName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun aNotificacaoDeUmaConversaDiretaDeixaAPessoaDoOutroLado() = runTest {
+        val f = fixture()
+
+        f.send(message("m1", channel = "d1"))
+        runCurrent()
+
+        val update = f.memory.updates.single().second
+        assertEquals(ConversationKind.Dm, update.conversations.getValue("d1").kind)
+        assertEquals("Ana", update.conversations.getValue("d1").name)
+        assertEquals(ANA, update.conversations.getValue("d1").peerId)
+        assertEquals("u:$ANA", update.authors.single().key)
+    }
+
+    @Test
+    fun autorSemNomeDeUsuarioConhecidoNaoVaiParaOCacheMasAConversaVai() = runTest {
+        val f = fixture()
+        f.directory.usernames.clear()
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        val update = f.memory.updates.single().second
+        assertEquals(emptyList(), update.authors)
+        assertEquals(setOf("c1"), update.conversations.keys)
+    }
+
+    @Test
+    fun webhookVaiParaOCacheComONomeQueOPushMostra() = runTest {
+        val f = fixture()
+        f.avatars.webhooks["wh-1"] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", "/webhooks/wh-1/avatar")))
+        runCurrent()
+
+        val author = f.memory.updates.single().second.authors.single()
+        assertEquals("w:wh-1/Robô", author.key)
+        assertEquals("Robô", author.pushName)
+        assertEquals("Robô", author.displayName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun webhookComImagemNaCdnDaListaVaiParaOCacheComAMesmaChave() = runTest {
+        val f = fixture()
+        f.avatars.externals[discordAvatar] = image
+
+        f.send(message("m1", author = null, content = mention, webhook = "wh-1", external = ExternalAuthorDto("Robô", discordAvatar)))
+        runCurrent()
+
+        val author = f.memory.updates.single().second.authors.single()
+        assertEquals("w:wh-1/Robô", author.key)
+        assertEquals("Robô", author.pushName)
+        assertTrue(image.contentEquals(author.image))
+    }
+
+    @Test
+    fun aRespostaDoProprioUsuarioNaoVaiParaOCacheComoAutor() = runTest {
+        val f = fixture()
+        f.send(message("m1", content = mention))
+        runCurrent()
+        f.dispatcher.perform(reply("oi"))
+        runCurrent()
+        advanceTimeBy(NotificationDispatcher.MIN_UPDATE_INTERVAL)
+        runCurrent()
+
+        assertTrue(f.memory.updates.size >= 2)
+        assertEquals(setOf("u:$ANA"), f.memory.updates.flatMap { it.second.authors }.map { it.key }.toSet())
+    }
+
+    @Test
+    fun cacheQueFalhaNaoMudaANotificacao() = runTest {
+        val f = fixture()
+        f.memory.failure = IllegalStateException("disco cheio")
+
+        f.send(message("m1", content = mention))
+        runCurrent()
+
+        assertEquals(1, f.notifier.posts.size)
+        assertEquals(0, f.memory.updates.size)
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,11 +62,16 @@ import chat.papo.mobile.chat.isGif
 import chat.papo.mobile.chat.isImage
 import chat.papo.mobile.chat.isVisualMedia
 import chat.papo.mobile.data.api.OutgoingFile
+import chat.papo.mobile.media.CameraItem
+import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.cameraItem
 import chat.papo.mobile.media.carriesLocation
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.attach_badge_gif
 import chat.papo.mobile.resources.attach_file
-import chat.papo.mobile.resources.attach_has_location
+import chat.papo.mobile.resources.attach_camera
+import chat.papo.mobile.resources.attach_camera_in_call
+import chat.papo.mobile.resources.attach_location_removed
 import chat.papo.mobile.resources.attach_photo_video
 import chat.papo.mobile.resources.attach_preview_open
 import chat.papo.mobile.resources.attach_problem_file_too_large
@@ -73,6 +80,10 @@ import chat.papo.mobile.resources.attach_problem_total_too_large
 import chat.papo.mobile.resources.attach_unavailable
 import chat.papo.mobile.resources.attach_voice
 import chat.papo.mobile.resources.attach_voice_in_call
+import chat.papo.mobile.resources.camera_problem_blocked
+import chat.papo.mobile.resources.camera_problem_denied
+import chat.papo.mobile.resources.camera_problem_failed
+import chat.papo.mobile.resources.camera_problem_too_large
 import chat.papo.mobile.resources.chat_attach
 import chat.papo.mobile.resources.chat_remove_attachment
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -81,34 +92,59 @@ import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.components.rememberedPainter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 private val PREVIEW_SIZE = 72.dp
 
+/** A chamada em curso está com a câmera do aparelho ligada: nesse caso o aplicativo de câmera não abre, e o item "Câmera" do clipe fica desligado. */
+val LocalCameraInCall = staticCompositionLocalOf<StateFlow<Boolean>> { NO_CAMERA_IN_CALL }
+
+private val NO_CAMERA_IN_CALL: StateFlow<Boolean> = MutableStateFlow(false)
+
 /**
- * O clipe do compositor: abre um menu com a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
+ * O clipe do compositor: abre um menu com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
+ * na primeira vez; só aparece onde há câmera), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
  * de armazenamento), o seletor de arquivos e, com [onRecordVoice], a gravação de um áudio (que pede o microfone). [freeSlots]
  * são as vagas que restam na mensagem, o teto do seletor de fotos; o que passar disso é recusado com aviso por quem recebe
- * os arquivos. Sem [voiceAvailable] (o microfone é de uma chamada) o item de gravar aparece desligado.
+ * os arquivos. Sem [voiceAvailable] (o microfone é de uma chamada) o item de gravar aparece desligado, e com [cameraInCall]
+ * (a câmera é da chamada) o da câmera também. [onCameraProblem] recebe o que impediu a foto de chegar.
  */
 @Composable
 internal fun AttachButton(
     enabled: Boolean,
     freeSlots: Int,
     onFiles: (List<OutgoingFile>) -> Unit,
+    onCameraProblem: (CameraProblem) -> Unit,
     onRecordVoice: (() -> Unit)? = null,
     voiceAvailable: Boolean = true,
+    cameraInCall: Boolean = false,
 ) {
     val platform = LocalPlatformUi.current
     val pickMedia = platform.rememberMediaPicker(freeSlots, onFiles)
     val pickFile = platform.rememberFilePicker(onFiles)
+    val takePhoto = platform.rememberCameraCapture(onPhoto = { onFiles(listOf(it)) }, onProblem = onCameraProblem)
+    val camera = cameraItem(available = takePhoto != null, cameraInCall = cameraInCall)
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) {
             Icon(Icons.Filled.AttachFile, contentDescription = stringResource(Res.string.chat_attach))
         }
         PapoDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (camera != CameraItem.Hidden) {
+                val cameraFree = camera == CameraItem.Enabled
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (cameraFree) Res.string.attach_camera else Res.string.attach_camera_in_call)) },
+                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
+                    enabled = cameraFree,
+                    onClick = {
+                        open = false
+                        takePhoto?.invoke()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.attach_photo_video)) },
                 leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
@@ -169,6 +205,14 @@ internal fun AttachmentProblem.text(): String = when (this) {
     AttachmentProblem.TooMany -> stringResource(Res.string.attach_problem_too_many, MAX_ATTACHMENTS.toString())
     is AttachmentProblem.FileTooLarge -> stringResource(Res.string.attach_problem_file_too_large, name, MAX_ATTACHMENT_MB.toString())
     AttachmentProblem.TotalTooLarge -> stringResource(Res.string.attach_problem_total_too_large, MAX_ATTACHMENTS_TOTAL_MB.toString())
+    is AttachmentProblem.Camera -> stringResource(
+        when (problem) {
+            CameraProblem.Denied -> Res.string.camera_problem_denied
+            CameraProblem.Blocked -> Res.string.camera_problem_blocked
+            CameraProblem.TooLarge -> Res.string.camera_problem_too_large
+            CameraProblem.Failed -> Res.string.camera_problem_failed
+        },
+    )
 }
 
 /** Foto ou vídeo: a prévia reduzida, com o selo GIF e o ✕ por cima, e, quando a foto traz a localização, o aviso ao lado. */
@@ -199,7 +243,7 @@ private fun PictureCard(file: OutgoingFile, onRemove: () -> Unit, onOpen: () -> 
         if (hasLocation) {
             Column(Modifier.width(112.dp).fillMaxHeight().padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                Text(stringResource(Res.string.attach_has_location), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(Res.string.attach_location_removed), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }

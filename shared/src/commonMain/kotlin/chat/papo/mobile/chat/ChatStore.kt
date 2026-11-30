@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.BufferOverflow
@@ -163,6 +164,15 @@ class ChatStore(
      * e não avisa por evento; quem guarda cópia delas aplica o mesmo aqui ([markReadUpTo]).
      */
     val readMarks: SharedFlow<ReadMark> = _readMarks.asSharedFlow()
+
+    private val _reconciled = MutableSharedFlow<WsEvent.MessageDeleted>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * As mensagens que uma leitura do histórico provou apagadas e que saíram do banco ([dropMissing]): o servidor só
+     * avisa quem está conectado, então o que se apagou com o tempo real fora do ar chega aqui, como se fosse o
+     * `message_delete` que se perdeu. Quem guarda cópia de uma mensagem (notificações, respostas) a tira como no evento.
+     */
+    val reconciledDeletions: SharedFlow<WsEvent.MessageDeleted> = _reconciled.asSharedFlow()
 
     val connection: StateFlow<WsState> get() = ws.state
 
@@ -395,6 +405,24 @@ class ChatStore(
     }
 
     /**
+     * Relê os canais como [reloadChannels] e também tira do aparelho os que o servidor já não lista, como a sincronização
+     * completa faz: reler só grava o que veio e deixaria um canal excluído por outra pessoa (o evento `channel_delete` perdido)
+     * na lista. É para a administração, que precisa mostrar a lista como o servidor a tem; o resto do app continua com
+     * [reloadChannels], que não corre o risco de uma resposta atrasada tirar um canal que acabou de chegar por evento.
+     */
+    suspend fun reloadChannelsExactly() {
+        val channelList = api.channels()
+        permissions.applyChannels(channelList)
+        withContext(io) {
+            q.transaction {
+                storeChannels(channelList)
+                val listed = channelList.mapTo(HashSet()) { it.id }
+                q.selectChannels().executeAsList().filter { it.id !in listed }.forEach { forgetChannel(it.id) }
+            }
+        }
+    }
+
+    /**
      * Pede a releitura das permissões depois de um 403: o que o app sabia ficou velho (um `PUT /roles` não
      * avisa ninguém). No máximo uma a cada poucos segundos; nada é reenviado (regra 15).
      */
@@ -469,30 +497,43 @@ class ChatStore(
      * guardado, o que é mais antigo é descartado: assim nunca fica um buraco
      * invisível no meio do histórico. Depois dela o trecho guardado volta a
      * terminar na mensagem mais nova, mesmo que antes estivesse longe do fim.
+     *
+     * A página também diz o que o servidor já não tem: o que está guardado dentro da faixa que ela cobre e não veio
+     * nela foi apagado, e o servidor não repete o `message_delete` perdido enquanto o tempo real esteve fora do ar
+     * ([dropMissing]). Com mais mensagens atrás, a faixa vai da mais antiga da página até o fim do canal; sem mais, vai
+     * desde o começo, e uma resposta vazia sem mais esvazia o canal.
      */
     suspend fun refreshLatest(channelId: String) {
-        val page = reportingForbidden { api.messages(channelId, limit = PAGE_SIZE) }
+        var page = MessageListResponse()
         var discarded = false
-        var arrived = emptyList<MessageDto>()
-        withContext(io) {
-            q.transaction {
-                val fetched = page.messages
-                arrived = newlyMine(fetched)
-                if (fetched.isNotEmpty()) {
-                    val overlap = q.countMessagesIn(fetched.map { it.id }).executeAsOne()
-                    val stored = q.newestMessage(channelId).executeAsOneOrNull()
-                    if (stored != null && overlap == 0L && page.hasMore) {
-                        q.deleteMessagesOlderThan(channelId, fetched.minOf { it.createdUs() })
-                        discarded = true
+        var dropped = emptyList<String>()
+        reading {
+            page = reportingForbidden { api.messages(channelId, limit = PAGE_SIZE) }
+            val fetched = page.messages
+            var arrived = emptyList<MessageDto>()
+            storing(fetched.map { it.id }) {
+                q.transaction {
+                    arrived = newlyMine(fetched)
+                    if (fetched.isNotEmpty()) {
+                        val overlap = q.countMessagesIn(fetched.map { it.id }).executeAsOne()
+                        val stored = q.newestMessage(channelId).executeAsOneOrNull()
+                        if (stored != null && overlap == 0L && page.hasMore) {
+                            q.deleteMessagesOlderThan(channelId, fetched.minOf { it.createdUs() })
+                            discarded = true
+                        }
                     }
-                } else if (!page.hasMore) {
-                    q.deleteChannelMessages(channelId)
+                    fetched.forEach(::upsert)
+                    meta.remove(DETACHED + channelId)
+                    // Uma resposta com `has_more` e sem mensagens não existe: sem a mais antiga não há faixa que ela prove.
+                    if (!page.hasMore || fetched.isNotEmpty()) {
+                        val oldest = if (page.hasMore) fetched.minOf { it.position() } else null
+                        dropped = dropMissing(channelId, from = oldest, to = null, keep = fetched.mapTo(HashSet()) { it.id })
+                    }
                 }
-                fetched.forEach(::upsert)
-                meta.remove(DETACHED + channelId)
             }
+            confirmArrived(arrived)
         }
-        confirmArrived(arrived)
+        announceDropped(channelId, dropped)
         // O que valia para o trecho descartado não vale para o novo: há histórico antes desta página.
         if (discarded) hasOlder.remove(channelId)
         if (!page.hasMore && (hasOlder[channelId] != false)) {
@@ -533,15 +574,17 @@ class ChatStore(
      */
     suspend fun locate(channelId: String, messageId: String, createdAtIso: String, approximate: Boolean = false): Located {
         position(channelId, messageId)?.let { return Located.Found(it) }
-        if (approximate) return locateFromNotification(channelId, messageId, createdAtIso)
-        val after = reportingForbidden {
-            api.messages(channelId, since = createdAtIso, lastId = messageId, order = "asc", limit = AROUND_NEWER)
+        return reading {
+            if (approximate) return@reading locateFromNotification(channelId, messageId, createdAtIso)
+            val after = reportingForbidden {
+                api.messages(channelId, since = createdAtIso, lastId = messageId, order = "asc", limit = AROUND_NEWER)
+            }
+            // Nada depois dela: seria a mais nova do canal, e a página mais recente já foi lida.
+            val next = after.messages.firstOrNull() ?: return@reading Located.Missing
+            val before = reportingForbidden { api.messages(channelId, since = next.createdAt, lastId = next.id, limit = PAGE_SIZE) }
+            if (before.messages.none { it.id == messageId }) return@reading Located.Missing
+            joinAround(channelId, messageId, before, after)
         }
-        // Nada depois dela: seria a mais nova do canal, e a página mais recente já foi lida.
-        val next = after.messages.firstOrNull() ?: return Located.Missing
-        val before = reportingForbidden { api.messages(channelId, since = next.createdAt, lastId = next.id, limit = PAGE_SIZE) }
-        if (before.messages.none { it.id == messageId }) return Located.Missing
-        return joinAround(channelId, messageId, before, after)
     }
 
     private suspend fun locateFromNotification(channelId: String, messageId: String, notifiedAtIso: String): Located {
@@ -556,10 +599,15 @@ class ChatStore(
     /**
      * Grava a vizinhança de uma mensagem: [before] é a página decrescente que a contém e [after], a crescente que
      * vem depois dela. Ver [locate] para o que acontece com o trecho que já estava guardado.
+     *
+     * As duas páginas juntas cobrem, sem buraco, da mais antiga de [before] (se há mais atrás dela; senão, desde o
+     * começo do canal) até a mais nova de [after] (se há mais adiante; senão, até o fim). Quando a vizinhança encosta no
+     * trecho guardado, o que está nele dentro dessa faixa e não veio nas páginas foi apagado ([dropMissing]).
      */
     private suspend fun joinAround(channelId: String, messageId: String, before: MessageListResponse, after: MessageListResponse): Located {
         val around = before.messages + after.messages
-        withContext(io) {
+        var dropped = emptyList<String>()
+        storing(around.map { it.id }) {
             q.transaction {
                 val overlaps = q.countMessagesIn(around.map { it.id }).executeAsOne() > 0
                 if (!overlaps) q.deleteChannelMessages(channelId)
@@ -568,12 +616,18 @@ class ChatStore(
                     !after.hasMore -> meta.remove(DETACHED + channelId) // a vizinhança chega à mensagem mais nova
                     !overlaps -> meta.put(DETACHED + channelId, "1")
                 }
+                if (overlaps) {
+                    val oldest = if (before.hasMore) before.messages.minOf { it.position() } else null
+                    val newest = if (after.hasMore) after.messages.maxOf { it.position() } else null
+                    dropped = dropMissing(channelId, from = oldest, to = newest, keep = around.mapTo(HashSet()) { it.id })
+                }
             }
             q.oldestMessage(channelId).executeAsOneOrNull()?.id
         }.let { oldest ->
             // Se a página anterior passou a ser o começo do trecho, é ela que diz se há mais para trás.
             if (oldest == before.messages.last().id) hasOlder[channelId] = before.hasMore
         }
+        announceDropped(channelId, dropped)
         return position(channelId, messageId)?.let { Located.Found(it) } ?: Located.Missing
     }
 
@@ -632,7 +686,8 @@ class ChatStore(
             api.messages(channelId, since = newest.created_at, lastId = newest.id, order = "asc", limit = PAGE_SIZE)
         }
         var arrived = emptyList<MessageDto>()
-        withContext(io) {
+        // Estas mensagens podem ser mais novas que a resposta de uma leitura em curso: [storing] as poupa dela.
+        storing(page.messages.map { it.id }) {
             q.transaction {
                 arrived = newlyMine(page.messages)
                 page.messages.forEach(::upsert)
@@ -644,6 +699,71 @@ class ChatStore(
         if (!page.hasMore) refreshLatest(channelId)
         return page.messages.size
     }
+
+    // Mensagens apagadas que o tempo real não avisou
+
+    /** Guarda [readsInFlight] e [arrivedInReads], e serializa as gravações de mensagens com a conferência das leituras. */
+    private val arrivalLock = Mutex()
+
+    /** Quantas leituras que conferem o histórico ([reading]) estão em curso. */
+    private var readsInFlight = 0
+
+    /** As mensagens que entraram no banco enquanto havia uma leitura em curso: a resposta dela pode não as ter visto. */
+    private val arrivedInReads = HashSet<String>()
+
+    /**
+     * Roda [block], que pede ao servidor uma página do histórico e a grava com [storing], contando as mensagens que
+     * entram no banco por outro caminho enquanto isso. A resposta é de um instante: o que chegou depois dele (tempo
+     * real, envio, outra leitura) não está nela, e não por ter sido apagado.
+     */
+    private suspend fun <T> reading(block: suspend () -> T): T {
+        arrivalLock.withLock { readsInFlight++ }
+        try {
+            return block()
+        } finally {
+            // Mesmo cancelada, a leitura precisa se descontar: com a conta errada a lista de chegadas nunca mais esvazia.
+            withContext(NonCancellable) { arrivalLock.withLock { if (--readsInFlight == 0) arrivedInReads.clear() } }
+        }
+    }
+
+    /**
+     * Roda [block] em [io] com a trava de [reading] e, havendo leitura em curso, anota [ids] como chegados. Toda gravação
+     * de mensagens que podem ser mais novas que a resposta de uma leitura passa por aqui: assim o [dropMissing] dela,
+     * que roda no mesmo lugar, vê a anotação de tudo o que já está no banco.
+     */
+    private suspend fun <T> storing(ids: Collection<String>, block: () -> T): T = arrivalLock.withLock {
+        if (readsInFlight > 0) arrivedInReads.addAll(ids)
+        withContext(io) { block() }
+    }
+
+    /**
+     * Tira do banco as mensagens de [channelId] entre [from] e [to] (extremos incluídos; nulo é sem limite) que a
+     * resposta do servidor, que cobre exatamente essa faixa, não trouxe: elas foram apagadas e o `message_delete`
+     * se perdeu. Poupa [keep] (o que a resposta trouxe) e o que chegou durante a leitura ([arrivedInReads]).
+     * Cada uma sai como no evento ([removeMessage]), com a prévia da última mensagem. Só dentro de [io], numa
+     * transação de [storing]. Devolve os ids tirados; [announceDropped] os anuncia depois da transação.
+     *
+     * A faixa é o que a resposta prova, nada além: fora dela o servidor não disse nada.
+     */
+    private fun dropMissing(channelId: String, from: MessagePosition?, to: MessagePosition?, keep: Set<String>): List<String> {
+        val inRange = q.selectMessageIdsBetween(
+            channelId,
+            from?.createdUs ?: Long.MIN_VALUE,
+            from?.id.orEmpty(),
+            to?.createdUs ?: Long.MAX_VALUE,
+            to?.id.orEmpty(),
+        ).executeAsList()
+        val gone = inRange.filter { it !in keep && it !in arrivedInReads }
+        gone.forEach { removeMessage(it, channelId) }
+        return gone
+    }
+
+    /** Avisa quem guarda cópia das mensagens de [ids], como o `message_delete` que o servidor não repetiu ([reconciledDeletions]). */
+    private fun announceDropped(channelId: String, ids: List<String>) {
+        ids.forEach { _reconciled.tryEmit(WsEvent.MessageDeleted(it, channelId)) }
+    }
+
+    private fun MessageDto.position() = MessagePosition(createdUs(), id)
 
     // Fila de envio
 
@@ -681,7 +801,7 @@ class ChatStore(
             api.sendMessage(message.channelId, message.content, message.replyToId, message.files, onProgress)
         }
         retention.recentConversations()
-        val away = withContext(io) {
+        val away = storing(listOf(sent.id)) {
             q.transactionWithResult {
                 val away = detachedNow(sent.channelId)
                 if (!away && retention.keeps(sent.channelId)) upsert(sent)
@@ -896,7 +1016,7 @@ class ChatStore(
             is WsEvent.MessageCreated -> {
                 retention.recentConversations() // carrega as recentes; abaixo a conversa é conferida já dentro da transação
                 var trimmed = false
-                val fresh = withContext(io) {
+                val fresh = storing(listOf(event.id)) {
                     val fresh = q.transactionWithResult {
                         // Num trecho antigo a mensagem nova não entra: ficaria um buraco entre ela e o que está guardado.
                         // Conversa fora das mais recentes e sem tela não guarda mensagem (a prévia e o não lido seguem abaixo).
@@ -1020,6 +1140,12 @@ class ChatStore(
         scope.launch { quietly { syncUsers() } }
     }
 
+    /**
+     * Relê os usuários e os cargos de cada um (`GET /users`) e espera terminar. É o que mostra um banimento, que não tem
+     * evento de WebSocket. Uma falha de leitura não é erro: a lista fica como estava. O cancelamento segue adiante.
+     */
+    suspend fun reloadUsers() = quietly { syncUsers() }
+
     // Gravação
 
     private fun noteLastMessage(channelId: String, messageId: String, createdAt: String, text: String, authorId: String?) {
@@ -1037,10 +1163,11 @@ class ChatStore(
     /**
      * Apaga a mensagem do banco. Se ela era a última do canal ou da conversa direta, a prévia passa a ser a
      * mais nova que sobrou, senão o canal ficaria apontando para uma mensagem que não existe e pareceria não lido.
-     * Só dentro de [io].
+     * Ela também deixa de contar entre as fixadas (o servidor apaga a fixação junto). Só dentro de [io].
      */
     private fun removeMessage(messageId: String, channelId: String?) = q.transaction {
         q.deleteMessage(messageId)
+        _pinned.update { all -> if (all.values.none { messageId in it }) all else all.mapValues { it.value - messageId } }
         if (channelId != null) refreshLastMessage(channelId, messageId)
     }
 

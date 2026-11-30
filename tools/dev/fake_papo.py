@@ -139,6 +139,13 @@ inteiro e o `PUT` passa o dono para quem registrou por último, como o `ON CONFL
 servidor no mesmo aparelho brigam pelo token. O `PUT` exige `app_id` (o ID do projeto Firebase do app) e só aceita os de
 FAKE_PUSH_APPS (lista separada por vírgulas; vazia, como o servidor com o push desligado, recusa todos; sem a variável aceita
 qualquer um). Os detalhes estão na região "Push" do código.
+
+Administração (sempre ligada; regras lidas nos handlers do servidor real, não observadas em execução; as permissões seguem
+FAKE_PERMISSIONS, e sem ele todos podem tudo): `POST` e `DELETE /emojis` (`GET /emojis` traz `created_by`), `PUT /users/{id}/ban`,
+`POST /channels`, `DELETE /channels/{id}`, `PUT /channels/{id}/change_position` (com `parent_id`), `GET`, `POST`, `PATCH` e `DELETE
+/webhooks`, `GET /admin/audit-logs` e `PATCH /server`; o link de redefinição (`POST /users/{outro}/reset`, só o dono) já existia. Os
+cargos, as atribuições e as permissões de canal também gravam na auditoria. `GET /server` traz o ícone depois de um `PATCH`. Os
+detalhes e as variáveis (FAKE_BAN_SAME_IP, FAKE_AUDIT_PAGE) estão na região "Administração" do código.
 """
 import base64
 import hashlib
@@ -744,7 +751,7 @@ def last_message(channel_id):
 
 def summary(name):
     roles = role_summaries(uid(name)) if ACCESS["on"] else USERS[name].get("roles", [])
-    return {"id": uid(name), "username": name, "nickname": USERS[name].get("nickname"), "banned": False,
+    return {"id": uid(name), "username": name, "nickname": USERS[name].get("nickname"), "banned": bool(USERS[name].get("banned")),
             "created_at": USERS[name]["created"], "roles": roles}
 
 
@@ -1029,7 +1036,7 @@ def serve_profiles(handler, path):
         if avatar is None:
             handler.problem(404, "Recurso não encontrado", "webhook sem avatar")
         else:
-            handler.serve("image/png", avatar, 0)
+            handler.serve(WEBHOOKS[found.group(1)].get("avatar_mime", "image/png"), avatar, 0)
         return True
     found = re.fullmatch(r"/users/([^/]+)/avatar", path)
     if found:
@@ -1197,6 +1204,7 @@ def serve_channel_edit(handler, method, path, me):
     channel["name"] = name
     if topic is not None:
         channel["topic"] = topic or None
+    audit(me, "channel.update", "channel", channel["id"], name=name)
     emit({"type": "channel_update", "channel_id": channel["id"], "name": name, "position": channel["position"],
           "topic": channel.get("topic"), "parent_id": channel.get("parent_id")})
     item = dict(channel, topic=channel.get("topic"), parent_id=channel.get("parent_id"))
@@ -1463,7 +1471,7 @@ class Handler(BaseHTTPRequestHandler):
         if embed and s is None:
             self.problem(401, "Não autorizado", "Token ausente, inválido ou expirado")
             return True
-        if s is None and (path == "/users/blocks" or NOTIFY_GETS.fullmatch(path)):
+        if s is None and (path == "/users/blocks" or NOTIFY_GETS.fullmatch(path) or admin_route("GET", path)):
             self.problem(401, "Não autorizado", "Token ausente, inválido ou expirado")
             return True
         if s is None:
@@ -1475,6 +1483,8 @@ class Handler(BaseHTTPRequestHandler):
         if serve_blocks_and_password(self, "GET", path, me, {}):
             return True
         if serve_notifications(self, "GET", path, query, me, {}):
+            return True
+        if serve_admin(self, "GET", path, query, me, {}):
             return True
         if path == "/channels":
             out = []
@@ -1519,7 +1529,7 @@ class Handler(BaseHTTPRequestHandler):
             if last_id:
                 ids = [e["id"] for e in EMOJIS]
                 rest = EMOJIS[ids.index(last_id) + 1:] if last_id in ids else []
-            self.send(200, {"emojis": rest[:25], "has_more": len(rest) > 25})
+            self.send(200, {"emojis": [dict(e, created_by=e.get("created_by")) for e in rest[:25]], "has_more": len(rest) > 25})
         elif re.fullmatch(r"/channels/[^/]+/pinned", path):
             cid = path.split("/")[2]
             if not has_channel_flag(cid, me, "read_channel"):
@@ -1624,6 +1634,8 @@ class Handler(BaseHTTPRequestHandler):
         data = self.body()
         if serve_notifications(self, method, path, parse_qs(url.query), me, data):
             return
+        if serve_admin(self, method, path, parse_qs(url.query), me, data):
+            return
         if method == "POST" and path == "/search":
             found = search_messages(data, parse_qs(url.query), me)
             if found is None:
@@ -1712,32 +1724,32 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/roles" and method == "POST":
             if allowed("manage_roles"):
-                self.create_role(data)
+                self.create_role(data, me)
             return True
         m = re.fullmatch(r"/roles/([^/]+)", path)
         if m and method in ("PUT", "DELETE"):
             if allowed("manage_roles"):
-                self.change_role(method, m.group(1), data)
+                self.change_role(method, m.group(1), data, me)
             return True
         m = re.fullmatch(r"/users/([^/]+)/roles", path)
         if m and method == "POST":
             if allowed("manage_roles"):
-                self.assign_role(m.group(1), data.get("role_id"))
+                self.assign_role(m.group(1), data.get("role_id"), me)
             return True
         m = re.fullmatch(r"/users/([^/]+)/roles/([^/]+)", path)
         if m and method == "DELETE":
             if allowed("manage_roles"):
-                self.remove_role(m.group(1), m.group(2))
+                self.remove_role(m.group(1), m.group(2), me)
             return True
         m = re.fullmatch(r"/channels/([^/]+)/permissions/([^/]+)", path)
         if m and method == "PUT":
             if allowed("manage_channels"):
-                self.set_entry(m.group(1), m.group(2), data.get("permissions"))
+                self.set_entry(m.group(1), m.group(2), data.get("permissions"), me)
             return True
         m = re.fullmatch(r"/channels/([^/]+)/role/([^/]+)", path)
         if m and method == "DELETE":
             if allowed("manage_channels"):
-                self.set_entry(m.group(1), m.group(2), None)
+                self.set_entry(m.group(1), m.group(2), None, me)
             return True
         return False
 
@@ -1750,7 +1762,7 @@ class Handler(BaseHTTPRequestHandler):
         given = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
         return name, color, [f for f in ROLE_FLAGS if given.get(f) is True]
 
-    def create_role(self, data):
+    def create_role(self, data, me):
         fields = self.role_fields(data)
         if fields is None:
             return
@@ -1761,12 +1773,14 @@ class Handler(BaseHTTPRequestHandler):
         if any(name_of(u) is None for u in members):
             return self.problem(404, "Recurso não encontrado", "usuário não encontrado")
         role = new_role(name, color, flags)
+        audit(me, "role.create", "role", role["id"], name=name)
         for user_id in members:
             USER_ROLES.setdefault(user_id, []).append(role["id"])
+            audit(me, "user_role.assign", "user_role", None, user_id, role_id=role["id"])
             emit({"type": "role_add", "user_id": user_id, "role_id": role["id"]})
         self.send(201, role_view(role))
 
-    def change_role(self, method, role_id, data):
+    def change_role(self, method, role_id, data, me):
         role = ROLES.get(role_id)
         if role is None:
             return self.problem(404, "Recurso não encontrado", "role não encontrada")
@@ -1778,6 +1792,7 @@ class Handler(BaseHTTPRequestHandler):
                     ids.remove(role_id)
             for entries in ENTRIES.values():
                 entries.pop(role_id, None)
+            audit(me, "role.delete", "role", role_id)
             return self.send(204)
         fields = self.role_fields(data)
         if fields is None:
@@ -1787,9 +1802,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.problem(409, "Nome de role já existe", "o nome informado já está em uso")
         role["name"], role["color"] = name, color
         role["permissions"] = {f: f in flags for f in ROLE_FLAGS}
+        audit(me, "role.update", "role", role_id, name=name)
         self.send(200, role_view(role))
 
-    def assign_role(self, user_id, role_id):
+    def assign_role(self, user_id, role_id, me):
         if not role_id:
             return self.problem(400, "Parâmetro inválido", "role_id é obrigatório")
         if name_of(user_id) is None:
@@ -1799,10 +1815,11 @@ class Handler(BaseHTTPRequestHandler):
         # Atribuir de novo é idempotente, e o evento sai mesmo assim.
         if role_id not in USER_ROLES.setdefault(user_id, []):
             USER_ROLES[user_id].append(role_id)
+        audit(me, "user_role.assign", "user_role", None, user_id, role_id=role_id)
         emit({"type": "role_add", "user_id": user_id, "role_id": role_id})
         self.send(201, {"user_id": user_id, "role_id": role_id, "assigned_at": now()})
 
-    def remove_role(self, user_id, role_id):
+    def remove_role(self, user_id, role_id, me):
         if name_of(user_id) is None:
             return self.problem(404, "Recurso não encontrado", "usuário não encontrado")
         if role_id not in ROLES:
@@ -1810,10 +1827,11 @@ class Handler(BaseHTTPRequestHandler):
         if role_id not in USER_ROLES.get(user_id, []):
             return self.problem(404, "Recurso não encontrado", "role não atribuída ao usuário")
         USER_ROLES[user_id].remove(role_id)
+        audit(me, "user_role.remove", "user_role", None, user_id, role_id=role_id)
         emit({"type": "role_remove", "user_id": user_id, "role_id": role_id})
         self.send(204)
 
-    def set_entry(self, channel_id, role_id, permissions):
+    def set_entry(self, channel_id, role_id, permissions, me):
         """PUT (permissions é um objeto) ou DELETE (None) da entrada de um cargo no canal."""
         channel = next((c for c in CHANNELS if c["id"] == channel_id), None)
         if channel is None:
@@ -1825,6 +1843,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             given = permissions if isinstance(permissions, dict) else {}
             ENTRIES.setdefault(channel_id, {})[role_id] = {f: given.get(f) is True for f in CHANNEL_FLAGS}
+        audit(me, "channel.permissions_update", "channel", channel_id, **({"role_id": role_id, "removed": True} if permissions is None else {"role_id": role_id}))
         # Cópia do defeito do servidor: este evento não leva as permissões e manda `parent_id` nulo, mesmo com o canal
         # numa categoria (a OpenAPI diz que ele vem sempre). Quem precisa das permissões relê `GET /channels`.
         emit({"type": "channel_update", "channel_id": channel_id, "name": channel["name"], "position": channel["position"],
@@ -1838,6 +1857,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self.write("DELETE")
+
+    def do_PATCH(self):
+        self.write("PATCH")
 
     def write(self, method):
         s = self.session()
@@ -1854,11 +1876,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"OK")
         elif self.path == "/server":
-            server = {"id": str(uuid.uuid4()), "name": NAME, "public": SERVER_PASSWORD is None,
-                      "owner_username": "dono", "member_count": len(USERS), "channel_count": 3,
-                      "role_count": role_count(), "created_at": SERVER_CREATED_AT}
-            if ACCESS["on"]:
-                server.update(owner_id=ACCESS["owner"], owner_username=name_of(ACCESS["owner"]), role_count=len(ROLES))
+            server = server_view()
             self.send(200, server)
         elif self.path == "/auth/whoami":
             s = self.session()
@@ -1889,15 +1907,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401, "Não autorizado", "Servidor não público: valide a senha do servidor antes")
             username, password = data.get("username", ""), data.get("password", "")
             if self.path == "/auth/register":
+                if BAN_SAME_IP and banned_login("", self.client_address[0]):
+                    return typed_problem(self, 403, "Usuário banido", "o IP informado já foi usado por um usuário banido", "banned")
                 if username in USERS:
                     return self.problem(409, "Conflito", "Username já existe")
                 if len(password) < 8 or password.lower() == password or password.isalnum():
                     return self.problem(400, "Parâmetro inválido", "A senha precisa de 8 caracteres, 1 maiúscula e 1 caractere especial")
                 USERS[username] = {"id": str(uuid.uuid4()), "password": password, "created": now()}
+                note_login(username, self.client_address[0])
                 return self.send(201, {"id": USERS[username]["id"], "username": username, "created_at": now()})
+            if BAN_SAME_IP and banned_login("", self.client_address[0]):
+                return typed_problem(self, 403, "Usuário banido", "IP ou usuário banido", "banned")
             user = USERS.get(username)
             if user is None or user["password"] != password:
                 return self.problem(401, "Não autorizado", "Usuário ou senha incorretos")
+            if banned_login(username, self.client_address[0]):
+                return typed_problem(self, 403, "Usuário banido", "IP ou usuário banido", "banned")
+            note_login(username, self.client_address[0])
             token = open_session(username)
             self.send(200, {"user": {"id": user["id"], "username": username}, "connection_violation": False},
                       cookie=SESSION_COOKIE % token)
@@ -2023,6 +2049,7 @@ def reset_prepare(handler, target, me):
     invalida os anteriores dele."""
     if target == me:
         RESET_FLAG.add(me)
+        audit(me, "user.reset_password", "user", target, target, method="self_settings")
         return handler.send(200, {"response": "Password reset prepared"})
     if not ACCESS["on"] or ACCESS["owner"] != me:
         return handler.forbidden("apenas o dono do servidor pode gerar o link de redefinição")
@@ -2032,6 +2059,7 @@ def reset_prepare(handler, target, me):
     token = uuid.uuid4().hex + uuid.uuid4().hex
     expires = datetime.now(timezone.utc) + timedelta(hours=24)
     RESET_TOKENS[token] = {"user": name_of(target), "expires": expires, "used": False}
+    audit(me, "user.reset_password", "user", target, target, method="admin_reset_link")
     handler.send(200, {"reset_url": RESET_LINK_BASE + token, "expires_at": expires.isoformat().replace("+00:00", "Z")})
 
 
@@ -2071,6 +2099,521 @@ def consume_reset(handler, data):
     RESET_FLAG.discard(uid(info["user"]))
     revoke_connections(uid(info["user"]))
     handler.send(200, {"response": "Password updated successfully"})
+
+
+# ── Administração: início ────────────────────────────────────────────────────────────────────────
+# As rotas de administração que o app usa, lidas no código do servidor real (`handlers/emojis.go`, `channels.go`, `webhooks.go`,
+# `servers.go`, `users.go`, `audit.go` e os `services/`), não observadas em execução; onde a OpenAPI e o handler divergem, vale o
+# handler. Tudo sobre elas fica entre este marco e o de fim; o resto do fake só chama `serve_admin`, `audit`, `banned_login`,
+# `note_login`, `server_view` e `seed_admin`. As permissões seguem `has_role_flag` (sem FAKE_PERMISSIONS todos podem tudo).
+#
+#   POST /emojis, DELETE /emojis/{id}             criar pede `manage_server`; excluir, quem criou ou `manage_server` (404 antes de 403)
+#   PUT /users/{id}/ban                           dono ou `manage_server`; o dono não é banível (409 `conflict`)
+#   POST /channels, DELETE /channels/{id}, PUT /channels/{id}/change_position       `manage_channels`
+#   GET/POST /webhooks, PATCH/DELETE /webhooks/{id}                                 `manage_webhooks`
+#   GET /admin/audit-logs                         `manage_server`
+#   PATCH /server                                 dono ou `manage_server`
+#
+# Banir revoga as sessões do usuário e fecha os WebSockets dele; sem FAKE_BAN_SAME_IP o fake para aí. Com FAKE_BAN_SAME_IP=1 faz
+# o que o servidor faz: revoga também as de toda conta que entrou pelo mesmo endereço (no fake, todas: os clientes chegam de
+# 127.0.0.1) e recusa login e cadastro desse endereço enquanto houver um banido. Trocar a senha do servidor, ou torná-lo privado ou
+# público, revoga as sessões de todos, a de quem pediu inclusive. A auditoria guarda o que as rotas de administração fazem
+# (FAKE_AUDIT_PAGE muda as 100 linhas por página).
+
+ADMIN_FORBIDDEN = "usuário não possui a permissão necessária para esta operação"
+AUDIT = []           # linhas da auditoria, da mais antiga à mais nova
+AUDIT_PAGE = int(os.environ.get("FAKE_AUDIT_PAGE", "100"))
+BAN_SAME_IP = os.environ.get("FAKE_BAN_SAME_IP", "") not in ("", "0")
+EMOJI_LIMITS = {"bytes": 256 * 1024, "side": 512, "count": 500, "name": 32}
+CHANNEL_MAX = 500
+WEBHOOK_NAME_MAX = 80
+WEBHOOK_DISPLAY_MAX = 100
+SERVER_NAME_MAX = 32
+SERVER_ICON = {"blob": None, "format": ""}   # o ícone do servidor: bytes e formato (`PATCH /server`)
+CHANNEL_KINDS = ("text", "category", "voice")
+AUDIT_FILTERS = {"action": "action", "actor_id": "actor_id", "entity_type": "entity_type"}
+BAD_BODY = "corpo da requisição inválido"
+
+
+def audit(actor_id, action, entity_type, entity_id=None, target_user_id=None, **metadata):
+    """Guarda uma linha da auditoria, como o `RecordAudit` do servidor (o nome de quem agiu fica como estava naquele momento)."""
+    with LOCK:
+        AUDIT.append({"id": str(uuid.uuid4()), "actor_id": actor_id, "actor_username": name_of(actor_id) or "sistema",
+                      "action": action, "entity_type": entity_type, "entity_id": entity_id, "target_user_id": target_user_id,
+                      "metadata": metadata, "created_at": datetime.now(timezone.utc)})
+
+
+def note_login(username, address):
+    """O último endereço de quem entrou ou se cadastrou (`last_ip`)."""
+    USERS[username]["last_ip"] = address
+
+
+def banned_login(username, address):
+    """O login ou o cadastro cai no banimento? O usuário banido não entra; com FAKE_BAN_SAME_IP, nem quem vem do endereço de um banido."""
+    if USERS.get(username, {}).get("banned"):
+        return True
+    return BAN_SAME_IP and any(u.get("banned") and u.get("last_ip") == address for u in USERS.values())
+
+
+def server_view():
+    """`GET /server` e a resposta de `PATCH /server`."""
+    server = {"id": str(uuid.uuid4()), "name": NAME, "public": SERVER_PASSWORD is None,
+              "owner_username": "dono", "member_count": len(USERS), "channel_count": 3,
+              "role_count": role_count(), "created_at": SERVER_CREATED_AT}
+    if ACCESS["on"]:
+        server.update(owner_id=ACCESS["owner"], owner_username=name_of(ACCESS["owner"]), role_count=len(ROLES))
+    if SERVER_ICON["blob"] is not None:
+        server.update(icon_blob=base64.b64encode(SERVER_ICON["blob"]).decode(), icon_format=SERVER_ICON["format"])
+    return server
+
+
+def channel_view(channel, me):
+    """Um canal como em `GET /channels`."""
+    item = dict(channel, topic=channel.get("topic"), parent_id=channel.get("parent_id"))
+    item["last_message"] = last_message(channel["id"])
+    item["last_read_message"] = READS.get((me, channel["id"]))
+    item["notification_settings"] = notify_setting(me, channel["id"])
+    if ACCESS["on"]:
+        item["permissions"] = entry_views(channel["id"])
+    return item
+
+
+def webhook_view(webhook):
+    """Um webhook como o servidor o serializa: `display_name` e `revoked_at` só aparecem quando existem (`omitempty`)."""
+    view = {"id": webhook["id"], "channel_id": webhook["channel_id"], "name": webhook["name"],
+            "created_by": webhook["created_by"], "created_at": webhook["created_at"]}
+    if webhook.get("display_name"):
+        view["display_name"] = webhook["display_name"]
+    if webhook.get("revoked_at"):
+        view["revoked_at"] = webhook["revoked_at"]
+    return view
+
+
+def revoke_everyone():
+    """Revoga as sessões de todos os usuários e fecha os WebSockets (`DisconnectAll`), a de quem pediu inclusive."""
+    for name in list(USERS):
+        revoke_connections(uid(name))
+
+
+def decode_image(encoded, declared, max_bytes, max_side):
+    """O que o servidor confere numa imagem em base64 (`services`): formato declarado, base64, tamanho, bytes mágicos e lado.
+    Devolve (bytes, formato, mime) ou None se alguma conferência falha (o servidor responde 400 sem dizer qual)."""
+    if not isinstance(encoded, str) or not isinstance(declared, str) or declared.upper() not in IMAGE_FORMATS:
+        return None
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return None
+    info = image_info(data)
+    wanted = "JPEG" if declared.upper() == "JPG" else declared.upper()
+    if not data or len(data) > max_bytes or info is None or info[0] != wanted or max(info[1], info[2]) > max_side:
+        return None
+    return data, info[0], IMAGE_MIMES[info[0]]
+
+
+def instant_with_offset(text):
+    """O instante de um RFC 3339 com `Z` ou deslocamento (o `time.RFC3339Nano` do Go); None se não é um."""
+    if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)", text):
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+class BodyProblem(Exception):
+    """O corpo tem um campo do tipo errado: o `Bind` do Go recusa antes de qualquer outra conferência."""
+
+
+def serve_admin(handler, method, path, query, me, data):
+    """Responde as rotas de administração desta região; devolve False se `path` não é uma delas."""
+    route = admin_route(method, path)
+    if route is None:
+        return False
+    if method != "GET" and int(handler.headers.get("Content-Length") or 0) > BODY_MAX_BYTES:
+        handler.problem(413, "Corpo grande demais", "o corpo passa de 4MB")
+        return True
+    name, args = route
+    data = data if isinstance(data, dict) else {}
+    try:
+        if name == "audit_logs":
+            admin_audit_logs(handler, me, query)
+        else:
+            ADMIN_ROUTES[name](handler, me, *args, data=data)
+    except BodyProblem:
+        handler.problem(400, "Parâmetro inválido", BAD_BODY)
+    return True
+
+
+def admin_route(method, path):
+    for pattern, verb, name in ADMIN_PATTERNS:
+        found = re.fullmatch(pattern, path)
+        if found and verb == method:
+            return name, found.groups()
+    return None
+
+
+def needs(handler, me, flag):
+    """Confere a permissão de cargo antes de tudo (o middleware da rota); False depois de responder 403."""
+    if has_role_flag(me, flag):
+        return True
+    handler.forbidden(ADMIN_FORBIDDEN)
+    return False
+
+
+def typed(data, field, kind):
+    """O campo `field` de `data` como `kind` (str, int, bool), ou None se ausente ou nulo; BodyProblem se é de outro tipo."""
+    value = data.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+        raise BodyProblem()
+    return value
+
+
+# Emojis
+
+def admin_create_emoji(handler, me, data):
+    if not needs(handler, me, "manage_server"):
+        return
+    name, image_format, blob = typed(data, "name", str) or "", typed(data, "format", str) or "", typed(data, "image_blob", str) or ""
+    decoded = decode_image(blob, image_format, EMOJI_LIMITS["bytes"], EMOJI_LIMITS["side"]) if name and image_format and blob else None
+    if decoded is None or len(name) > EMOJI_LIMITS["name"]:
+        return handler.problem(400, "Parâmetro inválido",
+                               "name, format e image_blob são obrigatórios; name deve ter no máximo 32 caracteres; "
+                               "format deve ser GIF, JPEG/JPG, PNG ou WEBP; image_blob deve ser base64 de uma imagem com no máximo 256kb")
+    if len(EMOJIS) >= EMOJI_LIMITS["count"]:
+        return typed_problem(handler, 409, "Limite de emojis atingido", "o número máximo de emojis (500) já foi atingido", "emoji-limit-reached")
+    if any(e["name"] == name for e in EMOJIS):
+        return typed_problem(handler, 409, "Nome de emoji já existe", "o nome informado já está em uso", "emoji-name-taken")
+    emoji = {"id": str(uuid.uuid4()), "name": name, "format": decoded[1], "image_blob": base64.b64encode(decoded[0]).decode(),
+             "created_by": me, "created_at": now()}
+    EMOJIS.append(emoji)
+    audit(me, "emoji.create", "emoji", emoji["id"], name=name, format=decoded[1])
+    handler.send(201, emoji)
+
+
+def admin_delete_emoji(handler, me, emoji_id, data=None):
+    emoji = next((e for e in EMOJIS if e["id"] == emoji_id), None)
+    if emoji is None:
+        return handler.problem(404, "Recurso não encontrado", "emoji não encontrado")
+    if emoji.get("created_by") != me and not has_role_flag(me, "manage_server"):
+        return handler.forbidden("usuário não pode excluir este emoji")
+    EMOJIS.remove(emoji)
+    audit(me, "emoji.delete", "emoji", emoji_id)
+    handler.send(204)
+
+
+# Banir
+
+def admin_ban(handler, me, target, data):
+    if not needs(handler, me, "manage_server"):
+        return
+    state = typed(data, "ban_state", bool)
+    if state is None:
+        return handler.problem(400, "Parâmetro inválido", "campo 'ban_state' é obrigatório")
+    name = name_of(target)
+    if name is not None and ACCESS["on"] and ACCESS["owner"] == target:
+        return typed_problem(handler, 409, "Ação proibida", "usuário dono do servidor", "conflict")
+    if name is None:
+        return handler.problem(404, "Recurso não encontrado", "usuário não encontrado")
+    USERS[name]["banned"] = state
+    if state:
+        revoke_connections(target)
+        address = USERS[name].get("last_ip")
+        if BAN_SAME_IP and address:
+            for other in list(USERS):
+                if other != name and USERS[other].get("last_ip") == address:
+                    revoke_connections(uid(other))
+    audit(me, "user.ban" if state else "user.unban", "user", target, target, banned=state)
+    handler.send(200, {"response": "User state changed successfully"})
+
+
+# Canais
+
+def admin_create_channel(handler, me, data):
+    if not needs(handler, me, "manage_channels"):
+        return
+    name, kind = typed(data, "name", str) or "", typed(data, "type", str) or "text"
+    topic, parent = typed(data, "topic", str) or "", typed(data, "parent_id", str) or None
+    roles = data.get("access_roles")
+    if roles is not None and not (isinstance(roles, list) and all(isinstance(r, str) for r in roles)):
+        raise BodyProblem()
+    invalid = (kind not in CHANNEL_KINDS or not name or len(name) > CHANNEL_NAME_MAX or len(topic) > CHANNEL_TOPIC_MAX
+               or (kind == "category" and topic != ""))
+    if invalid:
+        return handler.problem(400, "Parâmetro inválido",
+                               "name é obrigatório e deve ter no máximo 32 caracteres; type deve ser 'text', 'category' ou 'voice'; "
+                               "topic tem no máximo 512 caracteres e é válido apenas para canais de texto")
+    if kind == "category" and parent:
+        return handler.problem(400, "Parâmetro inválido", "categorias não ficam dentro de outra categoria")
+    if len(CHANNELS) >= CHANNEL_MAX:
+        return typed_problem(handler, 409, "Limite de canais atingido", "o número máximo de canais (500) já foi atingido", "channel-limit-reached")
+    if parent and not any(c["id"] == parent and c["type"] == "category" for c in CHANNELS):
+        return handler.problem(404, "Recurso não encontrado", "categoria não encontrada")
+    if any(r not in ROLES for r in (roles or [])):
+        return handler.problem(404, "Recurso não encontrado", "role não encontrada")
+    if any(c["name"] == name for c in CHANNELS):
+        return typed_problem(handler, 409, "Nome de canal já existe", "o nome informado já está em uso", "channel-name-taken")
+    channel = {"id": str(uuid.uuid4()), "name": name, "type": kind, "position": max((c["position"] for c in CHANNELS), default=0) + 1,
+               "topic": topic or None, "parent_id": parent}
+    CHANNELS.append(channel)
+    if roles:
+        # `access_roles` dá ler, enviar e voz, e não dá excluir mensagem de outras pessoas.
+        ENTRIES[channel["id"]] = {r: {"read_channel": True, "send_messages": True, "delete_messages": False, "connect_voice": True}
+                                  for r in roles}
+    details = {"name": name, "type": kind}
+    if parent:
+        details["parent_id"] = parent
+    if roles:
+        details["access_roles"] = sorted(set(roles))
+    audit(me, "channel.create", "channel", channel["id"], **details)
+    emit({"type": "channel_create", "channel_id": channel["id"], "name": name, "position": channel["position"],
+          "channel_type": kind, "topic": channel["topic"], "parent_id": parent})
+    handler.send(201, channel_view(channel, me))
+
+
+def admin_delete_channel(handler, me, channel_id, data=None):
+    if not needs(handler, me, "manage_channels"):
+        return
+    channel = next((c for c in CHANNELS if c["id"] == channel_id), None)
+    if channel is None:
+        return handler.problem(404, "Recurso não encontrado", "canal não encontrado")
+    CHANNELS.remove(channel)
+    # Os canais de uma categoria excluída ficam sem categoria, sem evento para eles; as posições não são compactadas.
+    for other in CHANNELS:
+        if other.get("parent_id") == channel_id:
+            other["parent_id"] = None
+    MESSAGES.pop(channel_id, None)
+    ENTRIES.pop(channel_id, None)
+    PINS.pop(channel_id, None)
+    for key in [k for k in READS if k[1] == channel_id]:
+        del READS[key]
+    for webhook in WEBHOOKS.values():
+        if webhook.get("channel_id") == channel_id and not webhook.get("revoked_at"):
+            webhook["revoked_at"] = now()
+    audit(me, "channel.delete", "channel", channel_id)
+    emit({"type": "channel_delete", "channel_id": channel_id})
+    handler.send(204)
+
+
+def admin_move_channel(handler, me, channel_id, data):
+    if not needs(handler, me, "manage_channels"):
+        return
+    old, new, parent = typed(data, "old_position", int) or 0, typed(data, "new_position", int) or 0, typed(data, "parent_id", str)
+    if old < 1 or new < 1:
+        return handler.problem(400, "Parâmetro inválido", "old_position e new_position devem ser posições válidas (1 até o número de canais)")
+    channel = next((c for c in CHANNELS if c["id"] == channel_id), None)
+    if channel is None:
+        return handler.problem(404, "Recurso não encontrado", "canal não encontrado")
+    if parent and channel["type"] == "category":
+        return handler.problem(400, "Parâmetro inválido", "categorias não ficam dentro de outra categoria")
+    if channel["position"] != old:
+        return typed_problem(handler, 409, "Posição do canal desatualizada",
+                             "a posição atual do canal não corresponde à old_position informada", "channel-position-conflict")
+    if parent and not any(c["id"] == parent and c["type"] == "category" for c in CHANNELS):
+        return handler.problem(404, "Recurso não encontrado", "categoria não encontrada")
+    if new > len(CHANNELS):
+        return handler.problem(400, "Parâmetro inválido", "old_position e new_position devem ser posições válidas (1 até o número de canais)")
+    for other in CHANNELS:
+        if new > old and old < other["position"] <= new:
+            other["position"] -= 1
+        elif new < old and new <= other["position"] < old:
+            other["position"] += 1
+    channel["position"] = new
+    if parent is not None:
+        channel["parent_id"] = parent or None   # "" tira o canal da categoria
+    CHANNELS.sort(key=lambda c: c["position"])
+    details = {"old_position": old, "new_position": new}
+    if parent is not None:
+        details["parent_id"] = channel["parent_id"]
+    audit(me, "channel.move_position", "channel", channel_id, **details)
+    emit({"type": "channel_update", "channel_id": channel_id, "name": channel["name"], "position": new,
+          "topic": channel.get("topic"), "parent_id": channel.get("parent_id")})
+    handler.send(200, channel_view(channel, me))
+
+
+# Webhooks
+
+def admin_list_webhooks(handler, me, data=None):
+    if not needs(handler, me, "manage_webhooks"):
+        return
+    active = [w for w in WEBHOOKS.values() if w.get("channel_id") and not w.get("revoked_at")]
+    active.sort(key=lambda w: w["created_at"], reverse=True)
+    handler.send(200, {"webhooks": [webhook_view(w) for w in active]})
+
+
+def admin_create_webhook(handler, me, data):
+    if not needs(handler, me, "manage_webhooks"):
+        return
+    channel_id, name = typed(data, "channel_id", str) or "", typed(data, "name", str) or ""
+    if not name.strip() or len(name) > WEBHOOK_NAME_MAX:
+        return handler.problem(400, "Parâmetro inválido", "campo ausente ou inválido")
+    channel = next((c for c in CHANNELS if c["id"] == channel_id), None)
+    if channel is None:
+        return handler.problem(404, "Não encontrado", "recurso inexistente")
+    if channel["type"] not in ("text", "voice"):
+        return handler.forbidden("operação não permitida")   # o servidor responde 403 também para uma categoria
+    token = uuid.uuid4().hex + uuid.uuid4().hex   # 32 bytes em hexadecimal; o servidor guarda só o SHA-256
+    webhook = {"id": str(uuid.uuid4()), "channel_id": channel_id, "name": name, "display_name": None, "avatar": None,
+               "created_by": me, "created_at": now(), "revoked_at": None, "token_hash": hashlib.sha256(token.encode()).hexdigest()}
+    WEBHOOKS[webhook["id"]] = webhook
+    audit(me, "webhook.create", "webhook", webhook["id"], channel_id=channel_id, name=name)
+    handler.send(201, dict(webhook_view(webhook), token=token))
+
+
+def admin_update_webhook(handler, me, webhook_id, data):
+    if not needs(handler, me, "manage_webhooks"):
+        return
+    webhook = WEBHOOKS.get(webhook_id)
+    if webhook is None or not webhook.get("channel_id") or webhook.get("revoked_at"):
+        return handler.problem(404, "Não encontrado", "recurso inexistente")
+    display, avatar, avatar_format = typed(data, "display_name", str), typed(data, "avatar", str), typed(data, "avatar_format", str) or ""
+    refused = "campo ausente ou inválido"
+    if display is not None and len(display.strip()) > WEBHOOK_DISPLAY_MAX:
+        return handler.problem(400, "Parâmetro inválido", refused)
+    decoded = None
+    if avatar:
+        decoded = decode_image(avatar, avatar_format, IMAGE_MAX_BYTES, IMAGE_MAX_SIDE["avatar"])
+        if decoded is None:
+            return handler.problem(400, "Parâmetro inválido", refused)
+    # Só depois de tudo validado o webhook muda (como o servidor, que grava ao fim).
+    if display is not None:
+        webhook["display_name"] = display.strip() or None
+    if avatar == "":
+        webhook["avatar"] = None
+    elif decoded is not None:
+        webhook["avatar"], webhook["avatar_mime"] = decoded[0], decoded[2]
+    audit(me, "webhook.update", "webhook", webhook_id, channel_id=webhook["channel_id"], name=webhook["name"])
+    handler.send(200, webhook_view(webhook))
+
+
+def admin_revoke_webhook(handler, me, webhook_id, data=None):
+    if not needs(handler, me, "manage_webhooks"):
+        return
+    webhook = WEBHOOKS.get(webhook_id)
+    if webhook is None or not webhook.get("channel_id") or webhook.get("revoked_at"):
+        return handler.problem(404, "Não encontrado", "recurso inexistente")
+    webhook["revoked_at"] = now()
+    audit(me, "webhook.revoke", "webhook", webhook_id, channel_id=webhook["channel_id"], name=webhook["name"])
+    handler.send(204)
+
+
+# Auditoria
+
+def admin_audit_logs(handler, me, query):
+    if not needs(handler, me, "manage_server"):
+        return
+    bounds = {}
+    for field in ("since", "until"):
+        text = query.get(field, [""])[0]
+        if text:
+            bounds[field] = instant_with_offset(text)
+            if bounds[field] is None:
+                return handler.problem(400, "Parâmetro inválido", "%s deve ser um timestamp ISO 8601" % field)
+    order = query.get("order", [""])[0]
+    if order not in ("", "asc", "desc"):
+        return handler.problem(400, "Parâmetro inválido", "order deve ser asc ou desc")
+    with LOCK:
+        everything = list(AUDIT)
+    places = {r["id"]: i for i, r in enumerate(everything)}
+    rows = [r for r in everything
+            if all(not query.get(p, [""])[0] or r[k] == query[p][0] for p, k in AUDIT_FILTERS.items())
+            and ("since" not in bounds or r["created_at"] >= bounds["since"])
+            and ("until" not in bounds or r["created_at"] <= bounds["until"])]
+    ascending = order == "asc"
+    last_id = query.get("last_id", [""])[0]
+    if last_id:
+        # O cursor é só o `last_id` (o `since` é filtro): um id que não existe devolve a lista vazia.
+        if last_id not in places:
+            return handler.send(200, {"logs": [], "has_more": False})
+        rows = [r for r in rows if (places[r["id"]] > places[last_id] if ascending else places[r["id"]] < places[last_id])]
+    if not ascending:
+        rows.reverse()
+    page = rows[:AUDIT_PAGE]
+    handler.send(200, {"logs": [{"id": r["id"], "actor_username": r["actor_username"], "action": r["action"],
+                                 "entity_type": r["entity_type"], "target_user_id": r["target_user_id"],
+                                 "metadata": r["metadata"], "created_at": nano(r["created_at"])} for r in page],
+                       "has_more": len(rows) > AUDIT_PAGE})
+
+
+# Servidor
+
+def admin_patch_server(handler, me, data):
+    global NAME, SERVER_PASSWORD
+    if not needs(handler, me, "manage_server"):
+        return
+    name, icon, icon_format = typed(data, "name", str), typed(data, "icon_blob", str), typed(data, "icon_format", str)
+    password, public = typed(data, "password", str), typed(data, "public", bool)
+    refused = ("name, quando informado, deve ter entre 1 e 32 caracteres; icon_blob/icon_format devem representar GIF, JPEG/JPG, "
+               "PNG ou WEBP de até 2MB; servidor privado exige senha válida")
+    if name is not None and (not name or len(name) > SERVER_NAME_MAX):
+        return handler.problem(400, "Parâmetro inválido", refused)
+    new_icon = None
+    if (icon is None and icon_format is not None) or (icon == "" and icon_format):
+        return handler.problem(400, "Parâmetro inválido", refused)
+    if icon:
+        new_icon = decode_image(icon, icon_format or "", IMAGE_MAX_BYTES, IMAGE_MAX_SIDE["avatar"])
+        if new_icon is None:
+            return handler.problem(400, "Parâmetro inválido", refused)
+    final_public = (SERVER_PASSWORD is None) if public is None else public
+    if final_public:
+        next_password = None
+    elif password is not None:
+        problem = password_problem(password)
+        if problem:
+            return handler.problem(400, "Parâmetro inválido", problem)
+        next_password = password
+    elif SERVER_PASSWORD is None:
+        return handler.problem(400, "Parâmetro inválido", refused)
+    else:
+        next_password = SERVER_PASSWORD
+    if (SERVER_PASSWORD is None) != (next_password is None):
+        changed = True   # de público para privado, ou o contrário
+    else:
+        changed = SERVER_PASSWORD is not None and password is not None and password != SERVER_PASSWORD
+    if name is not None:
+        NAME = name
+    if icon == "":
+        SERVER_ICON.update(blob=None, format="")
+    elif new_icon is not None:
+        SERVER_ICON.update(blob=new_icon[0], format=new_icon[1])
+    SERVER_PASSWORD = next_password
+    audit(me, "server.update", "server", name=NAME, public=SERVER_PASSWORD is None)
+    if changed:
+        revoke_everyone()
+    handler.send(200, server_view())
+
+
+ADMIN_ROUTES = {
+    "create_emoji": admin_create_emoji, "delete_emoji": admin_delete_emoji, "ban": admin_ban,
+    "create_channel": admin_create_channel, "delete_channel": admin_delete_channel, "move_channel": admin_move_channel,
+    "list_webhooks": admin_list_webhooks, "create_webhook": admin_create_webhook, "update_webhook": admin_update_webhook,
+    "revoke_webhook": admin_revoke_webhook, "patch_server": admin_patch_server,
+}
+ADMIN_PATTERNS = [
+    (r"/emojis", "POST", "create_emoji"), (r"/emojis/([^/]+)", "DELETE", "delete_emoji"),
+    (r"/users/([^/]+)/ban", "PUT", "ban"),
+    (r"/channels", "POST", "create_channel"), (r"/channels/([^/]+)", "DELETE", "delete_channel"),
+    (r"/channels/([^/]+)/change_position", "PUT", "move_channel"),
+    (r"/webhooks", "GET", "list_webhooks"), (r"/webhooks", "POST", "create_webhook"),
+    (r"/webhooks/([^/]+)", "PATCH", "update_webhook"), (r"/webhooks/([^/]+)", "DELETE", "revoke_webhook"),
+    (r"/admin/audit-logs", "GET", "audit_logs"), (r"/server", "PATCH", "patch_server"),
+]
+
+
+def seed_admin():
+    """Os webhooks que as mensagens semeadas citam passam a existir também na gestão (`GET /webhooks`), no `papo`."""
+    for webhook_id, webhook in WEBHOOKS.items():
+        webhook.setdefault("channel_id", PAPO)
+        webhook.setdefault("created_by", None)
+        webhook.setdefault("created_at", SERVER_CREATED_AT)
+        webhook.setdefault("display_name", None)
+        webhook.setdefault("revoked_at", None)
+        webhook["id"] = webhook_id
+
+
+# ── Administração: fim ───────────────────────────────────────────────────────────────────────────
 
 
 # ── Notificações: início ─────────────────────────────────────────────────────────────────────────
@@ -2809,5 +3352,6 @@ if __name__ == "__main__":
     seed_track_a()
     seed_track_b()
     seed_notifications()
+    seed_admin()
     print(f"{NAME} em http://0.0.0.0:{PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

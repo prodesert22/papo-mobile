@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /** O texto simples que a notificação mostra: sem marcação, sem controle e sem nada que o servidor marcou como sensível. */
 class NotificationTextTest {
-    private val texts = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "Nova mensagem")
+    private val texts = NotificationTexts(attachment = "Anexo", unknownUser = "usuário", emptyMessage = "Nova mensagem", you = "Você", replyFailed = "Não saiu")
     private val ana = "abcdef01-1111-4111-8111-111111111111"
     private val names = mapOf(ana to "Ana")
 

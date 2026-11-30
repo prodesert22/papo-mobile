@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class ActivityHolder {
     private var ref: WeakReference<FragmentActivity>? = null
 
+    /** A activity que estava na frente antes de [ref] (a das ações de notificação abre por cima da principal, que segue viva). */
+    private var below: WeakReference<FragmentActivity>? = null
+
     val current: FragmentActivity? get() = ref?.get()
 
     /**
@@ -17,10 +20,16 @@ class ActivityHolder {
     val requestsInFlight = AtomicInteger()
 
     fun attach(activity: FragmentActivity) {
+        if (ref?.get() !== activity) below = ref
         ref = WeakReference(activity)
     }
 
+    /** Solta [activity]; se era a atual, a que estava embaixo volta a ser (a activity das ações sai e a principal continua aberta). */
     fun detach(activity: FragmentActivity) {
-        if (ref?.get() === activity) ref = null
+        if (below?.get() === activity) below = null
+        if (ref?.get() === activity) {
+            ref = below
+            below = null
+        }
     }
 }

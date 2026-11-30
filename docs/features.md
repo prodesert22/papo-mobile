@@ -13,7 +13,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Closed servers, which ask for the server password before you sign in.
 - Sessions that renew themselves, and a list of connected devices to sign out.
 - The server's details in the account settings: name, icon, whether it is
-  public or closed, owner, and how many members, channels and roles it has.
+  public or closed, owner, how many members, channels and roles it has, and
+  when it was created. "Copiar endereço" copies the server's full address,
+  with `http://` or `https://`, to paste when adding the server on another
+  device. Without a connection the screen shows what it already knew and a
+  "Tentar de novo" button.
 - Change your password from the account settings, or reset it with a link from
   the sign-in screen. The link's address usually belongs to the website, not
   to the server's API, so the app shows both and asks before sending when they
@@ -47,9 +51,9 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Lock right away or 1, 5 or 15 minutes or an hour after you leave the app.
 - Allow or block screenshots and screen recording, which also hides the
   conversations in the recent apps list, with or without the app lock.
-- Choose what the app's own notifications show: everything, nothing on the
-  phone's lock screen, or only "Nova mensagem" everywhere. Push notifications
-  shown by Android follow the server's preview instead.
+- Choose what notifications show: everything, nothing on the phone's lock
+  screen, or only "Nova mensagem" everywhere. Push notifications follow the
+  same choice, on top of the server's preview setting.
 - The phone keeps only the 120 newest messages of the 3 conversations, channels
   or direct messages, you opened last on each account, with their images, GIFs
   and video posters. Videos are never stored. The rest of the history is
@@ -80,8 +84,23 @@ release notes in [releases/](../releases/) describe each version's changes.
   the app. "Licenças de terceiros" lists the libraries and the font and emoji
   data the app includes, with their licenses.
 - Links open outside the app only when they use `http` or `https`.
+- The app tells you when a newer final version is out: a strip at the top of
+  the channel list that you can close, a line in "Sobre o Papo Mobile" with a
+  "Verificar agora" button, and a dot on the settings icon. To know, it asks
+  GitHub for the project's latest release at most once a day, when you open
+  the app; that request shows your phone's address to GitHub and carries
+  nothing about your accounts. "Avisar de novas versões", in the app settings,
+  turns it off, and then no request is made. The app opens the release page in
+  the browser; it does not download or install anything.
 
 ## Messages
+
+- A message you jump to (from a notification, the original of a reply, a
+  search result, the pinned list or the inbox) is highlighted for a couple of
+  seconds so you can find it, and then looks like the others.
+- One-line previews of a message (the reply above a message, the inbox, search
+  results, the pinned list and the last message of a direct conversation) show
+  the server's emojis as images instead of `:name:`.
 
 - Text channels grouped by category and direct messages, in real time, with
   unread markers and a count of the new messages that arrived while you read
@@ -107,8 +126,20 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Attach photos and videos from the gallery, or any file, with a preview before
   sending; GIFs, stickers and images from the keyboard or pasted come in as
   attachments too. Up to 10 files, 100 MB each and 105 MB together; files upload
-  as a stream, with progress and a cancel button, and a JPEG that carries its
-  location warns you before sending.
+  as a stream, with progress and a cancel button. The location a JPEG photo
+  carries (the GPS data in its EXIF) is removed when it is sent, whatever its
+  origin; the attachment says so before you send. A JPEG photo marked as
+  rotated (a picture taken upright is stored lying down, with a note to turn
+  it) is rewritten upright when it is attached, so every app and the server's
+  preview show it the right way; a photo over 20 MB is sent as it is.
+- Take a photo from the clip menu with **Câmera**: it opens the phone's camera
+  app, and the photo comes back as an attachment. The photo is kept only in
+  memory until it is sent, never as a file on the phone, and may have up to
+  20 MB. The app asks for the camera permission the first time. While that
+  camera is in front, the app lock waits for the photo, for at most 3 minutes,
+  instead of locking the moment the app leaves the screen, and Android shows
+  an "Aguardando a foto da câmera" notification: it keeps the system from
+  closing the app to free memory, which would lose the photo.
 - Record a voice message from the clip menu: the app asks for the microphone,
   records up to 30 minutes, and after you stop you can listen, discard or send
   it. It goes out as its own message, answering the message you were replying
@@ -266,8 +297,31 @@ release notes in [releases/](../releases/) describe each version's changes.
   other Papo clients. Turn off "Sincronizar com o servidor" for a channel or for
   the whole server to keep a different level on this phone.
 - System notifications in the Android notification shade, one per conversation
-  and grouped by account, following those settings. Tapping one opens the
-  message, after the unlock when the app lock is on. Each account has its own
+  and grouped by account, following those settings. A channel's notification is
+  titled with the server and the channel and carries the server's picture; a
+  direct conversation carries the person's. "Marcar como lida" marks the
+  conversation read and removes the notification, and "Responder" sends a
+  message from the notification itself, when you may write in that channel and
+  the notification content is not hidden. Both ask for the phone to be
+  unlocked. With the app lock on and the app locked, the two buttons stay and
+  ask for your fingerprint before acting; the app does not open and locks
+  again afterwards. A push shown with the app closed or in the background has
+  the same two buttons, and the messages of a conversation pile up as lines of
+  one notification. When the app can reach the account without you (it is
+  open, or the app lock is off), it then turns the push, without ringing
+  again, into the same notification it builds itself: "Servidor #canal" as the
+  title, the server's picture, and the name and picture of who wrote each
+  line, for people and webhooks. With the app lock on and the app locked it
+  cannot read the account, so it uses a small encrypted cache of what
+  notifications showed before (server and channel names, display names and
+  pictures of up to 40 recent authors), which opens without the fingerprint:
+  the push gets the same look for anyone who already appeared in a
+  notification, and keeps the server's text (user name and message) with an
+  initial for anyone else. Hiding the notification content turns the cache
+  off and erases it. Tapping
+  a notification opens the message, after the unlock when the app lock is on.
+  Each
+  account has its own
   Android notification channels (mentions and replies, direct messages,
   messages), where you can change the sound and vibration. All three put a
   badge on the app icon; whether it is a dot or a number is the phone's setting,
@@ -277,19 +331,74 @@ release notes in [releases/](../releases/) describe each version's changes.
   its author's picture, or the webhook's, when the app gets it within about two
   seconds; otherwise the notification shows the initial and does not wait. A
   picture on another site is never fetched.
+- "Notificações em segundo plano", in the app settings, off by default: keeps
+  the connection to your servers open while the app is off the screen, so
+  messages notify without depending on push. It is for a server without push,
+  or without the push credential of this app. While it is on, Android shows a
+  permanent "Papo conectado para receber notificações" notification, with a
+  "Desligar" button, and the app uses more battery. The app also removes this
+  phone's push registration from each server, so a message notifies once;
+  turning the option off registers again. The screen offers to ask Android not
+  to restrict the app's battery use: without that, Android may cut the
+  connection while the phone is idle and notifications arrive late. After the
+  phone restarts, the connection comes back by itself only when the app lock
+  is off; with the lock on, a notification asks you to open the app. With this
+  option on, the app lock locks only the screen: your accounts stay connected
+  and their keys stay in memory behind the lock, so notifications keep
+  arriving and their buttons keep working, until you turn the option off.
 - Push notifications with the app closed or in the background, when the server
   has push turned on and has the push credential of the Firebase project the app
   was built with: the app tells the server which project it belongs to when it
   registers, and a server without that credential refuses the registration.
-  Android shows them by itself, so mute, the notification level and hiding
-  `@everyone` or mentions do not apply to them, and the text follows the
-  server's preview setting. Tapping one opens the app, after the
-  unlock when the app lock is on, and then the conversation. They have no author
+  The app shows them from what the server sends, without opening the account,
+  so mute, the notification level and hiding `@everyone` or mentions do not
+  apply to them, and the text follows the server's preview setting. Reading
+  the conversation clears its pushes. Tapping one opens the app, after the
+  unlock when the app lock is on, and then the conversation at that message.
+  They have no author
   picture: that would need the server to send it. The push does not
   say which server or account it is for, so the app opens the active account if
   it has that conversation and otherwise the first account that has it. Two
   accounts on the same server cannot both receive pushes on one phone: the
   server keeps one account per device, the last one that registered.
+
+## Server administration
+
+- "Administração", in the server settings, shows only the areas your account
+  may manage, one change at a time.
+- **Overview:** the server's name, picture, owner, creation date and counts.
+  Change the name and the picture, and open or close the server with a
+  password. Changing the password, closing the server or opening it signs
+  everyone out of the server, this phone included: the app asks before
+  saving, and afterwards the account shows as an expired session.
+- **Emojis:** search by name, add one (name and picture, reduced to 512 px
+  and 256 KB) and delete one. On a server that announces new emojis
+  (`emoji_created`), an emoji created by anyone appears at once everywhere in
+  the app; a deleted one is only noticed on the next reload.
+- **Members:** give and take roles, ban and unban, and, for the server's
+  owner, create a single-use password reset link. Banning also signs out the
+  other accounts that used the same network address and refuses sign-in from
+  it while the ban lasts.
+- **Channels:** the channels under their categories, grouped as in the
+  conversation list. Create a text channel, a voice channel or a category,
+  order them with up and down buttons, move a channel to another category,
+  delete, and set per role who reads, sends, deletes others' messages and
+  joins the voice; a channel with no role set is open to everyone. Ordering
+  and moving are a draft: nothing is sent until you tap **Salvar**, and
+  **Descartar** undoes it; creating, deleting and editing wait while a draft
+  is pending. Saving puts each channel inside its category's block in the
+  server's order, so apps that follow only that order show the same tree, and
+  moving a category takes its channels along. It can take several requests,
+  with the progress shown; if one fails, the app reloads and keeps your draft.
+  A channel that another app would show elsewhere is pointed out, with
+  **Alinhar** to fix it.
+- **Roles:** create, edit and delete, with name, colour and permissions.
+- **Webhooks:** create one for a text or voice channel, change its display
+  name and picture, and revoke it. The token is shown once, when the webhook
+  is created, with buttons to copy it and the address to post to.
+- **Audit log:** who did what and when, newest first, loaded as you scroll,
+  with filters by action, person, kind and period; an action this version
+  does not know is shown by its code.
 
 ## Current limitations
 
@@ -307,11 +416,25 @@ release notes in [releases/](../releases/) describe each version's changes.
 - The mention count reads up to 500 notifications per account and shows "99+"
   beyond that. Reading on another device reaches the phone only when the app
   reconnects or comes back to the front, because the server does not announce
-  it; a push notification already in the shade stays until you open or dismiss
-  it. A channel set to "nothing" on the server
+  it. Push notifications of a conversation leave the shade when you read that
+  conversation on this phone, on servers that tag each push with its
+  conversation; on a server that does not, and when you read on another device,
+  a push already in the shade stays until you open or dismiss it. A channel set
+  to "nothing" on the server
   gets no notifications from it, so it shows no count.
-- No server administration beyond renaming a channel and changing its
-  description.
+- Server administration follows what the server offers. There is no role
+  hierarchy: whoever manages roles can give any role to anyone. The server
+  never checks the "ban members" permission, so the app shows it without
+  letting you change it. Someone who loses a role is only told by the server
+  on their next refused action or reload. A webhook's token cannot be shown
+  again, and a webhook cannot move to another channel. Most of these changes
+  have no event, so what another administrator changes appears when the
+  screen is opened or reloaded.
+- The server announces a deleted message only to who is connected at that
+  moment. The app removes what it missed when it reloads the newest messages
+  of a conversation (the last 40); a message deleted while the app was
+  disconnected and older than those may stay in the stored history until that
+  history is trimmed.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
 - A server's own theme stays on this phone.
@@ -325,9 +448,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   capital letter and a symbol); the server may ask for more.
 - The member list shows everyone on the server, not only the people who can read
   the channel you are in.
-- A webhook's avatar is shown only when it is stored on the server. A message
-  whose author picture is an address on another site shows initials instead, so
-  that reading a conversation never contacts a third party.
+- A webhook's avatar is shown when it is stored on the server or, for a message
+  that brings its own author picture (a bridge from Discord, for instance), when
+  that picture is on Discord's image servers (`cdn.discordapp.com`,
+  `media.discordapp.net`). The phone then downloads it straight from Discord,
+  without the Papo session, so Discord sees your address when the picture
+  loads. A picture on any other site shows initials instead.
 - In calls: the phone's sound goes out mixed into your microphone, not as
   the sound of a shared screen, because the WebRTC library on Android sends a
   single recording: the others hear it at the volume they set for you, and
@@ -354,9 +480,11 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Save and share in the viewer cover images and GIFs, attached or from link
   previews; videos and audio are saved with **Baixar**. Videos from links are not
   in the viewer: they play in their card or full screen.
-- No camera in the attachment menu. The location warning covers JPEG photos only,
-  and the app does not remove the location. Items from the keyboard are limited
-  to 20 MB each.
+- The camera in the attachment menu takes photos only, not videos, and a photo
+  over 20 MB is refused (use "Foto ou vídeo" for it). The location is removed
+  from JPEG photos only, and only the GPS data of the EXIF: other formats, and
+  location written elsewhere in the file (XMP, maker notes), go as they are.
+  Items from the keyboard are limited to 20 MB each.
 - Messages waiting to be sent, and files attached to a draft, are lost when the
   app locks or closes.
 - A voice message cannot be recorded during a voice call, and leaving the app

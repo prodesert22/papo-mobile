@@ -139,6 +139,8 @@ fun SettingsSwitchRow(
     enabled: Boolean,
     onChange: (Boolean) -> Unit,
     bodyIsError: Boolean = false,
+    /** O ícone à esquerda, para a linha ficar alinhada com as de [SettingsItem] numa mesma lista. */
+    icon: ImageVector? = null,
 ) {
     Row(
         Modifier
@@ -147,6 +149,10 @@ fun SettingsSwitchRow(
             .padding(horizontal = SettingsPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(20.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(2.dp))

@@ -2,20 +2,31 @@ package chat.papo.mobile.account
 
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
+import chat.papo.mobile.chat.AccountNotificationActions
 import chat.papo.mobile.chat.AuthorAvatars
 import chat.papo.mobile.chat.BlockList
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelNotificationLevels
 import chat.papo.mobile.chat.ChatStore
+import chat.papo.mobile.chat.ConversationActions
 import chat.papo.mobile.chat.ConversationDirectory
+import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Drafts
 import chat.papo.mobile.chat.EmojiCatalog
+import chat.papo.mobile.chat.ExternalAvatarClient
+import chat.papo.mobile.chat.ExternalAvatars
 import chat.papo.mobile.chat.MentionBadges
+import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.MessageRetention
+import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.readableChannels
+import chat.papo.mobile.chat.toItem
+import chat.papo.mobile.chat.NotificationAccountInfo
+import chat.papo.mobile.chat.NotificationCacheFeeder
 import chat.papo.mobile.chat.NotificationDispatcher
 import chat.papo.mobile.chat.NotificationInbox
+import chat.papo.mobile.chat.NotificationMemory
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.ProfileCache
 import chat.papo.mobile.chat.RecentEmojis
@@ -24,13 +35,17 @@ import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.WebhookAvatars
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.chat.profileStamp
+import chat.papo.mobile.chat.replyDelivered
+import chat.papo.mobile.chat.sendAllowed
 import chat.papo.mobile.core.DiagnosticLog
+import chat.papo.mobile.data.api.AdminApi
 import chat.papo.mobile.data.api.AuthApi
 import chat.papo.mobile.data.api.ChatApi
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.api.PushApi
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.ws.WsClient
+import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.media.MediaCache
 import chat.papo.mobile.media.VideoPosterExtractor
 import chat.papo.mobile.media.VideoPosters
@@ -41,7 +56,12 @@ import chat.papo.mobile.voice.VoiceVolumes
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 /** Banco e cache de mídia de uma conta, já abertos com as chaves dela. */
 class AccountResources(val driver: SqlDriver, val media: MediaCache)
@@ -60,10 +80,21 @@ class AccountSession(
     notifications: SystemNotifications? = null,
     /** O nome da conta nas notificações (servidor e `@usuário`), lido a cada notificação porque o rótulo pode mudar. */
     accountLabel: () -> String = { accountId },
+    /** O que as notificações dizem da conta (servidor, ícone, `@usuário`), lido a cada troca como o rótulo. */
+    accountInfo: () -> NotificationAccountInfo = { NotificationAccountInfo(accountId, null, accountId, multipleAccounts = false) },
     /** O token de push do aparelho; nulo onde a plataforma não tem push, e então a conta não registra o aparelho. */
     pushTokens: PushTokens? = null,
+    /** O registro de push já nasce suspenso: a opção "Notificações em segundo plano" está ligada (ver [PushRegistration]). */
+    pushSuspended: Boolean = false,
     /** Diagnóstico do tempo real desta conta; nulo onde a plataforma não tem um. */
     realtimeLog: DiagnosticLog? = null,
+    /** O cache das notificações, que um push sem sessão lê (ver [NotificationCache]); nulo onde a plataforma não tem. */
+    memory: NotificationMemory? = null,
+    /**
+     * O cliente das imagens de avatar de CDNs fora do servidor (um só do app, de quem é o dono); nulo onde não há, e então esses
+     * autores ficam com as iniciais.
+     */
+    externalAvatarClient: ExternalAvatarClient? = null,
     /** O tempo real desta conta; os testes põem um com a conexão sob controle. */
     val ws: WsClient = WsClient(client, scope, log = realtimeLog),
 ) {
@@ -71,6 +102,8 @@ class AccountSession(
     val media: MediaCache = resources.media
     val auth = AuthApi(client)
     val api = ChatApi(client)
+    /** As rotas de administração do servidor desta conta; quem as mostra confere as permissões (`adminAreas`). */
+    val admin = AdminApi(client, userId)
     /** Fila das capas de vídeo desta conta: uma extração por vez, pelo cliente dela. */
     val videoPosters = VideoPosters(client, posterExtractor)
     private val db = AccountDb(driver)
@@ -86,12 +119,17 @@ class AccountSession(
     /** Dono do servidor, cargos e entradas por canal desta conta; o `ChatStore` o lê e o atualiza. */
     val permissions = AccessStore(db.metaQueries, api, scope, io, server = auth::server)
     val chat = ChatStore(userId, db, api, ws, scope, io, permissions, retention = MessageRetention(db, io, media))
+    /**
+     * Os eventos do tempo real mais os `message_delete` que o servidor não repetiu e uma leitura do histórico provou
+     * ([ChatStore.reconciledDeletions]): quem guarda cópia de uma mensagem a tira dos dois do mesmo jeito.
+     */
+    private val messageEvents: Flow<WsEvent> = merge(ws.events, chat.reconciledDeletions)
     /** O nível de notificação que o servidor guarda por canal; é o que vale nos canais sincronizados. */
     private val channelLevels = ChannelNotificationLevels(api, db.chatQueries, userId, chat.channels, chat::reloadChannels, scope, io, chat::requestRefresh)
     /** Silêncio, supressão e nível das notificações desta conta; ficam no banco cifrado dela (o nível sincronizado, no servidor). */
     val notificationPrefs = NotificationPrefs(db.metaQueries, scope, io, channelLevels)
     /** Caixa de notificações desta conta, só em memória; as contagens de menção saem dela. */
-    val inbox = NotificationInbox(userId, api, ws.events, ws.connections, chat.readMarks, chat::storedPositions, scope)
+    val inbox = NotificationInbox(userId, api, messageEvents, ws.connections, chat.readMarks, chat::storedPositions, scope)
     /** O número de menções por canal, por conversa direta e no total, já com a supressão aplicada. */
     val mentions = MentionBadges(
         userId, inbox.state, chat.dms, combine(chat.channels, chat.access) { list, access -> readableChannels(list, access, userId) },
@@ -99,40 +137,99 @@ class AccountSession(
     )
     /** Avatares dos webhooks: um pedido ao servidor por sessão, depois o cache de mídia cifrado da conta. */
     val webhookAvatars = WebhookAvatars(api, media, scope)
+    /** Avatares de autores de webhook numa CDN da lista fixa, no cache de mídia cifrado desta conta; nulo sem cliente. */
+    val externalAvatars: ExternalAvatars? = externalAvatarClient?.let { ExternalAvatars(it, media) }
+    /** A imagem de quem escreve: o mesmo nome e o mesmo pedido da imagem do usuário na conversa; o cache de mídia da conta a guarda cifrada. */
+    private val authorAvatars = object : AuthorAvatars {
+        override suspend fun ofUser(userId: String): ByteArray? {
+            val user = chat.users.value[userId] ?: return null
+            return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { api.avatar(userId) }
+        }
+
+        override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
+
+        override suspend fun ofExternal(url: String): ByteArray? = externalAvatars?.get(url)
+    }
+
+    /** Onde as notificações desta conta acham as conversas e os nomes; só o que a conta pode ler. */
+    private val directory = object : ConversationDirectory {
+        override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
+        override fun dm(id: String): Dm? = chat.dms.value.firstOrNull { it.id == id }
+        override fun userName(id: String): String? = chat.users.value[id]?.displayName
+        override fun username(id: String): String? = chat.users.value[id]?.username
+    }
+
+    /**
+     * A conversa e o autor de um push, achados na memória desta conta, na caixa dela e no cache de imagens dela; ver
+     * [PushSenderResolver]. Nulo onde a plataforma não notifica.
+     */
+    val pushSender: PushSenderAccount? = notifications?.let { system ->
+        InboxPushSender(accountId, inbox, { api.notifications(userId).notifications.map { it.toItem() } }, authorAvatars, directory, accountInfo, system.texts)
+    }
+
+    /** O que as ações das notificações fazem nesta conta: a leitura e a fila de envio são do `ChatStore` dela. */
+    private val conversationActions = object : ConversationActions {
+        override fun canReply(conversationId: String, kind: ConversationKind): Boolean =
+            sendAllowed(chat.access.value, userId, conversationId, isDm = kind == ConversationKind.Dm)
+
+        override suspend fun markRead(conversationId: String, messageId: String, createdAt: String?) =
+            chat.markRead(conversationId, messageId, createdAt)
+
+        // Uma mensagem comum, sem resposta citada nem anexo: a mesma fila do compositor.
+        override fun reply(conversationId: String, content: String): String = chat.enqueue(conversationId, content, null, emptyList())
+
+        override suspend fun awaitSent(localId: String): Boolean =
+            chat.outbox.map { replyDelivered(it, localId) }.filterNotNull().first()
+    }
+
     /** Decide quais mensagens do tempo real viram notificação do sistema; só existe se a plataforma notifica. */
     private val dispatcher = notifications?.let { system ->
         NotificationDispatcher(
             accountId = accountId,
             userId = userId,
             accountLabel = accountLabel,
-            events = ws.events,
+            account = accountInfo,
+            actions = conversationActions,
+            events = messageEvents,
             readMarks = chat.readMarks,
             inbox = inbox,
             prefs = notificationPrefs,
-            directory = object : ConversationDirectory {
-                override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
-                override fun dm(id: String): Dm? = chat.dms.value.firstOrNull { it.id == id }
-                override fun userName(id: String): String? = chat.users.value[id]?.displayName
-            },
-            avatars = object : AuthorAvatars {
-                // O mesmo nome e o mesmo pedido da imagem do usuário na conversa: o cache de mídia da conta a guarda cifrada.
-                override suspend fun ofUser(userId: String): ByteArray? {
-                    val user = chat.users.value[userId] ?: return null
-                    return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { api.avatar(userId) }
-                }
-
-                override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
-            },
+            directory = directory,
+            avatars = authorAvatars,
             viewing = chat.viewingChannel,
             mentionCount = { id -> mentions.mentions.value.let { it.perChannel[id] ?: it.perDm[id] ?: 0 } },
             notifier = system.notifier,
             texts = system.texts,
             scope = scope,
+            memory = memory,
         )
     }
+
+    /**
+     * Deixa no cache das notificações o que a conta já tem na memória (canais, conversas diretas e as pessoas delas), para um push
+     * sem sessão sair com nome e foto. Não pede nada à rede: as imagens são as que o cache de mídia já tinha.
+     */
+    private val cacheFeeder = if (notifications != null && memory != null) {
+        NotificationCacheFeeder(
+            accountId = accountId,
+            info = accountInfo,
+            memory = memory,
+            channels = combine(chat.channels, chat.access) { list, access -> readableChannels(list, access, userId) },
+            dms = chat.dms,
+            users = chat.users,
+            peekAvatar = { user -> media.peek(avatarMediaName(user.id, user.avatarVersion)) },
+            scope = scope,
+        )
+    } else {
+        null
+    }
+    /** Quem atende "Marcar como lida" e "Responder" das notificações desta conta; nulo onde a plataforma não notifica. */
+    val notificationActions: AccountNotificationActions? get() = dispatcher
     /** O registro do aparelho para push no servidor desta conta; só existe se a plataforma tem push. */
     val push: PushRegistration? = pushTokens?.let { tokens ->
-        PushRegistration(PushApi(client), tokens, db.metaQueries, scope, io, hasSession = { client.cookies.get() != null })
+        PushRegistration(
+            PushApi(client), tokens, db.metaQueries, scope, io, startSuspended = pushSuspended, hasSession = { client.cookies.get() != null },
+        )
     }
     /** Quem esta conta bloqueou; a lista é desta sessão e não vale para outra conta. */
     val blocks = BlockList(api, db.chatQueries, ws.state, scope, io)
@@ -148,6 +245,8 @@ class AccountSession(
             started = true
             // Antes do WebSocket: o primeiro evento não pode passar sem quem o escute.
             dispatcher?.start()
+            cacheFeeder?.start()
+            emojis.follow(ws.events)
             chat.start()
             blocks.start()
             inbox.start()

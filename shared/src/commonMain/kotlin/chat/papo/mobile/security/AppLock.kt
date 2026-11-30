@@ -23,6 +23,12 @@ interface UnlockedSession {
     /** Indica atividade que não pode ser interrompida pelo bloqueio automático (chamada em curso). */
     val busy: StateFlow<Boolean>
 
+    /**
+     * A tela trancou, mas a sessão continua aberta (ver [AppLock], "exceção à regra 7"): solta o que só existe para a tela
+     * (chamada, gravação, áudio, conversa aberta). O que a sessão guarda para o serviço do segundo plano fica.
+     */
+    suspend fun onLocked() {}
+
     suspend fun close()
 }
 
@@ -53,6 +59,9 @@ enum class LockTimeout(val id: String, val duration: Duration) {
  */
 fun secureWindow(lockEnabled: Boolean, pref: Boolean?): Boolean = pref ?: lockEnabled
 
+/** O máximo que o bloqueio automático espera pela câmera do sistema aberta pelo app ([AppLock.holdForCapture]). */
+val CAPTURE_HOLD: Duration = 3.minutes
+
 enum class LockChange { Done, Cancelled, Unavailable, Failed }
 
 /**
@@ -62,6 +71,13 @@ enum class LockChange { Done, Cancelled, Unavailable, Failed }
  * [onSessionClosed] roda sempre que uma sessão fecha (o app trava ou os dados são apagados), antes de ela fechar: é onde
  * se apaga o que ficou fora da sessão e fora da cifra, como os dados do WebView do player do YouTube ([WebPlayerData]).
  * Uma falha dele não impede de bloquear.
+ *
+ * Exceção à regra 7, por decisão do mantenedor: com as "Notificações em segundo plano" ligadas e o serviço de pé
+ * ([keepWhenLocked]), bloquear tranca só a tela. O estado vira [LockState.Locked] (a tela de bloqueio é a única coisa
+ * visível e só a biometria a tira dali), mas a sessão aberta, a chave mestra e o [KeyRing] ficam na memória, porque o
+ * serviço precisa deles para manter a conexão e montar as notificações. Nada disso chega à interface: [state] só entrega a
+ * sessão no estado [LockState.Unlocked]. Sem o serviço (a opção desligada, ou o serviço parado) bloquear fecha a sessão e
+ * zera a chave, como sempre. Quando o serviço para, a sessão mantida fecha na hora ([releaseKeptSession]).
  */
 class AppLock(
     private val keyStore: MasterKeyStore,
@@ -72,12 +88,25 @@ class AppLock(
     private val openSession: suspend (KeyRing) -> UnlockedSession,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val onSessionClosed: () -> Unit = {},
+    /** O serviço do segundo plano está de pé: bloquear não fecha a sessão. Lido no instante de bloquear. */
+    private val keepWhenLocked: () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private var keyRing: KeyRing? = null
     private var masterKey: ByteArray? = null
     private var backgroundedAt: TimeMark? = null
     private var backgroundJob: Job? = null
+
+    /** A sessão que ficou aberta com a tela trancada ([keepWhenLocked]); nula fora disso. Guardada com [mutex]. */
+    private var kept: UnlockedSession? = null
+
+    private val _live = MutableStateFlow<UnlockedSession?>(null)
+
+    /**
+     * A sessão aberta agora, a da tela ou a que ficou com a tela trancada. Só o serviço do segundo plano a lê (para saber das
+     * contas): a interface usa [state], que não entrega a sessão trancada.
+     */
+    internal val liveSession: StateFlow<UnlockedSession?> = _live.asStateFlow()
 
     private val _state = MutableStateFlow<LockState>(LockState.Starting)
     val state: StateFlow<LockState> = _state.asStateFlow()
@@ -123,7 +152,9 @@ class AppLock(
         backgroundedAt = timeSource.markNow()
         backgroundJob?.cancel()
         backgroundJob = scope.launch {
-            delay(_timeout.value.duration)
+            // Com a câmera que o próprio app abriu na frente, o bloqueio espera por ela, até o teto ([holdForCapture]).
+            delay(maxOf(_timeout.value.duration, captureHoldLeft()))
+            captureHeldUntil = null
             lockIfIdle()
         }
     }
@@ -133,8 +164,41 @@ class AppLock(
         backgroundJob = null
         val since = backgroundedAt ?: return
         backgroundedAt = null
+        // Voltou da câmera dentro do teto: a pessoa não deixou o app, só tirou a foto que ele pediu.
+        if (captureHoldLeft() > Duration.ZERO) return
         if (_lockEnabled.value && since.elapsedNow() >= _timeout.value.duration) {
             scope.launch { lockIfIdle() }
+        }
+    }
+
+    /** Até quando o bloqueio automático espera pela câmera do sistema que o app abriu; nulo sem captura em curso. */
+    private var captureHeldUntil: TimeMark? = null
+
+    private fun captureHoldLeft(): Duration = captureHeldUntil?.let { -it.elapsedNow() }?.coerceAtLeast(Duration.ZERO) ?: Duration.ZERO
+
+    /**
+     * O app abriu a câmera do sistema para tirar uma foto: ela ocupa a tela inteira e tira o app da frente, o que, com o
+     * bloqueio "na hora", fecharia a sessão antes de a foto voltar. Enquanto a captura durar, e por no máximo
+     * [CAPTURE_HOLD], sair da tela não bloqueia, como numa chamada. Passado o teto o bloqueio acontece e a foto se perde.
+     * Só adia o bloqueio automático: [lockNow] e o resto continuam valendo. Chame na thread do grafo.
+     */
+    fun holdForCapture() {
+        captureHeldUntil = timeSource.markNow() + CAPTURE_HOLD
+    }
+
+    /**
+     * A captura acabou (foto, desistência ou falha). Se o app ainda está fora da tela (a câmera foi abandonada aberta), o
+     * tempo do bloqueio volta a contar desde a saída.
+     */
+    fun releaseCapture() {
+        if (captureHeldUntil == null) return
+        captureHeldUntil = null
+        val since = backgroundedAt ?: return
+        if (!_lockEnabled.value) return
+        backgroundJob?.cancel()
+        backgroundJob = scope.launch {
+            delay((_timeout.value.duration - since.elapsedNow()).coerceAtLeast(Duration.ZERO))
+            lockIfIdle()
         }
     }
 
@@ -167,6 +231,7 @@ class AppLock(
     /** Apaga a chave e todos os dados locais e recomeça do zero. Nada muda nos servidores. */
     suspend fun resetLocalData() = mutex.withLock {
         (_state.value as? LockState.Unlocked)?.let { closeSession(it.session) }
+        releaseKept()
         _state.value = LockState.Starting
         keyStore.wipe()
         wiper.wipeAll()
@@ -184,14 +249,43 @@ class AppLock(
         lockLocked()
     }
 
+    /**
+     * Fecha a sessão que ficou aberta com a tela trancada, como um bloqueio comum faria: o serviço do segundo plano parou
+     * (a opção foi desligada, a última conta saiu, "Desligar" na notificação). Sem sessão mantida, não faz nada.
+     */
+    suspend fun releaseKeptSession() = mutex.withLock { releaseKept() }
+
     private suspend fun lockLocked() {
         val current = _state.value
         if (current !is LockState.Unlocked || !_lockEnabled.value) return
         _state.value = LockState.Locked()
-        closeSession(current.session)
+        if (keepWhenLocked()) keepSession(current.session) else closeSession(current.session)
     }
 
-    private suspend fun closeSession(session: UnlockedSession) {
+    /**
+     * A exceção à regra 7 (ver a documentação da classe): a tela já está trancada, e a sessão, a chave mestra e o [KeyRing]
+     * ficam na memória para o serviço. Só o que é da tela sai: os dados fora da cifra (o WebView do YouTube) e o que a
+     * sessão soltar em [UnlockedSession.onLocked].
+     */
+    private suspend fun keepSession(session: UnlockedSession) {
+        wipeOutsideSession()
+        try {
+            session.onLocked()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Soltar o que era da tela não pode impedir o bloqueio.
+        }
+        kept = session
+    }
+
+    private suspend fun releaseKept() {
+        val session = kept ?: return
+        kept = null
+        closeSession(session)
+    }
+
+    private fun wipeOutsideSession() {
         try {
             onSessionClosed()
         } catch (e: CancellationException) {
@@ -199,6 +293,11 @@ class AppLock(
         } catch (_: Exception) {
             // Limpar o que ficou fora da sessão não pode impedir o bloqueio: a sessão e as chaves fecham do mesmo jeito.
         }
+    }
+
+    private suspend fun closeSession(session: UnlockedSession) {
+        wipeOutsideSession()
+        _live.value = null
         runCatching { session.close() }
         keyRing?.destroy()
         keyRing = null
@@ -213,6 +312,15 @@ class AppLock(
     private suspend fun handle(result: KeyResult) {
         when (result) {
             is KeyResult.Success -> {
+                val keptSession = kept
+                if (keptSession != null) {
+                    // A biometria valeu como sempre; mas a sessão e as chaves nunca saíram da memória (ver a classe), então a chave
+                    // que acabou de sair da guarda é só uma cópia a mais, e é zerada.
+                    result.masterKey.fill(0)
+                    kept = null
+                    _state.value = LockState.Unlocked(keptSession)
+                    return
+                }
                 val ring = KeyRing(result.masterKey.copyOf(), crypto)
                 val session = try {
                     openSession(ring)
@@ -225,12 +333,14 @@ class AppLock(
                 masterKey = result.masterKey
                 keyRing = ring
                 _lockEnabled.value = keyStore.protection() == KeyProtection.UserAuth
+                _live.value = session
                 _state.value = LockState.Unlocked(session)
             }
             KeyResult.Cancelled -> _state.value = LockState.Locked()
             is KeyResult.Failed -> _state.value = LockState.Locked(error = result.message)
             KeyResult.Invalidated -> {
-                // Sem a chave do hardware nada do que está em disco pode ser lido.
+                // Sem a chave do hardware nada do que está em disco pode ser lido, nem pela sessão que ficou aberta.
+                releaseKept()
                 keyStore.wipe()
                 wiper.wipeAll()
                 _lockEnabled.value = false

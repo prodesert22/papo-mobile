@@ -60,6 +60,9 @@ class ChatStoreOutboxTest {
     private val replies = CopyOnWriteArrayList<String?>()
     private var readBody = true
     private var historyPage = """{"messages":[],"has_more":false}"""
+
+    /** O que a leitura do fim do histórico (sem cursor) devolve, se não for [historyPage]: um servidor que ainda tem as mensagens antigas. */
+    private var latestPage: String? = null
     private var behavior: suspend MockRequestHandleScope.(Post) -> HttpResponseData = { created(it.content.orEmpty(), "s${it.number}") }
 
     private fun MockRequestHandleScope.created(content: String, id: String, at: String = "2026-01-01T00:00:10Z") = respond(
@@ -95,7 +98,10 @@ class ChatStoreOutboxTest {
                     inFlight.decrementAndGet()
                 }
             }
-            "/channels/c1/messages" -> respond(historyPage, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            "/channels/c1/messages" -> {
+                val page = latestPage.takeIf { request.url.parameters["since"] == null } ?: historyPage
+                respond(page, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            }
             else -> respond("", HttpStatusCode.NoContent)
         }
     }
@@ -433,6 +439,8 @@ class ChatStoreOutboxTest {
         val gate = hold("oi")
         holdAll()
         historyPage = page("s1", "oi", Clock.System.now().toString())
+        // O fim do histórico no servidor tem as duas: a leitura que traz o canal de volta ao fim não apaga a antiga.
+        latestPage = pageOf(historyPage, OLD_MESSAGE)
 
         chat.enqueue("c1", "oi", null, emptyList())
         started.receive()
@@ -459,6 +467,7 @@ class ChatStoreOutboxTest {
         chat.outbox.first { it.firstOrNull()?.status == PendingStatus.Uncertain }
 
         historyPage = page("criada", "oi", Clock.System.now().toString())
+        latestPage = pageOf(historyPage, OLD_MESSAGE) // a leitura do fim, depois de alcançá-lo, ainda tem a antiga
         assertEquals(1, chat.loadNewer("c1"))
 
         assertTrue(chat.outbox.value.isEmpty())
@@ -478,4 +487,12 @@ class ChatStoreOutboxTest {
 
     private fun page(id: String, content: String, at: String) =
         """{"messages":[{"id":"$id","channel_id":"c1","author_id":"u1","content":"$content","created_at":"$at"}],"has_more":false}"""
+
+    /** A página [first] (de [page]) com a mensagem [more], já escrita em JSON, depois das dela: uma mais antiga. */
+    private fun pageOf(first: String, more: String) = first.replace("""],"has_more":false}""", ",$more],\"has_more\":false}")
+
+    private companion object {
+        /** A mensagem `m1` que os testes guardam do tempo real, como o servidor a devolve. */
+        const val OLD_MESSAGE = """{"id":"m1","channel_id":"c1","author_id":"u2","content":"velha","created_at":"2026-01-01T00:00:01Z"}"""
+    }
 }

@@ -1,13 +1,9 @@
 package chat.papo.mobile.platform
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.media.MediaRecorder
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
 import androidx.core.app.ActivityCompat
@@ -56,15 +52,7 @@ class AndroidVoiceRecorder(
         return if (canAskAgain) MicrophoneAccess.Denied else MicrophoneAccess.Blocked
     }
 
-    override fun openSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            app.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            // Um aparelho sem a tela de configurações do app: não há para onde levar.
-        }
-    }
+    override fun openSettings() = app.openAppSettings()
 
     override fun start(maxDurationMs: Long, onError: () -> Unit): VoiceCapture {
         val file = try {

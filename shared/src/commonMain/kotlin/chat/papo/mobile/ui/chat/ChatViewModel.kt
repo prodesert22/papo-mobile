@@ -24,6 +24,7 @@ import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.data.ws.WsState
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.VoiceRecording
 import chat.papo.mobile.media.toOutgoingFile
 import chat.papo.mobile.ui.components.UiError
@@ -191,6 +192,8 @@ class ChatViewModel(
         viewModelScope.launch {
             session.ws.events.collect { if (it is WsEvent.MessageDeleted) onMessageDeleted(it) }
         }
+        // O que se apagou com o tempo real fora do ar e uma leitura do histórico provou chega como se fosse o evento.
+        viewModelScope.launch { chat.reconciledDeletions.collect(::onMessageDeleted) }
     }
 
     private suspend fun locate(target: MessageTarget) {
@@ -357,6 +360,9 @@ class ChatViewModel(
     }
 
     fun removeFile(file: OutgoingFile) = _state.update { it.copy(files = it.files - file) }
+
+    /** A câmera não entregou a foto ([problem]): o aviso da conversa diz por quê, e o que já estava anexado fica. */
+    fun cameraFailed(problem: CameraProblem) = _state.update { it.copy(attachProblem = AttachmentProblem.Camera(problem)) }
 
     fun dismissAttachProblem() = _state.update { it.copy(attachProblem = null) }
 

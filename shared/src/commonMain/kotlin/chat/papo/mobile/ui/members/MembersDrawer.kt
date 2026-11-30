@@ -85,6 +85,14 @@ private const val SheetWidthFraction = 0.85f
 private val SheetMaxWidth = 320.dp
 
 /**
+ * [SheetWidthFraction] da tela, no máximo [SheetMaxWidth]. O limite vem antes da fração, sobre a largura toda: depois de
+ * `fillMaxWidth` a largura já está fixa e um `widthIn` não a muda mais. A largura estável importa ao girar o aparelho: o
+ * Material recalcula as posições da gaveta e a leva à mais próxima da de antes, e uma folha que mais que dobra de largura
+ * (85% da tela deitada) deixava a posição fechada antiga mais perto da aberta, e a gaveta abria sozinha.
+ */
+private val SheetWidth = Modifier.widthIn(max = SheetMaxWidth / SheetWidthFraction).fillMaxWidth(SheetWidthFraction)
+
+/**
  * Lista de membros do servidor numa gaveta que entra pela borda direita, por cima de [content] (a tela de baixo).
  * Quem chama é dono do [state] e o abre (`state.open()`, de um botão); a gaveta fecha ao arrastar para a direita, ao
  * tocar no véu e com o gesto de voltar do sistema. Os gestos só valem com a gaveta aberta, para não disputar com o
@@ -113,7 +121,7 @@ fun MembersDrawer(
                 // Esta folha é a que tem o voltar do sistema do Material: ele só vale com o estado da gaveta.
                 ModalDrawerSheet(
                     drawerState = state,
-                    modifier = Modifier.fillMaxWidth(SheetWidthFraction).widthIn(max = SheetMaxWidth).semantics { paneTitle = title },
+                    modifier = SheetWidth.semantics { paneTitle = title },
                     drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {

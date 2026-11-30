@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
+import chat.papo.mobile.media.CameraProblem
 import chat.papo.mobile.media.ImageReducer
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PlaybackFailure
@@ -124,9 +125,11 @@ interface PlatformUi {
      * imagens e vídeos como anexos: cada um chega descrito como um [OutgoingFile], com o conteúdo já lido (até
      * [RECEIVED_MEDIA_MAX_BYTES] cada), porque o acesso que o teclado dá ao conteúdo é temporário. Passa para [onMedia] só o
      * que é imagem ou vídeo; o resto (texto colado) fica para o campo. Um item que não pôde ser lido, ou que passa do limite,
-     * chega com [OutgoingFile.unavailable]. Roda na thread principal, dentro da entrega do conteúdo.
+     * chega com [OutgoingFile.unavailable]. Roda na thread principal; a entrega de uma foto JPEG que o EXIF manda girar espera
+     * a plataforma deixá-la em pé, então chega um instante depois da entrega do conteúdo, e as outras chegam dentro dela.
      */
-    fun receiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier
+    @Composable
+    fun rememberReceiveMedia(onMedia: (List<OutgoingFile>) -> Unit): Modifier
 
     // 0.9.0 · item 14 (links externos)
 
@@ -136,6 +139,33 @@ interface PlatformUi {
      * nenhum app para abri-lo.
      */
     fun openExternalUrl(url: String): Boolean
+
+    // 0.11.0 · administração (segredos)
+
+    /**
+     * Copia [text], um segredo (token de webhook, link de redefinição de senha), para a área de transferência marcado como
+     * sensível: o Android 13 em diante não mostra o conteúdo na prévia da cópia nem o guarda no histórico do teclado; antes
+     * disso é uma cópia comum. Quem chama não guarda [text] além do diálogo que o mostra. Devolve false se a plataforma não
+     * tem área de transferência.
+     */
+    fun copySecret(text: String): Boolean
+
+    // 0.11.0 · câmera nos anexos
+
+    /**
+     * Devolve a ação que tira uma foto com o aplicativo de câmera do sistema, ou null se o aparelho não tem câmera ou
+     * aplicativo para ela (o item do menu nem aparece). A ação pede a permissão da câmera na primeira vez; sem ela
+     * chama [onProblem] com [CameraProblem.Denied] (o pedido pode vir de novo) ou [CameraProblem.Blocked] (só as
+     * configurações liberam, ver [openAppSettings]). A foto chega a [onPhoto] como um [OutgoingFile] só em memória, nada
+     * vai para o disco; passando do teto de memória ou se perdendo, [onProblem] diz por quê. Se a pessoa desiste, nada é
+     * chamado. Uma captura que o app não esperou mais (travou, ou o app foi recriado e perdeu a memória) vira
+     * [CameraProblem.Failed] sem anexar nada.
+     */
+    @Composable
+    fun rememberCameraCapture(onPhoto: (OutgoingFile) -> Unit, onProblem: (CameraProblem) -> Unit): (() -> Unit)?
+
+    /** Abre a tela do app nas configurações do sistema, onde a pessoa libera uma permissão que negou de vez. */
+    fun openAppSettings()
 }
 
 /** Tamanho máximo de cada imagem ou vídeo recebido pelo teclado ou colado: ele fica na memória até ser enviado ou tirado. */

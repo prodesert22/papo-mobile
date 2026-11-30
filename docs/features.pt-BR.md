@@ -14,7 +14,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Sessões que se renovam sozinhas e uma lista de dispositivos conectados para
   encerrar sessões.
 - As informações do servidor nas configurações da conta: nome, ícone, se é
-  público ou fechado, dono, e quantos membros, canais e cargos tem.
+  público ou fechado, dono, quantos membros, canais e cargos tem, e quando foi
+  criado. "Copiar endereço" copia o endereço completo do servidor, com
+  `http://` ou `https://`, para colar ao adicionar o servidor em outro
+  aparelho. Sem conexão, a tela mostra o que já sabia e o botão "Tentar de
+  novo".
 - Troca de senha pelas configurações da conta, ou redefinição por um link na
   tela de entrada. O endereço do link costuma ser o do site, não o da API do
   servidor, então o app mostra os dois e pede confirmação antes de enviar quando
@@ -46,9 +50,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Bloqueio na hora ou 1, 5 ou 15 minutos ou uma hora depois de sair do app.
 - Permita ou bloqueie capturas e gravação de tela, o que também esconde as
   conversas na lista de apps recentes, com ou sem o bloqueio do app.
-- Escolha o que as notificações do próprio app mostram: tudo, nada na tela de
-  bloqueio do celular, ou só "Nova mensagem" em todo lugar. As notificações
-  push que o Android mostra seguem a prévia do servidor.
+- Escolha o que as notificações mostram: tudo, nada na tela de bloqueio do
+  celular, ou só "Nova mensagem" em todo lugar. As notificações push seguem a
+  mesma escolha, além da configuração de prévia do servidor.
 - O celular guarda só as 120 mensagens mais novas das 3 conversas, canais ou
   mensagens diretas, que você abriu por último em cada conta, com as imagens,
   os GIFs e as capas de vídeo delas. Vídeos nunca são guardados. O resto do
@@ -79,8 +83,25 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   "Licenças de terceiros" lista as bibliotecas e os dados de fonte e de emoji
   que o app inclui, com as licenças.
 - Links só abrem fora do app quando usam `http` ou `https`.
+- O app avisa quando sai uma versão final mais nova: uma faixa no topo da lista
+  de canais, que dá para fechar, uma linha em "Sobre o Papo Mobile" com o botão
+  "Verificar agora" e um ponto no ícone de configurações. Para saber, ele
+  pergunta ao GitHub qual é a última release do projeto, no máximo uma vez por
+  dia, quando você abre o app; esse pedido mostra o endereço do seu celular ao
+  GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
+  configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
+  a página da release no navegador; não baixa nem instala nada.
 
 ## Mensagens
+
+- Uma mensagem aberta por um salto (de uma notificação, da original de uma
+  resposta, de um resultado da busca, das fixadas ou da caixa de notificações)
+  fica destacada por alguns segundos para você achá-la e depois fica como as
+  outras.
+- As prévias de uma linha de uma mensagem (a resposta acima de uma mensagem, a
+  caixa de notificações, os resultados da busca, as fixadas e a última mensagem
+  de uma conversa direta) mostram os emojis do servidor como imagem, em vez de
+  `:nome:`.
 
 - Canais de texto agrupados por categoria e mensagens diretas, em tempo real,
   com marcação de não lidas e a contagem das mensagens novas que chegaram
@@ -105,8 +126,20 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Anexe fotos e vídeos da galeria, ou qualquer arquivo, com prévia antes de
   enviar; GIFs, figurinhas e imagens do teclado ou coladas também entram como
   anexo. Até 10 arquivos, 100 MB cada e 105 MB somados; os arquivos sobem em
-  fluxo, com progresso e botão de cancelar, e uma foto JPEG que leva a sua
-  localização avisa antes de enviar.
+  fluxo, com progresso e botão de cancelar. A localização que uma foto JPEG
+  leva (os dados de GPS do EXIF) é tirada no envio, venha a foto de onde vier;
+  o anexo avisa disso antes de você enviar. Uma foto JPEG marcada como girada
+  (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
+  regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
+  mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
+- Tire uma foto pelo menu do clipe com **Câmera**: abre o app de câmera do
+  celular, e a foto volta como anexo. Ela fica só na memória até ser enviada,
+  nunca como arquivo no celular, e pode ter até 20 MB. O app pede a permissão
+  da câmera na primeira vez. Enquanto essa câmera está na frente, o bloqueio
+  do app espera pela foto, por no máximo 3 minutos, em vez de bloquear na hora
+  em que o app sai da tela, e o Android mostra a notificação "Aguardando a
+  foto da câmera": ela impede o sistema de fechar o app para liberar memória,
+  o que perderia a foto.
 - Grave uma mensagem de voz no menu do clipe: o app pede o microfone, grava até
   30 minutos e, depois de parar, você pode ouvir, descartar ou enviar. Ela sai
   como uma mensagem só dela, respondendo à mensagem que você estava
@@ -265,7 +298,27 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   clientes do Papo. Desligue "Sincronizar com o servidor" num canal ou no
   servidor inteiro para manter um nível diferente neste celular.
 - Notificações do sistema na barra do Android, uma por conversa e agrupadas por
-  conta, seguindo essas configurações. Tocar numa delas abre a mensagem, depois
+  conta, seguindo essas configurações. A notificação de um canal tem o servidor
+  e o canal no título e leva a imagem do servidor; a de uma conversa direta leva
+  a da pessoa. "Marcar como lida" marca a conversa como lida e tira a
+  notificação, e "Responder" envia uma mensagem pela própria notificação, quando
+  você pode escrever naquele canal e o conteúdo das notificações não está
+  oculto. As duas pedem o celular desbloqueado. Com o bloqueio do app ligado e o
+  app bloqueado, os dois botões continuam e pedem a sua digital antes de agir;
+  o app não abre e volta a ficar bloqueado depois. O push mostrado com o app
+  fechado ou em segundo plano tem os mesmos dois botões, e as mensagens de uma
+  conversa se juntam em linhas de uma notificação só. Quando o app alcança a
+  conta sem você (está aberto, ou o bloqueio do app está desligado), ele
+  depois transforma o push, sem tocar de novo, na mesma notificação que ele
+  monta: título "Servidor #canal", a foto do servidor e o nome e a foto de quem
+  escreveu cada linha, para pessoas e webhooks. Com o bloqueio do app ligado e
+  o app bloqueado ele não consegue ler a conta, então usa um pequeno cache
+  cifrado do que as notificações já mostraram (nomes do servidor e dos canais,
+  nomes de exibição e fotos de até 40 autores recentes), que abre sem a
+  digital: o push ganha o mesmo visual para quem já apareceu numa notificação,
+  e fica com o texto do servidor (nome de usuário e mensagem) e uma inicial
+  para os demais. Ocultar o conteúdo das notificações desliga e apaga o cache.
+  Tocar numa notificação abre a mensagem, depois
   do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
   canais de notificação do Android (menções e respostas, mensagens diretas,
   mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
@@ -276,18 +329,75 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   do autor, ou a do webhook, quando o app a obtém em cerca de dois segundos; senão
   a notificação mostra a inicial e não espera. Uma foto de outro site nunca é
   buscada.
+- "Notificações em segundo plano", nas configurações do app, desligada por
+  padrão: mantém a conexão com os seus servidores aberta com o app fora da
+  tela, para as mensagens avisarem sem depender de push. Serve para um servidor
+  sem push, ou sem a credencial de push deste app. Enquanto está ligada, o
+  Android mostra a notificação permanente "Papo conectado para receber
+  notificações", com o botão "Desligar", e o app gasta mais bateria. O app
+  também tira de cada servidor o registro de push deste celular, para cada
+  mensagem avisar uma vez só; desligar a opção registra de novo. A tela oferece
+  pedir ao Android para não restringir a bateria do app: sem isso o Android
+  pode cortar a conexão com o celular parado, e as notificações atrasam.
+  Depois de reiniciar o celular, a conexão volta sozinha só quando o bloqueio
+  do app está desligado; com o bloqueio ligado, uma notificação pede para abrir
+  o app. Com esta opção ligada, o bloqueio do app tranca só a tela: as suas
+  contas continuam conectadas e as chaves delas ficam na memória atrás do
+  bloqueio, então as notificações continuam chegando e os botões delas
+  continuam funcionando, até você desligar a opção.
 - Notificações push com o app fechado ou em segundo plano, quando o servidor tem
   o push ligado e tem a credencial de push do projeto Firebase com que o app foi
   compilado: o app diz ao servidor a que projeto pertence ao se registrar, e um
-  servidor sem essa credencial recusa o registro. O Android as mostra sozinho,
-  então silenciar, o nível de notificação e suprimir `@everyone` ou as menções
-  não valem para elas, e o texto segue a configuração de prévia do servidor.
-  Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app está ligado, e então a conversa.
+  servidor sem essa credencial recusa o registro. O app as mostra a partir do
+  que o servidor manda, sem abrir a conta, então silenciar, o nível de
+  notificação e suprimir `@everyone` ou as menções não valem para elas, e o
+  texto segue a configuração de prévia do servidor. Ler a conversa tira os
+  pushes dela.
+  Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app
+  está ligado, e então a conversa, na mensagem.
   Elas não têm a foto do autor: seria preciso o servidor enviá-la.
   O push não diz de que servidor nem de que conta é, então o app abre a conta
   ativa se ela tem aquela conversa e, senão, a primeira conta que a tem. Duas
   contas do mesmo servidor não recebem push as duas no mesmo celular: o servidor
   guarda uma conta por aparelho, a última que se registrou.
+
+## Administração do servidor
+
+- "Administração", nas configurações do servidor, mostra só as áreas que a sua
+  conta pode gerenciar, uma mudança de cada vez.
+- **Visão geral:** o nome, a imagem, o dono, a data de criação e as contagens
+  do servidor. Mude o nome e a imagem, e abra ou feche o servidor com uma
+  senha. Trocar a senha, fechar o servidor ou abri-lo tira todo mundo do
+  servidor, inclusive este celular: o app pergunta antes de salvar, e depois
+  a conta aparece como sessão expirada.
+- **Emojis:** buscar pelo nome, adicionar (nome e imagem, reduzida para
+  512 px e 256 KB) e excluir. Num servidor que avisa dos emojis novos
+  (`emoji_created`), um emoji criado por qualquer pessoa aparece na hora em
+  todo o app; um excluído só é notado na próxima releitura.
+- **Membros:** dar e tirar cargos, banir e desbanir e, para o dono do
+  servidor, gerar um link de redefinição de senha de uso único. Banir também
+  tira do servidor as outras contas que usaram o mesmo endereço de rede e
+  recusa a entrada por ele enquanto o banimento durar.
+- **Canais:** os canais sob as categorias deles, agrupados como na lista de
+  conversas. Criar canal de texto, canal de voz ou categoria, ordenar com os
+  botões de subir e descer, mover um canal para outra categoria, excluir, e
+  definir por cargo quem lê, envia, exclui mensagens dos outros e entra na
+  voz; um canal sem nenhum cargo definido fica aberto a todos. Ordenar e mover
+  são um rascunho: nada é enviado até você tocar em **Salvar**, e
+  **Descartar** desfaz; criar, excluir e editar esperam enquanto há rascunho
+  pendente. Salvar põe cada canal dentro do bloco da categoria dele na ordem
+  do servidor, então os apps que seguem só essa ordem mostram a mesma árvore,
+  e mover uma categoria leva os canais dela junto. Pode levar vários pedidos,
+  com o andamento na tela; se um falhar, o app relê e mantém o seu rascunho.
+  Um canal que outro app mostraria em outro lugar é apontado, com **Alinhar**
+  para corrigir.
+- **Cargos:** criar, editar e excluir, com nome, cor e permissões.
+- **Webhooks:** criar um para um canal de texto ou de voz, mudar o nome de
+  exibição e a imagem, e revogar. O token aparece uma vez só, quando o
+  webhook é criado, com botões para copiar o token e o endereço de envio.
+- **Auditoria:** quem fez o quê e quando, do mais novo ao mais antigo,
+  carregada conforme você rola, com filtros por ação, pessoa, tipo e período;
+  uma ação que esta versão não conhece aparece pelo código dela.
 
 ## Limitações atuais
 
@@ -305,12 +415,24 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   silenciar.
 - A contagem de menções lê até 500 notificações por conta e mostra "99+" além
   disso. O que você lê em outro aparelho só chega ao celular quando o app
-  reconecta ou volta para a frente, porque o servidor não avisa; uma notificação
-  de push que já está na barra fica lá até você abrir ou dispensar. Um canal em
-  "nada" no servidor não recebe
+  reconecta ou volta para a frente, porque o servidor não avisa. As notificações
+  de push de uma conversa saem da barra quando você lê essa conversa neste
+  celular, nos servidores que marcam cada push com a conversa; num servidor que
+  não marca, e quando você lê em outro aparelho, um push que já está na barra
+  fica lá até você abrir ou dispensar. Um canal em "nada" no servidor não recebe
   notificações dele, então fica sem número.
-- Sem administração do servidor além de mudar o nome e a descrição de um
-  canal.
+- A administração do servidor segue o que o servidor oferece. Não há
+  hierarquia de cargos: quem gerencia cargos dá qualquer cargo a qualquer
+  pessoa. O servidor nunca confere a permissão "banir membros", então o app a
+  mostra sem deixar mudar. Quem perde um cargo só fica sabendo pelo servidor
+  na próxima ação recusada ou releitura. O token de um webhook não pode ser
+  mostrado de novo, e um webhook não passa para outro canal. A maioria dessas
+  mudanças não tem evento, então o que outro administrador muda aparece
+  quando a tela é aberta ou relida.
+- O servidor só avisa de uma mensagem apagada a quem está conectado naquele
+  momento. O app tira o que perdeu quando relê as mensagens mais novas de uma
+  conversa (as últimas 40); uma mensagem apagada com o app desconectado e mais
+  antiga que essas pode continuar no histórico guardado até ele ser podado.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
 - O tema próprio de um servidor fica só neste celular.
@@ -324,9 +446,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   exigir mais.
 - A lista de membros mostra todos do servidor, não só quem pode ler o canal em
   que você está.
-- O avatar de um webhook só aparece quando está guardado no servidor. A mensagem
-  cuja imagem de autor é um endereço em outro site mostra as iniciais, para que
-  ler uma conversa nunca contate um terceiro.
+- O avatar de um webhook aparece quando está guardado no servidor ou, numa
+  mensagem que traz a própria imagem de autor (uma ponte do Discord, por
+  exemplo), quando essa imagem está nos servidores de imagens do Discord
+  (`cdn.discordapp.com`, `media.discordapp.net`). O celular então a baixa direto
+  do Discord, sem a sessão do Papo, e o Discord vê o seu endereço quando a
+  imagem carrega. Uma imagem em qualquer outro site mostra as iniciais.
 - Nas chamadas: o som do aparelho sai misturado ao seu microfone, não como o
   som de uma tela transmitida, porque a biblioteca de WebRTC no Android envia
   uma única gravação: os outros o ouvem no volume que deram para você, e,
@@ -353,8 +478,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Salvar e compartilhar no visualizador valem para imagens e GIFs, anexados ou
   de prévias de links; vídeos e áudios se salvam com **Baixar**. Vídeos de links
   não entram no visualizador: tocam no cartão ou em tela cheia.
-- Sem câmera no menu de anexos. O aviso de localização vale só para fotos JPEG, e
-  o app não tira a localização. O que vem do teclado tem limite de 20 MB por item.
+- A câmera do menu de anexos tira só fotos, não vídeos, e uma foto acima de
+  20 MB é recusada (use "Foto ou vídeo" para ela). A localização é tirada só de
+  fotos JPEG, e só os dados de GPS do EXIF: outros formatos, e a localização
+  escrita em outro lugar do arquivo (XMP, notas do fabricante), vão como estão.
+  O que vem do teclado tem limite de 20 MB por item.
 - Mensagens que esperam para sair e arquivos anexados a um rascunho se perdem
   quando o app trava ou fecha.
 - Não dá para gravar uma mensagem de voz durante uma chamada de voz, e sair do

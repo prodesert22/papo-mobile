@@ -5,6 +5,7 @@ import chat.papo.mobile.data.ws.WsEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel as KChannel
@@ -14,8 +15,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -29,12 +32,15 @@ interface ConversationDirectory {
 
     /** O nome de exibição do usuário [id], se o app o conhece. */
     fun userName(id: String): String?
+
+    /** O nome de usuário de [id] (o que o servidor põe no título do push), se o app o conhece; sem ele o autor não vai para o [NotificationCache]. */
+    fun username(id: String): String? = null
 }
 
 /**
  * De onde o despachante tira a imagem de quem escreveu: o que o app já carrega para a conversa, pelo cache de mídia
- * cifrado da conta. Nunca busca um endereço de terceiros. Devolve nulo quando o autor não tem imagem; pode demorar,
- * e quem chama não espera por ela além de [NotificationDispatcher.AVATAR_WAIT].
+ * cifrado da conta. Só busca fora do servidor da conta numa CDN da lista fixa de [externalAvatarUrl]. Devolve nulo quando o autor
+ * não tem imagem; pode demorar, e quem chama não espera por ela além de [NotificationDispatcher.AVATAR_WAIT].
  */
 interface AuthorAvatars {
     /** A imagem do usuário [userId], ou nulo se ele não tem ou o app não o conhece. */
@@ -42,6 +48,9 @@ interface AuthorAvatars {
 
     /** A imagem do webhook [webhookId] (já conferido por [webhookAvatarId]), ou nulo se ele não tem. */
     suspend fun ofWebhook(webhookId: String): ByteArray?
+
+    /** A imagem de uma CDN da lista fixa ([url] já conferido por [externalAvatarUrl]), ou nulo se não há. */
+    suspend fun ofExternal(url: String): ByteArray?
 }
 
 /**
@@ -64,17 +73,27 @@ interface AuthorAvatars {
  * [AVATAR_WAIT]; sem ela a notificação sai do mesmo jeito, com a inicial. O pedido segue no escopo da sessão depois
  * do prazo, então a mensagem seguinte do mesmo autor já a encontra no cache.
  *
+ * A imagem que chega depois do prazo troca a notificação sem tocar de novo (a troca respeita [MIN_UPDATE_INTERVAL]).
+ *
  * Tudo roda no escopo da sessão, numa thread só, como o [ChatStore]. As chamadas ao [notifier] saem por uma fila, na
  * ordem em que foram decididas, para uma retirada nunca ser desfeita por uma notificação que ainda estava saindo; e
  * uma conversa troca de notificação no máximo uma vez por [MIN_UPDATE_INTERVAL]: o que chega nesse tempo vira uma
  * troca só, com tudo. A lista das últimas mensagens vive só na memória e começa vazia a cada sessão. O texto das
  * mensagens nunca vai para um registro (regra 5).
+ *
+ * É também quem atende as ações da notificação desta conta ([perform]): "Marcar como lida" e "Responder". A resposta
+ * entra na notificação como "Você", sem tocar; se não sair, a linha dela diz isso. Quem chega aqui já passou pelo
+ * [routeNotificationAction], que não deixa nada agir com o app bloqueado.
  */
 class NotificationDispatcher(
     private val accountId: String,
     private val userId: String,
     /** O nome da conta como está agora (o usuário pode trocar o rótulo): servidor e `@usuário`. */
     private val accountLabel: () -> String,
+    /** O que a notificação diz da conta (nome e ícone do servidor, `@usuário`), lido a cada troca. */
+    private val account: () -> NotificationAccountInfo,
+    /** O que a conta faz por "Marcar como lida" e "Responder". */
+    private val actions: ConversationActions,
     private val events: Flow<WsEvent>,
     private val readMarks: Flow<ReadMark>,
     private val inbox: InboxView,
@@ -89,14 +108,21 @@ class NotificationDispatcher(
     private val texts: NotificationTexts,
     private val scope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-) {
+    /** O relógio do aparelho, só para dar hora à resposta do próprio usuário. */
+    private val clock: () -> Instant = { Clock.System.now() },
+    /** Onde as notificações montadas deixam o que um push sem sessão precisará (ver [NotificationCache]); nulo onde a plataforma não tem. */
+    private val memory: NotificationMemory? = null,
+) : AccountNotificationActions {
     private class Tracked(
         val messageId: String,
         val createdUs: Long?,
-        val line: NotificationLine,
+        /** O instante da mensagem como o servidor o mandou (ISO 8601), que a leitura registra; nulo na resposta do usuário. */
+        val createdAt: String?,
+        var line: NotificationLine,
         /** Entra na contagem de menções da notificação (menção, resposta, `@everyone` não suprimido, conversa direta). */
         val counted: Boolean,
-        val target: NotificationTarget,
+        /** O que abrir ao tocar; nulo na resposta do próprio usuário, que não é uma mensagem a abrir. */
+        val target: NotificationTarget?,
     )
 
     private class Conversation(val kind: ConversationKind, var title: String) {
@@ -104,8 +130,14 @@ class NotificationDispatcher(
 
         /** A imagem de cada autor ([NotificationLine.authorKey]) que aparece nas últimas linhas; o resto se solta a cada troca. */
         val avatars = HashMap<String, NotificationAvatar>()
+
+        /** O outro lado de uma conversa direta, para a foto do ícone grande. */
+        var peerId: String? = null
         var lastPost: TimeMark? = null
         var scheduled: Job? = null
+
+        /** Chegou mensagem desde a última troca: a próxima toca. Só a troca por foto, resposta ou volta fica quieta. */
+        var alertNext = false
     }
 
     /** Uma mensagem esperando a decisão: [announced] recebe a leitura da caixa a esperar quando o `new_notification` chega. */
@@ -119,6 +151,10 @@ class NotificationDispatcher(
     private val outbox = KChannel<suspend () -> Unit>(KChannel.UNLIMITED)
     private var started = false
 
+    /** A foto da própria conta, para o "Você" das respostas; pedida uma vez, na primeira resposta dada pela notificação. */
+    private var selfAvatar: NotificationAvatar? = null
+    private var selfAvatarAsked = false
+
     /** Começa a ouvir. Chame antes de o WebSocket ligar, para não perder o primeiro evento. */
     fun start() {
         if (started) return
@@ -126,7 +162,14 @@ class NotificationDispatcher(
         scope.launch { for (job in outbox) runSafely(job) }
         scope.launch { events.collect(::onEvent) }
         scope.launch { readMarks.collect(::onReadMark) }
-        scope.launch { viewing.collect { id -> if (id != null) cancel(id) } }
+        scope.launch {
+            viewing.collect { id ->
+                if (id != null) {
+                    cancel(id)
+                    cancelPushes(id)
+                }
+            }
+        }
         scope.launch { inbox.state.collect { onInbox(it) } }
     }
 
@@ -166,7 +209,7 @@ class NotificationDispatcher(
             val avatar = avatarOf(dm.id, event)
             // A espera pela imagem deixa a conversa mudar (aberta, silenciada) ou a mensagem ser apagada.
             if (entry.deleted || !allowed()) return
-            track(dm.id, ConversationKind.Dm, notificationName(directory.userName(dm.userId), texts.unknownUser), event, row = null, counted = true, avatar)
+            track(dm.id, ConversationKind.Dm, notificationName(directory.userName(dm.userId), texts.unknownUser), event, row = null, counted = true, avatar, peerId = dm.userId)
             return
         }
         val channel = directory.channel(event.channelId) ?: return
@@ -175,7 +218,7 @@ class NotificationDispatcher(
         if (entry.deleted || !allowed(channel.id, kind)) return
         val avatar = avatarOf(channel.id, event)
         if (entry.deleted || !allowed(channel.id, kind)) return
-        track(channel.id, ConversationKind.Channel, notificationName(channel.name, ""), event, row, counted = countsAsMention(kind, prefs.effectiveFor(channel.id)), avatar)
+        track(channel.id, ConversationKind.Channel, notificationName(channel.name, ""), event, row, counted = countsAsMention(kind, prefs.effectiveFor(channel.id)), avatar, peerId = null)
     }
 
     /** Tudo é lido de novo a cada espera: a conversa pode ter sido aberta, ou o canal silenciado, nesse tempo. */
@@ -191,28 +234,34 @@ class NotificationDispatcher(
         val key = authorKeyOf(event) ?: return null
         conversations[conversationId]?.avatars?.get(key)?.let { return it }
         // Mensagem de webhook só vale com o caminho do próprio webhook; as demais, com o autor.
-        val webhookAvatar = webhookAvatarId(event.webhookId, event.externalAuthor?.avatarUrl)
-        val userId = event.authorId.takeIf { event.webhookId == null }
-        if (webhookAvatar == null && userId == null) return null
+        val source = avatarSourceOf(event.authorId, event.webhookId, event.externalAuthor?.avatarUrl) ?: return null
         // No escopo da sessão, não no desta mensagem: passado o prazo o pedido termina e deixa a imagem no cache.
         val request = scope.async {
             try {
-                if (webhookAvatar != null) avatars.ofWebhook(webhookAvatar) else userId?.let { avatars.ofUser(it) }
+                avatars.of(source)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null // sem imagem (rede, imagem recusada pelo cache): a notificação sai com a inicial
             }
         }
-        return withTimeoutOrNull(AVATAR_WAIT) { request.await() }?.let(::NotificationAvatar)
+        val image = withTimeoutOrNull(AVATAR_WAIT) { request.await() }
+        // Passado o prazo o pedido segue, e a imagem que chegar depois troca a notificação sem tocar.
+        if (image == null && request.isActive) scope.launch { adoptLateAvatar(conversationId, key, request) }
+        return image?.let(::NotificationAvatar)
+    }
+
+    /** A imagem de [key] chegou depois de a notificação sair: entra nela e na seguinte, sem tocar, se a conversa ainda a mostra. */
+    private suspend fun adoptLateAvatar(conversationId: String, key: String, request: Deferred<ByteArray?>) {
+        val avatar = request.await()?.let(::NotificationAvatar) ?: return
+        val conversation = conversations[conversationId] ?: return
+        if (conversation.tracked.none { it.line.authorKey == key } || conversation.avatars[key] == avatar) return
+        conversation.avatars[key] = avatar
+        schedulePost(conversationId)
     }
 
     /** Webhook: o id dele e o nome de quem a ponte diz ser; usuário: o id. Sem nenhum dos dois, o autor não se identifica. */
-    private fun authorKeyOf(event: WsEvent.MessageCreated): String? = when {
-        event.webhookId != null -> "w:${event.webhookId}/${event.externalAuthor?.name.orEmpty()}"
-        event.authorId != null -> "u:${event.authorId}"
-        else -> null
-    }
+    private fun authorKeyOf(event: WsEvent.MessageCreated): String? = authorKeyOf(event.authorId, event.webhookId, event.externalAuthor?.name)
 
     /**
      * Uma conversa direta fechada (ou nova) só volta a existir no app com o `dm_update`, que o servidor manda logo depois
@@ -257,9 +306,11 @@ class NotificationDispatcher(
         row: NotificationItem?,
         counted: Boolean,
         avatar: NotificationAvatar?,
+        peerId: String?,
     ) {
         val conversation = conversations.getOrPut(conversationId) { Conversation(kind, title) }
         conversation.title = title
+        conversation.peerId = peerId
         val authorKey = authorKeyOf(event)
         if (avatar != null && authorKey != null) conversation.avatars[authorKey] = avatar
         if (conversation.tracked.any { it.messageId == event.id }) return
@@ -273,11 +324,16 @@ class NotificationDispatcher(
         // A linha da caixa tem o instante da notificação, um pouco depois do da mensagem: é o que acha a mensagem fora do que está guardado.
         val target = row?.let { NotificationTarget(event.id, it.createdAt, approximate = true) }
             ?: NotificationTarget(event.id, event.createdAt, approximate = false)
-        conversation.tracked += Tracked(event.id, isoMicros(event.createdAt), line, counted, target)
-        // Uma mensagem que esperou a caixa pode ser decidida depois de uma mais nova: a ordem é a do envio, não a da decisão.
+        conversation.tracked += Tracked(event.id, isoMicros(event.createdAt), event.createdAt, line, counted, target)
+        conversation.alertNext = true
+        addSorted(conversation)
+        schedulePost(conversationId)
+    }
+
+    /** Uma mensagem que esperou a caixa pode ser decidida depois de uma mais nova: a ordem é a do envio, não a da decisão. */
+    private fun addSorted(conversation: Conversation) {
         conversation.tracked.sortWith(compareBy({ it.createdUs ?: Long.MAX_VALUE }, { it.messageId }))
         if (conversation.tracked.size > MAX_TRACKED) conversation.tracked.removeAt(0)
-        schedulePost(conversationId)
     }
 
     private fun onDeleted(event: WsEvent.MessageDeleted) {
@@ -287,6 +343,9 @@ class NotificationDispatcher(
     }
 
     private fun onReadMark(mark: ReadMark) {
+        // Os pushes da conversa saem a cada leitura: a marca deles não tem a hora da mensagem para comparar com a leitura,
+        // e quem lê está no fim da conversa.
+        cancelPushes(mark.channelId)
         // Sem nada guardado desta sessão a notificação pode ser de antes (o app travou e voltou): a leitura a tira.
         val conversation = conversations[mark.channelId] ?: return cancel(mark.channelId)
         val markAt = mark.createdAt?.let(::isoMicros)?.let { MessagePosition(it, mark.messageId) }
@@ -305,8 +364,14 @@ class NotificationDispatcher(
         }
     }
 
+    /** Sem mensagem a mostrar não há notificação: as respostas do próprio usuário não ficam sozinhas. */
     private fun refreshOrCancel(conversationId: String, conversation: Conversation) {
-        if (conversation.tracked.isEmpty()) cancel(conversationId) else schedulePost(conversationId)
+        if (conversation.tracked.all { it.target == null }) cancel(conversationId) else schedulePost(conversationId)
+    }
+
+    /** Tira as notificações de push da conversa que o Android mostrou sozinho, com o app fora da tela. */
+    private fun cancelPushes(conversationId: String) {
+        outbox.trySend { notifier.cancelPushes(accountId, conversationId) }
     }
 
     private fun cancel(conversationId: String) {
@@ -331,9 +396,15 @@ class NotificationDispatcher(
     }
 
     private fun enqueuePost(conversationId: String, conversation: Conversation) {
-        val last = conversation.tracked.lastOrNull() ?: return
-        val lines = conversation.tracked.takeLast(MAX_LINES).map { it.line.copy(avatar = it.line.authorKey?.let(conversation.avatars::get)) }
+        // O que abre ao tocar é a mensagem mais nova de quem escreveu, não a resposta do próprio usuário.
+        val target = conversation.tracked.lastOrNull { it.target != null }?.target ?: return
+        val lines = conversation.tracked.takeLast(MAX_LINES).map {
+            it.line.copy(avatar = it.line.authorKey?.let(conversation.avatars::get), messageId = it.messageId)
+        }
         conversation.avatars.keys.retainAll(lines.mapNotNullTo(HashSet()) { it.authorKey })
+        val info = account()
+        val heading = notificationHeading(conversation.kind, conversation.title, info)
+        val peer = conversation.peerId
         val notification = ConversationNotification(
             accountId = accountId,
             accountLabel = accountLabel(),
@@ -342,10 +413,193 @@ class NotificationDispatcher(
             title = conversation.title,
             messages = lines,
             mentionCount = maxOf(mentionCount(conversationId), conversation.tracked.count { it.counted }),
-            target = last.target,
+            target = target,
+            heading = heading.title,
+            subText = heading.subText,
+            largeIcon = largeIconFor(conversation.kind, accountId, info, conversation.title, peer, peer?.let { conversation.avatars["u:$it"] }),
+            selfName = texts.you,
+            canReply = actions.canReply(conversationId, conversation.kind),
+            alert = conversation.alertNext,
+            selfAvatar = selfAvatar,
         )
+        conversation.alertNext = false
         conversation.lastPost = timeSource.markNow()
         outbox.trySend { notifier.post(notification) }
+        remember(conversationId, conversation, lines, info)
+    }
+
+    /**
+     * Deixa no cache das notificações o que esta notificação mostra e um push sem sessão vai precisar: o servidor, a conversa e
+     * quem escreveu (com a imagem, se a tem). Fora da fila de notificações, para não atrasar a próxima; o cache não regrava o que
+     * não mudou. Uma falha aqui não muda nada na notificação.
+     */
+    private fun remember(conversationId: String, conversation: Conversation, lines: List<NotificationLine>, info: NotificationAccountInfo) {
+        val memory = memory ?: return
+        val update = NotificationCacheUpdate(
+            server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image),
+            conversations = mapOf(conversationId to CachedConversationInput(conversation.kind, conversation.title, conversation.peerId)),
+            authors = lines.mapNotNull(::cachedAuthorOf).distinctBy { it.key },
+        )
+        scope.launch {
+            try {
+                memory.update(accountId, update)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // O cache é um extra: o conteúdo é de fora e a plataforma pode falhar; nada disto vai para o registro (regra 5).
+            }
+        }
+    }
+
+    /**
+     * Quem escreveu [line], como o cache o guarda. O título de um push é o nome de usuário (ou o nome do webhook), não o nome de
+     * exibição que a linha mostra: sem o nome de usuário conhecido, o autor não entra.
+     */
+    private fun cachedAuthorOf(line: NotificationLine): CachedAuthorInput? {
+        val key = line.authorKey?.takeUnless { line.fromMe } ?: return null
+        val pushName = if (key.startsWith("u:")) directory.username(key.removePrefix("u:")) else line.author
+        return pushName?.let { CachedAuthorInput(key, it, line.author, line.avatar?.image) }
+    }
+
+    /** Chame no escopo da sessão (a mesma thread do resto): as ações mexem no que o despachante guarda. */
+    override suspend fun perform(action: NotificationAction): NotificationActionOutcome {
+        if (action.accountId != accountId) return NotificationActionOutcome.Ignored
+        return when (action) {
+            is NotificationAction.MarkRead -> markRead(action)
+            is NotificationAction.Reply -> reply(action)
+        }
+    }
+
+    /**
+     * Marca a conversa como lida até a mensagem mais nova que a notificação mostra e a tira, com um pedido só. A
+     * notificação some já, e se o pedido falha ela volta sem tocar; nada é repetido (regra 15). Sem nada guardado desta
+     * sessão (a notificação é de antes) vale a mensagem que a ação trouxe, e a notificação sai quando a leitura passa.
+     */
+    private suspend fun markRead(action: NotificationAction.MarkRead): NotificationActionOutcome {
+        val id = action.conversationId
+        val conversation = conversations[id]
+        val newest = conversation?.tracked?.lastOrNull { it.target != null }
+        val fallback = action.target
+        val messageId = newest?.messageId ?: fallback?.messageId ?: return NotificationActionOutcome.Ignored
+        // O instante da linha da caixa é um pouco depois do da mensagem: só o exato vai na marca de leitura.
+        val createdAt = newest?.createdAt ?: fallback?.takeUnless { it.approximate }?.createdAt
+        if (conversation != null) {
+            // Um envio agendado traria a notificação de volta no meio do pedido.
+            conversation.scheduled?.cancel()
+            conversation.scheduled = null
+            outbox.trySend { notifier.cancelConversation(accountId, id) }
+        }
+        return try {
+            actions.markRead(id, messageId, createdAt)
+            // O ChatStore também avisa; fazer aqui garante a notificação fora mesmo se ele já tinha a conversa por lida.
+            onReadMark(ReadMark(id, messageId, createdAt))
+            NotificationActionOutcome.Done
+        } catch (e: CancellationException) {
+            restore(id)
+            throw e
+        } catch (_: Exception) {
+            restore(id)
+            NotificationActionOutcome.Failed
+        }
+    }
+
+    /** A notificação volta com o que a conversa guarda, sem tocar. */
+    private fun restore(conversationId: String) {
+        if (conversations[conversationId] != null) schedulePost(conversationId)
+    }
+
+    /**
+     * Envia o texto como mensagem comum pela fila de envio da conta e o põe na notificação como "Você", sem tocar. Confere
+     * de novo a permissão (ela pode ter mudado desde que a notificação saiu) e o tamanho; a resposta que não é enviada deixa
+     * na notificação uma linha que diz isso, sem repetir o texto. Se a entrega falha depois, a linha passa a dizer o mesmo.
+     */
+    private fun reply(action: NotificationAction.Reply): NotificationActionOutcome {
+        val id = action.conversationId
+        val conversation = conversations[id]
+        val kind = conversation?.kind ?: conversationKind(id)
+        if (kind == null) {
+            cancel(id)
+            failPushes(id)
+            return NotificationActionOutcome.Ignored
+        }
+        if (!actions.canReply(id, kind) || !fitsMessage(action.text)) {
+            addOwnLine(id, conversation, texts.replyFailed, "reply:rejected:${clock().toEpochMilliseconds()}")
+            failPushes(id)
+            return NotificationActionOutcome.Rejected
+        }
+        val localId = actions.reply(id, action.text)
+        val ownId = "reply:$localId"
+        addOwnLine(id, conversation, action.text, ownId)
+        scope.launch { watchDelivery(id, ownId, localId) }
+        return NotificationActionOutcome.Done
+    }
+
+    private fun conversationKind(conversationId: String): ConversationKind? = when {
+        directory.dm(conversationId) != null -> ConversationKind.Dm
+        directory.channel(conversationId) != null -> ConversationKind.Channel
+        else -> null
+    }
+
+    /** A linha do próprio usuário na notificação de [conversation]; sem ela (nada desta sessão) a notificação antiga só sai. */
+    private fun addOwnLine(conversationId: String, conversation: Conversation?, text: String, ownId: String) {
+        if (conversation == null) return cancel(conversationId)
+        // Logo depois da linha mais nova, na ordem do servidor e não na do relógio do aparelho, que pode destoar dele.
+        val at = (conversation.tracked.maxOfOrNull { it.createdUs ?: 0L } ?: 0L) + 1
+        conversation.tracked += Tracked(ownId, at, null, NotificationLine(texts.you, text, clock(), fromMe = true), counted = false, target = null)
+        addSorted(conversation)
+        schedulePost(conversationId)
+        askSelfAvatar()
+    }
+
+    /**
+     * Pede a foto da própria conta, uma vez por sessão: o mesmo pedido da imagem do usuário na conversa, que costuma já
+     * estar no cache. Quando chega, as notificações com resposta do usuário são trocadas sem tocar. Sem foto (a conta não
+     * tem, ou o pedido falhou) o "Você" fica com a inicial.
+     */
+    private fun askSelfAvatar() {
+        if (selfAvatarAsked) return
+        selfAvatarAsked = true
+        scope.launch {
+            val image = try {
+                avatars.ofUser(userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            selfAvatar = NotificationAvatar(image)
+            for ((id, conversation) in conversations) {
+                if (conversation.tracked.any { it.line.fromMe }) schedulePost(id)
+            }
+        }
+    }
+
+    private suspend fun watchDelivery(conversationId: String, ownId: String, localId: String) {
+        val delivered = try {
+            actions.awaitSent(localId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (delivered) {
+            // A resposta saiu: os pushes da conversa, que ela respondeu, já não dizem nada.
+            cancelPushes(conversationId)
+            return
+        }
+        failPushes(conversationId)
+        val item = conversations[conversationId]?.tracked?.firstOrNull { it.messageId == ownId } ?: return
+        item.line = item.line.copy(text = texts.replyFailed)
+        schedulePost(conversationId)
+    }
+
+    /**
+     * Uma resposta dada pelo botão de um push não saiu: o push fica na barra, agora com o texto de falha e o campo de
+     * resposta de novo livre. O push não é uma conversa que o despachante acompanha (não há linha a trocar), então quem
+     * o repõe é o [notifier].
+     */
+    private fun failPushes(conversationId: String) {
+        outbox.trySend { notifier.restoreConversation(accountId, conversationId, texts.replyFailed) }
     }
 
     /** Uma falha do sistema ao mostrar ou tirar uma notificação não derruba a fila; nada do conteúdo vai para o registro. */

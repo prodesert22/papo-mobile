@@ -5,6 +5,7 @@ import chat.papo.mobile.core.crypto.KeyRing
 import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.AppPrefs
 import chat.papo.mobile.security.AuthPrompt
+import chat.papo.mobile.security.CAPTURE_HOLD
 import chat.papo.mobile.security.KeyProtection
 import chat.papo.mobile.security.KeyResult
 import chat.papo.mobile.security.LockChange
@@ -25,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -85,6 +87,13 @@ class AppLockTest {
     private class FakeSession : UnlockedSession {
         override val busy = MutableStateFlow(false)
         var closed = false
+        var locked = 0
+        var failOnLocked: Exception? = null
+        override suspend fun onLocked() {
+            locked++
+            failOnLocked?.let { throw it }
+        }
+
         override suspend fun close() {
             closed = true
         }
@@ -97,6 +106,9 @@ class AppLockTest {
         var wipes = 0
         var closes = 0
         var onClose: () -> Unit = {}
+
+        /** O serviço do segundo plano está de pé: bloquear não fecha a sessão. */
+        var keep = false
         val lock = AppLock(
             keyStore = keyStore,
             crypto = NoCrypto,
@@ -106,6 +118,7 @@ class AppLockTest {
             openSession = { _: KeyRing -> FakeSession().also { sessions += it } },
             timeSource = scope.testScheduler.timeSource,
             onSessionClosed = { closes++; onClose() },
+            keepWhenLocked = { keep },
         )
         val prompt = AuthPrompt("t", "s")
     }
@@ -180,6 +193,117 @@ class AppLockTest {
         f.lock.onForeground()
         runCurrent()
         assertIs<LockState.Unlocked>(f.lock.state.value)
+    }
+
+    @Test
+    fun cameraAbertaPeloAppNaoBloqueiaNaHoraNemAoVoltar() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(90.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        // A foto volta: o app reaparece ainda com a captura em curso, e só depois ela é dada por encerrada.
+        f.lock.onForeground()
+        f.lock.releaseCapture()
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        // Sem captura, sair da tela volta a bloquear na hora.
+        f.lock.onBackground()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun cameraEsquecidaAbertaBloqueiaQuandoOTetoVence() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(CAPTURE_HOLD - 1.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertTrue(f.sessions.single().closed)
+    }
+
+    @Test
+    fun voltarDepoisDoTetoDaCameraEncontraOAppBloqueado() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(CAPTURE_HOLD + 1.seconds)
+        f.lock.onForeground()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun capturaEncerradaComOAppForaDaTelaVoltaAContarOTempoDesdeASaida() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(40.seconds)
+        // A câmera foi fechada sem voltar ao app (a pessoa foi para a tela inicial).
+        f.lock.releaseCapture()
+        advanceTimeBy(19.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun capturaEncerradaForaDaTelaComBloqueioNaHoraBloqueiaLogo() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+
+        f.lock.holdForCapture()
+        f.lock.onBackground()
+        advanceTimeBy(10.seconds)
+        f.lock.releaseCapture()
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
+    }
+
+    @Test
+    fun encerrarCapturaQueNaoHaviaNaoMexeNoBloqueio() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.lock.setLockEnabled(true, f.prompt)
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.onBackground()
+        advanceTimeBy(30.seconds)
+        f.lock.releaseCapture()
+        advanceTimeBy(29.seconds)
+        runCurrent()
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertIs<LockState.Locked>(f.lock.state.value)
     }
 
     @Test
@@ -387,5 +511,222 @@ class AppLockTest {
         f.lock.setSecureScreen(true)
         assertEquals("true", f.prefs.map["lock.secure_screen"])
         assertEquals(true, f.lock.secureScreen.value)
+    }
+
+    // Sessão mantida com a tela trancada (as notificações em segundo plano, a exceção à regra 7)
+
+    private suspend fun Fixture.lockedWithLockEnabled(): FakeSession {
+        lock.start()
+        lock.setLockEnabled(true, prompt)
+        return sessions.single()
+    }
+
+    @Test
+    fun semOServicoBloquearFechaASessaoEATelaNaoTemSessaoViva() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+
+        f.lock.lockNow()
+
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertTrue(session.closed)
+        assertEquals(0, session.locked)
+        assertNull(f.lock.liveSession.value)
+    }
+
+    @Test
+    fun comOServicoBloquearTrancaATelaMasMantemASessaoAberta() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+
+        f.lock.lockNow()
+
+        // A interface só enxerga a sessão no estado desbloqueado: trancada, só a tela de bloqueio.
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertEquals(false, session.closed)
+        assertEquals(1, session.locked)
+        assertSame(session, f.lock.liveSession.value)
+        // O que ficou fora da sessão e fora da cifra sai mesmo assim (o WebView do player do YouTube).
+        assertEquals(1, f.closes)
+    }
+
+    @Test
+    fun comOServicoDesbloquearPedeABiometriaEVoltaASessaoQueFicouSemAbrirOutra() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.lockNow()
+        val promptsBefore = f.keyStore.prompts
+
+        f.lock.unlock(f.prompt)
+
+        assertEquals(promptsBefore + 1, f.keyStore.prompts)
+        assertEquals(1, f.sessions.size)
+        val state = assertIs<LockState.Unlocked>(f.lock.state.value)
+        assertSame(session, state.session)
+        assertEquals(false, session.closed)
+    }
+
+    @Test
+    fun comOServicoABiometriaCanceladaOuQueFalhaNaoDaAcessoENaoFechaASessao() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.lockNow()
+
+        f.keyStore.nextUnlock = KeyResult.Cancelled
+        f.lock.unlock(f.prompt)
+        assertIs<LockState.Locked>(f.lock.state.value)
+
+        f.keyStore.nextUnlock = KeyResult.Failed("sem biometria")
+        f.lock.unlock(f.prompt)
+        assertIs<LockState.Locked>(f.lock.state.value)
+
+        assertEquals(false, session.closed)
+        assertSame(session, f.lock.liveSession.value)
+    }
+
+    @Test
+    fun quandoOServicoParaASessaoMantidaFechaComoNumBloqueioComum() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.lockNow()
+        f.keep = false
+
+        f.lock.releaseKeptSession()
+
+        assertTrue(session.closed)
+        assertNull(f.lock.liveSession.value)
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertEquals(2, f.closes)
+
+        // Sem sessão mantida, desbloquear abre uma nova, como sempre.
+        f.lock.unlock(f.prompt)
+        assertEquals(2, f.sessions.size)
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+    }
+
+    @Test
+    fun liberarSemSessaoMantidaNaoFazNada() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+
+        f.lock.releaseKeptSession()
+
+        assertEquals(false, session.closed)
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+        assertSame(session, f.lock.liveSession.value)
+        assertEquals(0, f.closes)
+    }
+
+    @Test
+    fun chaveInvalidadaComSessaoMantidaFechaAMantidaEAbreOutraDoZero() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.lockNow()
+
+        f.keyStore.nextUnlock = KeyResult.Invalidated
+        f.lock.unlock(f.prompt)
+
+        assertTrue(session.closed)
+        assertEquals(1, f.wipes)
+        assertEquals(2, f.sessions.size)
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+        assertSame(f.sessions.last(), f.lock.liveSession.value)
+    }
+
+    @Test
+    fun apagarOsDadosLocaisTambemFechaASessaoMantida() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.lockNow()
+
+        f.lock.resetLocalData()
+
+        assertTrue(session.closed)
+        assertEquals(1, f.wipes)
+        assertEquals(2, f.sessions.size)
+    }
+
+    @Test
+    fun semBloqueioLigadoOServicoNaoMudaNada() = runTest {
+        val f = Fixture(this)
+        f.lock.start()
+        f.keep = true
+
+        f.lock.lockNow()
+
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+        assertEquals(0, f.sessions.single().locked)
+    }
+
+    @Test
+    fun comOServicoUmaChamadaEmCursoAindaAdiaOBloqueioAutomatico() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        session.busy.value = true
+
+        f.lock.onBackground()
+        runCurrent()
+
+        assertIs<LockState.Unlocked>(f.lock.state.value)
+        assertEquals(0, session.locked)
+    }
+
+    @Test
+    fun comOServicoOBloqueioAutomaticoTambemMantemASessao() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+        f.lock.setTimeout(LockTimeout.OneMinute)
+
+        f.lock.onBackground()
+        advanceTimeBy(61.seconds)
+        runCurrent()
+
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertEquals(false, session.closed)
+        assertEquals(1, session.locked)
+    }
+
+    @Test
+    fun trancarDuasVezesComSessaoMantidaSoSoltaATelaUmaVez() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        f.keep = true
+
+        f.lock.lockNow()
+        f.lock.lockNow()
+
+        assertEquals(1, session.locked)
+    }
+
+    @Test
+    fun falhaAoSoltarOQueEraDaTelaNaoImpedeOBloqueio() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        session.failOnLocked = IllegalStateException("a gravação já tinha acabado")
+        f.keep = true
+
+        f.lock.lockNow()
+
+        assertIs<LockState.Locked>(f.lock.state.value)
+        assertEquals(false, session.closed)
+        assertSame(session, f.lock.liveSession.value)
+    }
+
+    @Test
+    fun cancelamentoAoSoltarOQueEraDaTelaNaoEEngolido() = runTest {
+        val f = Fixture(this)
+        val session = f.lockedWithLockEnabled()
+        session.failOnLocked = CancellationException("cancelado")
+        f.keep = true
+
+        assertFailsWith<CancellationException> { f.lock.lockNow() }
     }
 }

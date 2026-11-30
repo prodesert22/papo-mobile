@@ -10,7 +10,6 @@ import chat.papo.mobile.media.CropRequest
 import chat.papo.mobile.media.ImageReducer
 import chat.papo.mobile.media.ImageReduction
 import chat.papo.mobile.media.ImageRefusal
-import chat.papo.mobile.media.PROFILE_IMAGE_MAX_BYTES
 import chat.papo.mobile.media.PixelSize
 import chat.papo.mobile.media.ProfileImageKind
 import chat.papo.mobile.media.ReducedImage
@@ -91,7 +90,8 @@ internal class AndroidImageReducer : ImageReducer {
         }
 
     /**
-     * Recorta ([crop], ou o centro sem ele), reduz e grava em PNG; se passa de 2 MiB, em WEBP com qualidade cada vez menor.
+     * Recorta ([crop], ou o centro sem ele), reduz e grava em PNG; se passa do limite do tipo (2 MiB, ou 256 KiB no emoji),
+     * em WEBP com qualidade cada vez menor.
      * O decodificador só produz o recorte, já no tamanho final (nunca ampliado); as voltas de [crop] giram esse resultado.
      */
     private suspend fun recode(source: ByteArray, kind: ProfileImageKind, crop: CropRequest?): ImageReduction {
@@ -108,10 +108,10 @@ internal class AndroidImageReducer : ImageReducer {
         }
         val bitmap = rotated(decoded, crop?.quarterTurns ?: 0)
         try {
-            encode(bitmap, Bitmap.CompressFormat.PNG, 100, "image/png")?.let { return ImageReduction.Ready(it) }
+            encode(bitmap, Bitmap.CompressFormat.PNG, 100, "image/png", kind.maxBytes)?.let { return ImageReduction.Ready(it) }
             for (quality in WEBP_QUALITIES) {
                 currentCoroutineContext().ensureActive()
-                encode(bitmap, Bitmap.CompressFormat.WEBP_LOSSY, quality, "image/webp")?.let { return ImageReduction.Ready(it) }
+                encode(bitmap, Bitmap.CompressFormat.WEBP_LOSSY, quality, "image/webp", kind.maxBytes)?.let { return ImageReduction.Ready(it) }
             }
             return ImageReduction.Refused(ImageRefusal.StillTooHeavy)
         } finally {
@@ -127,10 +127,10 @@ internal class AndroidImageReducer : ImageReducer {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false).also { if (it !== bitmap) bitmap.recycle() }
     }
 
-    /** A imagem codificada, ou null se passa de 2 MiB (ou o codificador falhou). */
-    private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int, mimeType: String): ReducedImage? {
+    /** A imagem codificada, ou null se passa de [maxBytes] (ou o codificador falhou). */
+    private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int, mimeType: String, maxBytes: Int): ReducedImage? {
         val out = ByteArrayOutputStream()
-        if (!bitmap.compress(format, quality, out) || out.size() > PROFILE_IMAGE_MAX_BYTES) return null
+        if (!bitmap.compress(format, quality, out) || out.size() > maxBytes) return null
         return ReducedImage(out.toByteArray(), mimeType, bitmap.width, bitmap.height, animated = false)
     }
 

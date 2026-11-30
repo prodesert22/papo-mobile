@@ -136,11 +136,14 @@ fun groupChannels(channels: List<Channel>): List<ChannelGroup> {
 fun topTextChannel(channels: List<Channel>): Channel? =
     groupChannels(channels).firstNotNullOfOrNull { group -> group.channels.firstOrNull { it.type == ChannelType.Text } }
 
-private val mentionPattern = Regex("""@mention\(<@([0-9a-fA-F-]{36})>\)""")
+internal val mentionPattern = Regex("""@mention\(<@([0-9a-fA-F-]{36})>\)""")
+
+/** Como a menção de [userId] aparece em texto: `@nome`, ou `@usuário` se o app não conhece quem é. */
+internal fun mentionLabel(userId: String, nameOf: (String) -> String?): String = "@" + (nameOf(userId) ?: "usuário")
 
 /** Troca `@mention(<@id>)` pelo nome de exibição. */
 fun renderMentions(content: String, nameOf: (String) -> String?): String =
-    mentionPattern.replace(content) { match -> "@" + (nameOf(match.groupValues[1]) ?: "usuário") }
+    mentionPattern.replace(content) { match -> mentionLabel(match.groupValues[1], nameOf) }
 
 /** Ids dos usuários mencionados em [content]. */
 fun mentionedIds(content: String): List<String> = mentionPattern.findAll(content).map { it.groupValues[1] }.toList()

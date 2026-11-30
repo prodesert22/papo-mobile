@@ -47,6 +47,7 @@ import chat.papo.mobile.AppGraph
 import chat.papo.mobile.AppSession
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.Account
+import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
@@ -60,6 +61,7 @@ import chat.papo.mobile.security.AppLock
 import chat.papo.mobile.security.LockState
 import chat.papo.mobile.ui.addserver.AddServerScreen
 import chat.papo.mobile.ui.addserver.AddServerViewModel
+import chat.papo.mobile.ui.admin.ServerAdminScreen
 import chat.papo.mobile.ui.call.CallBar
 import chat.papo.mobile.ui.call.CallScreen
 import chat.papo.mobile.ui.call.PipOverlay
@@ -68,6 +70,7 @@ import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
+import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
@@ -101,6 +104,7 @@ import chat.papo.mobile.ui.about.LicensesScreen
 import chat.papo.mobile.ui.channel.ChannelSettingsScreen
 import chat.papo.mobile.ui.channel.ChannelSettingsViewModel
 import chat.papo.mobile.ui.settings.AccountLocalScreen
+import chat.papo.mobile.ui.settings.BackgroundNotificationsScreen
 import chat.papo.mobile.ui.settings.DeviceDataScreen
 import chat.papo.mobile.ui.settings.DevicesScreen
 import chat.papo.mobile.ui.settings.SecurityScreen
@@ -151,6 +155,10 @@ private data class ServerThemeRoute(val accountId: String)
 @Serializable
 private data object SecurityRoute
 
+/** A opção das notificações em segundo plano, sem push. */
+@Serializable
+private data object BackgroundNotificationsRoute
+
 /** O que fica guardado neste aparelho e como. */
 @Serializable
 private data object DeviceDataRoute
@@ -166,6 +174,15 @@ private data class DevicesRoute(val accountId: String)
 /** O servidor da conta [accountId]: nome, dono, contagens. */
 @Serializable
 private data class ServerInfoRoute(val accountId: String)
+
+/**
+ * A administração do servidor da conta [accountId], aberta na aba [area] (o nome de uma [AdminArea]: o nome e não o enum, para
+ * a rota não depender de como a navegação guarda enums). Um nome desconhecido abre na primeira aba.
+ */
+@Serializable
+private data class ServerAdminRoute(val accountId: String, val area: String)
+
+private fun ServerAdminRoute(accountId: String, area: AdminArea) = ServerAdminRoute(accountId, area.name)
 
 /** Sobre o Papo Mobile: versão, links do projeto, licença. */
 @Serializable
@@ -246,7 +263,11 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
             }
             is LockState.Unlocked -> {
                 val session = current.session as AppSession
-                CompositionLocalProvider(LocalAudioPlayback provides session.audio, LocalVoiceRecording provides session.voiceRecording) {
+                CompositionLocalProvider(
+                    LocalAudioPlayback provides session.audio,
+                    LocalVoiceRecording provides session.voiceRecording,
+                    LocalCameraInCall provides session.calls.cameraOn,
+                ) {
                     // Na janela flutuante só a imagem da chamada cabe: ela cobre o app, que segue montado por baixo (a pilha de
                     // telas e o que se digitava ficam como estavam para quando a pessoa voltar).
                     val inPip by graph.inPip.collectAsStateWithLifecycle()
@@ -363,6 +384,7 @@ private fun Unlocked(
                             onEditProfile = { navController.navigate(EditProfileRoute(it.id)) },
                             onSwitch = { navController.navigate(SwitcherRoute()) },
                             onAppSettings = { navController.navigate(SettingsRoute()) },
+                            updates = graph.updates,
                             content = { account ->
                                 sessions[account.id]?.let { accountSession ->
                                     Column {
@@ -482,12 +504,15 @@ private fun Unlocked(
                 session = session,
                 appVersion = appVersion,
                 appTheme = appTheme,
+                updates = graph.updates,
+                background = graph.background,
                 accountId = accountId,
                 page = if (route.serverTab) SettingsPage.Server else SettingsPage.App,
                 nav = SettingsNavigation(
                     back = { navController.popBackStack() },
                     appearance = { navController.navigate(AppearanceRoute) },
                     security = { navController.navigate(SecurityRoute) },
+                    backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
@@ -498,11 +523,24 @@ private fun Unlocked(
                     password = { navController.navigate(PasswordRoute(it)) },
                     devices = { navController.navigate(DevicesRoute(it)) },
                     serverInfo = { navController.navigate(ServerInfoRoute(it)) },
+                    serverAdmin = { id, area -> navController.navigate(ServerAdminRoute(id, area)) },
                 ),
             )
         }
         composable<SecurityRoute> {
-            SecurityScreen(lock, graph.notificationPrivacy, onBack = { navController.popBackStack() })
+            SecurityScreen(lock, graph.notificationPrivacy, graph.background, onBack = { navController.popBackStack() })
+        }
+        composable<BackgroundNotificationsRoute> {
+            // Sem o serviço na plataforma a opção não existe e esta rota nunca é aberta.
+            graph.background?.let { background ->
+                BackgroundNotificationsScreen(
+                    background,
+                    graph.batteryExemption,
+                    graph.notificationPermission,
+                    lock,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
         composable<DeviceDataRoute> {
             DeviceDataScreen(onBack = { navController.popBackStack() })
@@ -517,7 +555,34 @@ private fun Unlocked(
         }
         composable<ServerInfoRoute> { entry ->
             val route = entry.toRoute<ServerInfoRoute>()
-            ServerInfoScreen(session, route.accountId, onBack = { navController.popBackStack() })
+            ServerInfoScreen(
+                session,
+                route.accountId,
+                onBack = { navController.popBackStack() },
+                onAdmin = { area -> navController.navigate(ServerAdminRoute(route.accountId, area)) },
+            )
+        }
+        composable<ServerAdminRoute> { entry ->
+            val route = entry.toRoute<ServerAdminRoute>()
+            val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
+            val accountSession = sessions[route.accountId]
+            if (accountSession == null) {
+                LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
+            } else {
+                // A sessão entra na chave: a aba aberta numa sessão nunca passa para outra conta.
+                key(accountSession) {
+                    val area = AdminArea.entries.firstOrNull { it.name == route.area } ?: AdminArea.entries.first()
+                    ServerAdminScreen(
+                        accountSession,
+                        session.accounts,
+                        area,
+                        onBack = { navController.popBackStack() },
+                        // As sessões acabaram: a tela principal mostra a conta como expirada e leva ao "Entrar de novo".
+                        onSessionEnded = { navController.popBackStack(HomeRoute, inclusive = false) },
+                        onOpenChannelSettings = { channelId -> navController.navigate(ChannelSettingsRoute(route.accountId, channelId)) },
+                    )
+                }
+            }
         }
         // ---- fim da trilha A ----
 
@@ -533,7 +598,7 @@ private fun Unlocked(
 
         // ---- 0.9.0 · item 14: sobre e licenças (onda 2: Sobre da trilha A, Licenças da trilha D) ----
         composable<AboutRoute> {
-            AboutScreen(graph.build, onLicenses = { navController.navigate(LicensesRoute) }, onBack = { navController.popBackStack() })
+            AboutScreen(graph.build, graph.updates, onLicenses = { navController.navigate(LicensesRoute) }, onBack = { navController.popBackStack() })
         }
         composable<LicensesRoute> {
             LicensesScreen(readDefinitions = graph::readLibraryDefinitions, onBack = { navController.popBackStack() })
@@ -765,6 +830,13 @@ private fun ParkedChatContent(
         // O ViewModel mora no armazém da conversa, que sobrevive a girar o aparelho e sai quando ela deixa de ser a última da conta.
         val owner = remember(stores, storeKey) { stores.owner(storeKey) }
         val vm = viewModel(viewModelStoreOwner = owner, key = storeKey) { ChatViewModel(accountSession, chat.channelId, chat.target, session.voiceRecording) }
+        // O mesmo destino pedido de novo (o toque noutra notificação da mesma mensagem) não recria a conversa: ela mesma volta à mensagem.
+        val again = panel.repeat
+        LaunchedEffect(again) {
+            if (again == null || again.accountId != accountId || again.chat != chat) return@LaunchedEffect
+            chat.target?.let(vm::showMessage)
+            panel.consumeRepeat(again)
+        }
         val openProfile = { userId: String ->
             navController.navigate(ProfileRoute(accountId, userId)) { launchSingleTop = true }
         }

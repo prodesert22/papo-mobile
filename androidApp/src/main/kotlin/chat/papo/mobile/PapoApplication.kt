@@ -8,16 +8,17 @@ import chat.papo.mobile.platform.ActivityHolder
 import chat.papo.mobile.platform.AndroidCallPresentation
 import chat.papo.mobile.platform.AndroidPushTokens
 import chat.papo.mobile.platform.CallService
+import chat.papo.mobile.platform.NotificationActionHost
 import chat.papo.mobile.platform.createAndroidGraph
 
-class PapoApplication : Application() {
-    val activities = ActivityHolder()
+class PapoApplication : Application(), NotificationActionHost {
+    override val activities = ActivityHolder()
 
     /** A janela flutuante e a notificação da chamada; a `MainActivity` se liga a ela. Só existe depois de [onCreate] (precisa do contexto). */
     lateinit var callPresentation: AndroidCallPresentation
         private set
 
-    lateinit var graph: AppGraph
+    override lateinit var graph: AppGraph
         private set
 
     /** O token do FCM; o serviço de push o alimenta e as contas o leem. Só existe depois de [onCreate] (precisa do contexto). */
@@ -28,7 +29,9 @@ class PapoApplication : Application() {
         super.onCreate()
         pushTokens = AndroidPushTokens(this)
         callPresentation = AndroidCallPresentation(this, activities)
-        graph = createAndroidGraph(this, activities, R.drawable.ic_stat_notification, R.raw.aboutlibraries, pushTokens, callPresentation)
+        graph = createAndroidGraph(
+            this, activities, R.drawable.ic_stat_notification, R.color.push_notification_color, R.raw.aboutlibraries, pushTokens, callPresentation,
+        )
         CallService.hangupHandler = { graph.currentSession()?.calls?.leave() }
         CallService.muteHandler = { graph.currentSession()?.calls?.toggleMute() }
 

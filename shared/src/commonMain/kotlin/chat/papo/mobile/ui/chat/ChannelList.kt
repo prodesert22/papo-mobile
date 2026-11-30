@@ -76,7 +76,6 @@ import chat.papo.mobile.chat.conversationAccess
 import chat.papo.mobile.chat.effective
 import chat.papo.mobile.chat.effectiveDm
 import chat.papo.mobile.chat.groupChannels
-import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.chat.rowPlace
 import chat.papo.mobile.chat.rowStyle
 import chat.papo.mobile.chat.searchByName
@@ -141,6 +140,7 @@ fun ChannelListPane(
     val permissions by chat.access.collectAsStateWithLifecycle()
     val dms by chat.dms.collectAsStateWithLifecycle()
     val users by chat.users.collectAsStateWithLifecycle()
+    val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     val presence by chat.presence.collectAsStateWithLifecycle()
     val voice by chat.voiceMembers.collectAsStateWithLifecycle()
     val connection by chat.connection.collectAsStateWithLifecycle()
@@ -254,7 +254,7 @@ fun ChannelListPane(
                         val muted = !showsUnreadDot(effectiveDm(serverSettings, dmSettings[dm.id] ?: DmNotificationSettings(), Clock.System.now()))
                         val style = rowStyle(dm.unreadCount > 0, mentions.perDm[dm.id] ?: 0, capped = false, muted = muted)
                         DmRow(
-                            session, dm, users[dm.userId], presence[dm.userId], users, style,
+                            session, dm, users[dm.userId], presence[dm.userId], users, serverEmojis.idByName, style,
                             place = rowPlace(dm.id, openId, callId = null),
                             onLongClick = { sheetDm = dm },
                         ) { onOpen(dm.id) }
@@ -621,6 +621,7 @@ private fun DmRow(
     user: User?,
     presence: Presence?,
     users: Map<String, User>,
+    emojiIds: Map<String, String>,
     style: RowStyle,
     place: RowPlace,
     onLongClick: () -> Unit,
@@ -643,12 +644,10 @@ private fun DmRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 dm.lastMessageText?.takeIf { it.isNotBlank() }?.let { text ->
-                    Text(
-                        renderMentions(text) { users[it]?.displayName },
+                    MessagePreviewText(
+                        session, text, users, emojiIds,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

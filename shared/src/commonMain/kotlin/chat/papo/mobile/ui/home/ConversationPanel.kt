@@ -67,6 +67,12 @@ enum class PanelValue { Open, Closed }
 internal class PanelRequest(val target: PanelValue)
 
 /**
+ * Um pedido para a conversa [chat] de [accountId], que já está aberta nessa mesma mensagem, mostrá-la de novo. Abrir o
+ * mesmo destino não muda [ConversationPanelState.chats], então a conversa não é recriada nem saberia do pedido; cada pedido é um objeto novo.
+ */
+internal class MessageRepeat(val accountId: String, val chat: ParkedChat)
+
+/**
  * O painel da conversa por cima da lista de canais: a última conversa de cada conta ([chats]) e onde o painel está.
  * Vive acima da navegação, então abrir o perfil ou a busca por cima da tela principal e voltar o encontra como estava;
  * girar o aparelho guarda os dois ([Saver]). Quem trava o app o perde, e ao destravar a lista aparece, ou a conversa do
@@ -91,8 +97,15 @@ class ConversationPanelState internal constructor(
     internal var request: PanelRequest? by mutableStateOf(null)
         private set
 
-    /** [chat] passa a ser a última conversa de [accountId] e o painel abre sobre ela. */
+    internal var repeat: MessageRepeat? by mutableStateOf(null)
+        private set
+
+    /**
+     * [chat] passa a ser a última conversa de [accountId] e o painel abre sobre ela. Se ela já era essa, aberta nessa mesma
+     * mensagem, o pedido vai também em [repeat]: a conversa volta à mensagem e a destaca de novo.
+     */
     fun open(accountId: String, chat: ParkedChat) {
+        repeat = if (chat.target != null && chats[accountId] == chat) MessageRepeat(accountId, chat) else null
         chats = chats.opened(accountId, chat)
         request = PanelRequest(PanelValue.Open)
         startup = StartupOpening.Done
@@ -130,6 +143,10 @@ class ConversationPanelState internal constructor(
 
     internal fun consume(done: PanelRequest) {
         if (request === done) request = null
+    }
+
+    internal fun consumeRepeat(done: MessageRepeat) {
+        if (repeat === done) repeat = null
     }
 
     companion object {

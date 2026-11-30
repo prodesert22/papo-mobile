@@ -3,6 +3,10 @@ package chat.papo.mobile.platform
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.Resources
+import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.camera_capture_notice
+import org.jetbrains.compose.resources.getString
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
 import androidx.core.content.pm.PackageInfoCompat
@@ -17,6 +21,7 @@ import android.os.Process
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -35,7 +40,8 @@ private val backgroundDispatcher by lazy {
 
 /**
  * Monta o grafo do app com as implementações Android. [notificationIcon] é o ícone de uma cor das notificações, que mora
- * nos recursos do aplicativo; [libraryDefinitionsRes] é o JSON das licenças de terceiros que o plugin gera. [pushTokens] é
+ * nos recursos do aplicativo, e [pushColor] a cor delas no push (a que o manifesto dá ao Android); [libraryDefinitionsRes] é o
+ * JSON das licenças de terceiros que o plugin gera. [pushTokens] é
  * o mesmo objeto a que o serviço do FCM entrega as trocas de token. [callPresentation] é a janela flutuante e a notificação da
  * chamada, a que a `MainActivity` se liga.
  */
@@ -43,6 +49,7 @@ fun createAndroidGraph(
     context: Context,
     activities: ActivityHolder,
     @DrawableRes notificationIcon: Int,
+    @ColorRes pushColor: Int,
     @RawRes libraryDefinitionsRes: Int,
     pushTokens: AndroidPushTokens,
     callPresentation: AndroidCallPresentation,
@@ -52,7 +59,7 @@ fun createAndroidGraph(
     val requests = ActivityRequests(app, activities)
     val prefs = AndroidPrefs(app)
     val notificationPrivacy = NotificationPrivacy(prefs)
-    val notifier = AndroidSystemNotifier(app, notificationIcon) { notificationPrivacy.content.value }
+    val notifier = AndroidSystemNotifier(app, notificationIcon, pushColor) { notificationPrivacy.content.value }
     // O app ainda não criou nenhum WebView: o que um processo encerrado com o player do YouTube aberto deixou sai agora.
     YouTubeWebData.sweepLeftovers(app)
     val graph = AppGraph(
@@ -78,12 +85,42 @@ fun createAndroidGraph(
             voiceRecorder = AndroidVoiceRecorder(app, requests, activities),
             voiceClipPlayers = androidVoiceClipPlayerFactory(app),
             realtimeLog = LogcatDiagnosticLog(REALTIME_LOG_TAG),
+            background = AndroidBackgroundService(app, notificationIcon),
+            batteryExemption = AndroidBatteryExemption(app, activities),
+            notificationCacheStore = AndroidNotificationCacheStore(app),
+            avatarShrinker = AndroidAvatarShrinker(),
         ),
     )
-    // O que ficou para outros aplicativos lerem (Compartilhar) não sobrevive ao bloqueio nem ao apagamento dos dados locais.
-    graph.scope.launch { graph.lock.state.collect { if (it !is LockState.Unlocked) SharedMedia.store.clear() } }
+    // O que ficou para outros aplicativos lerem (Compartilhar) e a foto que a câmera ainda escrevia não sobrevivem ao bloqueio
+    // nem ao apagamento dos dados locais.
+    graph.scope.launch {
+        graph.lock.state.collect {
+            if (it !is LockState.Unlocked) {
+                SharedMedia.store.clear()
+                PhotoCapture.store.cancel()
+            }
+        }
+    }
+    // A câmera do sistema tira o app da frente; enquanto a foto que ele pediu não volta, o bloqueio automático espera (com teto)
+    // e um serviço curto em primeiro plano impede o sistema de matar o processo, que levaria a foto junto.
+    PhotoCaptureService.smallIcon = notificationIcon
+    graph.scope.launch { PhotoCaptureService.text = getString(Res.string.camera_capture_notice) }
+    graph.scope.launch {
+        PhotoCapture.store.inFlight.collect { inFlight ->
+            if (inFlight) {
+                graph.lock.holdForCapture()
+                PhotoCaptureService.start(app)
+            } else {
+                graph.lock.releaseCapture()
+                PhotoCaptureService.stop(app)
+            }
+        }
+    }
     // O Android mostra os pushes sozinho, no canal que o manifesto aponta: ele precisa existir antes da primeira mensagem.
     if (pushTokens.available) graph.scope.launch { notifier.ensurePushChannel() }
+    // O processo acabou de nascer, sem sessão: com o bloqueio ligado, os botões que ficaram nas notificações de antes (de um
+    // processo que o sistema matou) pelo receptor não teriam como agir, e passam a pedir a digital.
+    if (graph.lock.lockEnabled.value) graph.scope.launch { withContext(Dispatchers.Default) { notifier.moveActionsToUnlock() } }
     return graph
 }
 

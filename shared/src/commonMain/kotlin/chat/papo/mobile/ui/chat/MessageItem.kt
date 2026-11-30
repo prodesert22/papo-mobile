@@ -89,7 +89,7 @@ import chat.papo.mobile.chat.TextSpan
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.hidesDestination
-import chat.papo.mobile.chat.renderMentions
+import chat.papo.mobile.chat.previewPieces
 import chat.papo.mobile.core.formatTime
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
@@ -260,8 +260,12 @@ private fun emojiContentId(emojiId: String) = "emoji:$emojiId"
  * Acrescenta [text] com cada `:nome:` de [idByName] como emoji em linha (o texto alternativo continua `:nome:`, o que a
  * cópia e o leitor de tela levam) e soma o id de cada um em [used], os que o `Text` precisa de [emojiContent].
  */
-private fun AnnotatedString.Builder.appendEmojiText(text: String, idByName: Map<String, String>, used: MutableSet<String>) {
-    for (piece in EmojiText.split(text, idByName)) {
+private fun AnnotatedString.Builder.appendEmojiText(text: String, idByName: Map<String, String>, used: MutableSet<String>) =
+    appendEmojiPieces(EmojiText.split(text, idByName), used)
+
+/** Como [appendEmojiText], para um texto que já foi separado em [pieces]. */
+private fun AnnotatedString.Builder.appendEmojiPieces(pieces: List<EmojiPiece>, used: MutableSet<String>) {
+    for (piece in pieces) {
         when (piece) {
             is EmojiPiece.Plain -> append(piece.text)
             is EmojiPiece.Custom -> {
@@ -298,15 +302,58 @@ fun EmojiPlainText(
     Text(built.first, modifier, color = color, style = style, maxLines = maxLines, overflow = overflow, inlineContent = inlineContent)
 }
 
-/** O `inlineContent` do `Text` para os emojis de [MessageText.emojiIds]; [maxPx] limita o lado da imagem decodificada. */
+/**
+ * A prévia de uma linha de uma mensagem (a respondida, ver [previewPieces]): `:nome:` dos emojis do servidor como imagem
+ * no tamanho do texto e parados, menções como nomes, sem Markdown nem link. [prefix] vem antes do texto e [fallback] o
+ * substitui quando [content] está em branco. Sem lugar, o fim vira reticências; [maxLines] deixa mais de uma linha.
+ */
 @Composable
-fun emojiContent(session: AccountSession, ids: Set<String>, maxPx: Int): Map<String, InlineTextContent> = remember(session.accountId, ids, maxPx) {
-    ids.associate { id ->
-        emojiContentId(id) to InlineTextContent(
-            Placeholder(1.25.em, 1.25.em, PlaceholderVerticalAlign.TextCenter),
-        ) { EmojiImage(session, id, Modifier.fillMaxSize(), maxPx = maxPx) }
+fun MessagePreviewText(
+    session: AccountSession,
+    content: String,
+    users: Map<String, User>,
+    emojiIds: Map<String, String>,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = 1,
+    prefix: String = "",
+    fallback: String = "",
+) {
+    // Só o que usa a lista de emojis ou os nomes depende deles: as listas chegam e mudam aos poucos, e cada mudança
+    // não refaz as prévias que não têm `:` nem menção.
+    val relevantIds = if (':' in content) emojiIds else emptyMap()
+    val relevantUsers = if ("@mention(" in content) users else emptyMap()
+    val built = remember(content, prefix, fallback, relevantUsers, relevantIds) {
+        val used = LinkedHashSet<String>()
+        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName }, prefix, fallback)
+        buildAnnotatedString { appendEmojiPieces(pieces, used) } to used
     }
+    val inlineContent = if (built.second.isEmpty()) emptyMap() else emojiContent(session, built.second, EMOJI_TEXT_PX, animate = false)
+    Text(
+        built.first,
+        modifier,
+        color = color,
+        style = style,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        inlineContent = inlineContent,
+    )
 }
+
+/**
+ * O `inlineContent` do `Text` para os emojis de [MessageText.emojiIds]; [maxPx] limita o lado da imagem decodificada.
+ * Com [animate] falso, um emoji animado aparece parado, no primeiro quadro.
+ */
+@Composable
+fun emojiContent(session: AccountSession, ids: Set<String>, maxPx: Int, animate: Boolean = true): Map<String, InlineTextContent> =
+    remember(session.accountId, ids, maxPx, animate) {
+        ids.associate { id ->
+            emojiContentId(id) to InlineTextContent(
+                Placeholder(1.25.em, 1.25.em, PlaceholderVerticalAlign.TextCenter),
+            ) { EmojiImage(session, id, Modifier.fillMaxSize(), animate = animate, maxPx = maxPx) }
+        }
+    }
 
 // Lado maior da imagem decodificada de um emoji: cobre 1,25 em de texto (e uma reação) e, com a
 // mensagem só de emoji, o corpo maior. Mais pixels só gastariam memória em cada animação.
@@ -358,8 +405,9 @@ fun EmojiImage(
  * [onOpenAuthor] abre o perfil de quem escreveu: o toque no avatar ou no nome (o toque longo continua abrindo as ações
  * da mensagem). É nulo onde não há perfil, em mensagem de webhook e de autor que o app não conhece.
  * Mensagem de webhook leva o selo "APP" ao lado do nome e o avatar do webhook, quando ele tem um.
- * [highlighted] é o destaque passageiro (a mensagem que se responde ou edita, ou a que se
- * acabou de abrir) e tem o fundo no lugar do dourado, que continua na barra. Toda mensagem [pinned] leva o
+ * [highlighted] é o destaque fixo (a mensagem que se responde ou edita) e tem o fundo no lugar do dourado, que
+ * continua na barra. [focusLight] é o da mensagem que se acabou de abrir: a intensidade (0 a 1) de um cinza
+ * translúcido, por cima do que ela já tem, lida só ao desenhar (ver [FocusHighlight]). Toda mensagem [pinned] leva o
  * alfinete no fim da linha, também as agrupadas, que não têm cabeçalho.
  *
  * [videos] é de onde os cartões de vídeo da mensagem sabem qual toca na própria caixa e por onde abrem a tela cheia.
@@ -381,6 +429,7 @@ internal fun MessageItem(
     addressedToMe: Boolean,
     highlightEveryone: Boolean,
     highlighted: Boolean,
+    focusLight: State<Float>?,
     canReact: Boolean,
     canRemoveOwnReaction: Boolean,
     onOpenReply: () -> Unit,
@@ -421,6 +470,7 @@ internal fun MessageItem(
             Modifier
                 .fillMaxWidth()
                 .background(background)
+                .then(if (focusLight != null) Modifier.focusFlash(MaterialTheme.colorScheme.onSurface.copy(alpha = FOCUS_FLASH_ALPHA), focusLight) else Modifier)
                 .then(if (addressedToMe) Modifier.startBar(papoColors.highlightBar, HighlightBarWidth) else Modifier)
                 .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onQuickReact)
                 .semantics {
@@ -439,7 +489,7 @@ internal fun MessageItem(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 if (message.replyTo != null) {
-                    ReplyPreview(repliedTo, replyMissing, repliedTo?.authorId?.let { users[it] }, users, onOpenReply, onLongPress)
+                    ReplyPreview(session, repliedTo, replyMissing, repliedTo?.authorId?.let { users[it] }, users, emojiIds, onOpenReply, onLongPress)
                 }
                 if (!compact) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,6 +554,18 @@ internal fun MessageItem(
 
 /** Largura da barra de destaque no começo da linha. */
 private val HighlightBarWidth = 3.dp
+
+/**
+ * Quanto da cor do texto do tema entra no fundo da mensagem em destaque: um cinza discreto, escuro no tema claro e claro no
+ * escuro, que marca a mensagem sem tapar o texto.
+ */
+private const val FOCUS_FLASH_ALPHA = 0.14f
+
+/** O fundo de [color] com a intensidade de [light] (0 a 1), lida só no desenho: acender e apagar não recompõem a linha. */
+private fun Modifier.focusFlash(color: Color, light: State<Float>): Modifier = drawBehind {
+    val intensity = light.value
+    if (intensity > 0f) drawRect(color, alpha = intensity)
+}
 
 /** Uma barra de [width] no começo da linha, na altura toda: à esquerda, ou à direita em idiomas da direita para a esquerda. */
 internal fun Modifier.startBar(color: Color, width: Dp): Modifier = drawBehind {
@@ -594,10 +656,12 @@ private fun rememberListMetrics(style: TextStyle): ListMetrics {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReplyPreview(
+    session: AccountSession,
     replied: Message?,
     missing: Boolean,
     author: User?,
     users: Map<String, User>,
+    emojiIds: Map<String, String>,
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -627,23 +691,26 @@ private fun ReplyPreview(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(4.dp))
-        val text = when {
-            replied != null -> {
-                val name = replied.externalAuthor?.name ?: author?.displayName ?: stringResource(Res.string.chat_unknown_user)
-                val body = renderMentions(replied.content) { users[it]?.displayName }.ifBlank { replied.attachments.firstOrNull()?.fileName.orEmpty() }
-                "$name: $body"
-            }
-            gone -> stringResource(Res.string.chat_reply_missing)
-            else -> stringResource(Res.string.chat_reply_unloaded)
+        val style = MaterialTheme.typography.labelMedium
+        if (replied != null) {
+            val name = replied.externalAuthor?.name ?: author?.displayName ?: stringResource(Res.string.chat_unknown_user)
+            MessagePreviewText(
+                session, replied.content, users, emojiIds,
+                style = style,
+                color = color,
+                prefix = "$name: ",
+                fallback = replied.attachments.firstOrNull()?.fileName.orEmpty(),
+            )
+        } else {
+            Text(
+                stringResource(if (gone) Res.string.chat_reply_missing else Res.string.chat_reply_unloaded),
+                style = style,
+                color = color,
+                fontStyle = if (gone) FontStyle.Italic else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium,
-            color = color,
-            fontStyle = if (gone) FontStyle.Italic else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

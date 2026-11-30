@@ -1,6 +1,10 @@
 package chat.papo.mobile.account
 
+import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.MentionTotal
+import chat.papo.mobile.chat.NotificationAccountInfo
+import chat.papo.mobile.chat.NotificationAvatar
+import chat.papo.mobile.chat.NotificationMemory
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.totalOf
 import chat.papo.mobile.core.AppDispatchers
@@ -75,8 +79,17 @@ class AccountManager(
     private val notifications: SystemNotifications? = null,
     /** O token de push do aparelho; nulo onde a plataforma ainda não tem push, e então nenhuma conta o registra. */
     private val pushTokens: PushTokens? = null,
+    /**
+     * Verdadeiro enquanto a opção "Notificações em segundo plano" está ligada: as contas tiram o aparelho do servidor e não
+     * registram o push, para cada mensagem avisar uma vez só. Cada mudança chega a todas as contas, uma tentativa por conta.
+     */
+    private val pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
     /** Diagnóstico do tempo real e da renovação da sessão; nulo onde a plataforma não tem um. */
     private val realtimeLog: DiagnosticLog? = null,
+    /** O cache das notificações, que um push sem sessão lê; cada conta o enche e, ao sair, é esquecida nele. Nulo onde a plataforma não tem. */
+    private val memory: NotificationMemory? = null,
+    /** O cliente das imagens de avatar de CDNs fora do servidor, um só do app (o dono o fecha); nulo nos testes, e então essas imagens não são buscadas. */
+    private val externalAvatarClient: ExternalAvatarClient? = null,
 ) {
     private var foreground = true
 
@@ -101,6 +114,12 @@ class AccountManager(
 
     init {
         scope.launch { for (wake in appearanceWake) writePendingAppearance() }
+        // As sessões que nascem depois já levam o valor de agora; esta mudança alcança as que já existem (a chamada repetida não faz nada).
+        scope.launch {
+            pushSuspended.collect { suspended ->
+                sessions.value.values.forEach { if (suspended) it.push?.suspendRegistration() else it.push?.resumeRegistration() }
+            }
+        }
     }
 
     private val _activeId = MutableStateFlow(prefs.getString(PREF_ACTIVE))
@@ -190,26 +209,39 @@ class AccountManager(
     suspend fun refreshServer(accountId: String): ServerDto? {
         val session = session(accountId) ?: return null
         val server = session.auth.server()
-        store.setServer(accountId, server.name.ifBlank { session.client.server.host }, server.iconBytes())
+        applyServer(accountId, server)
         return server
+    }
+
+    /**
+     * Grava no registro o nome e o ícone de [server], já lido do servidor da conta [accountId] (o `GET /server` ou a resposta de
+     * `PATCH /server`): é o que o resto do app mostra do servidor, e o servidor não anuncia mudança dele pelo tempo real.
+     */
+    suspend fun applyServer(accountId: String, server: ServerDto) {
+        val session = session(accountId) ?: return
+        store.setServer(accountId, server.name.ifBlank { session.client.server.host }, server.iconBytes())
     }
 
     /**
      * A conta que abre o toque numa notificação de push do canal ou da conversa [conversationId] (ver [accountForPush]):
      * só as contas deste aparelho que já conhecem a conversa, pelo banco delas. Nulo se nenhuma a conhece.
      */
-    suspend fun pushTargetAccount(conversationId: String): String? {
-        val holders = accounts.value.map { it.id }.filter { id ->
-            val chat = sessions.value[id]?.chat ?: return@filter false
-            try {
-                chat.hasConversation(conversationId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                false // banco de uma conta que não abriu: ela só fica de fora
-            }
+    suspend fun pushTargetAccount(conversationId: String): String? = accountForPush(conversationHolders(conversationId), activeId.value)
+
+    /**
+     * Os ids das contas deste aparelho que já conhecem a conversa [conversationId], na ordem das contas, pelo banco delas. O
+     * mesmo id em servidores diferentes é outra conversa (regra 4), mas um push não diz de que servidor veio: quem age sobre
+     * ele só o faz se for uma conta só.
+     */
+    suspend fun conversationHolders(conversationId: String): List<String> = accounts.value.map { it.id }.filter { id ->
+        val chat = sessions.value[id]?.chat ?: return@filter false
+        try {
+            chat.hasConversation(conversationId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false // banco de uma conta que não abriu: ela só fica de fora
         }
-        return accountForPush(holders, activeId.value)
     }
 
     /**
@@ -243,6 +275,14 @@ class AccountManager(
         withContext(NonCancellable) {
             store.delete(accountId)
             withContext(dispatchers.io) { deleteLocalData(accountId) }
+            // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
+            try {
+                memory?.forgetAccount(accountId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // o cache já se apaga sozinho se não abre
+            }
         }
         if (_activeId.value == accountId) select(store.all().firstOrNull()?.first?.id)
     }
@@ -265,7 +305,9 @@ class AccountManager(
         val client = PapoClient(engine, account.server, cookies, log = log, pacer = pacerOf(account.server))
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
-            notifications, accountLabel = { notificationLabel(account) }, pushTokens = pushTokens, realtimeLog = log,
+            notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
+            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log, memory = memory,
+            externalAvatarClient = externalAvatarClient,
         )
         if (foreground) session.start()
         return session
@@ -275,6 +317,21 @@ class AccountManager(
     private fun notificationLabel(original: Account): String {
         val current = accounts.value.firstOrNull { it.id == original.id } ?: original
         return "${current.title} · @${current.username}"
+    }
+
+    /**
+     * O que as notificações da conta dizem dela: o nome e o ícone do servidor como o registro os tem agora (o ícone já está
+     * na memória, nenhum pedido), o `@usuário` e se há mais de uma conta no aparelho.
+     */
+    private fun notificationAccount(original: Account): NotificationAccountInfo {
+        val all = accounts.value
+        val current = all.firstOrNull { it.id == original.id } ?: original
+        return NotificationAccountInfo(
+            serverName = current.title,
+            serverIcon = current.serverIcon?.let(::NotificationAvatar),
+            username = current.username,
+            multipleAccounts = all.size > 1,
+        )
     }
 
     /** Com o app fora da tela o tempo real é desligado; ao voltar, religa e ressincroniza. */

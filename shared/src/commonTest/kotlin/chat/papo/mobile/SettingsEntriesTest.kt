@@ -8,6 +8,7 @@ import chat.papo.mobile.ui.settings.serverEntries
 import chat.papo.mobile.ui.settings.settingsPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SettingsEntriesTest {
     @Test
@@ -29,7 +30,7 @@ class SettingsEntriesTest {
     @Test
     fun aAbaDoAplicativoTemTodosOsItensQuandoOSistemaAbreAsConfiguracoes() {
         assertEquals(
-            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.AndroidNotifications, AppEntry.DeviceData, AppEntry.About),
+            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.AndroidNotifications, AppEntry.DeviceData, AppEntry.UpdateCheck, AppEntry.About),
             appEntries(systemSettings = true),
         )
     }
@@ -37,9 +38,31 @@ class SettingsEntriesTest {
     @Test
     fun aAbaDoAplicativoNaoTemNotificacoesDoAndroidSemSuporteDaPlataforma() {
         assertEquals(
-            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.DeviceData, AppEntry.About),
+            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.DeviceData, AppEntry.UpdateCheck, AppEntry.About),
             appEntries(systemSettings = false),
         )
+    }
+
+    @Test
+    fun comOServicoDoSegundoPlanoAAbaDoAplicativoOferecePertoDasNotificacoesDoAndroid() {
+        assertEquals(
+            listOf(
+                AppEntry.Appearance,
+                AppEntry.Security,
+                AppEntry.AndroidNotifications,
+                AppEntry.BackgroundNotifications,
+                AppEntry.DeviceData,
+                AppEntry.UpdateCheck,
+                AppEntry.About,
+            ),
+            appEntries(systemSettings = true, backgroundNotifications = true),
+        )
+    }
+
+    @Test
+    fun semOServicoDoSegundoPlanoAOpcaoNaoExiste() {
+        assertFalse(AppEntry.BackgroundNotifications in appEntries(systemSettings = true, backgroundNotifications = false))
+        assertFalse(AppEntry.BackgroundNotifications in appEntries(systemSettings = true))
     }
 
     @Test
@@ -66,6 +89,37 @@ class SettingsEntriesTest {
             listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.SignOut),
             serverEntries(hasSession = false, expired = true),
         )
+    }
+
+    @Test
+    fun quemAdministraVeAEntradaDaAdministracaoAntesDoSair() {
+        assertEquals(
+            listOf(
+                ServerEntry.Profile,
+                ServerEntry.AccountLocal,
+                ServerEntry.ServerTheme,
+                ServerEntry.Notifications,
+                ServerEntry.Blocked,
+                ServerEntry.Password,
+                ServerEntry.Devices,
+                ServerEntry.ServerInfo,
+                ServerEntry.Administration,
+                ServerEntry.SignOut,
+            ),
+            serverEntries(hasSession = true, expired = false, administers = true),
+        )
+    }
+
+    @Test
+    fun semAreaDeAdministracaoNaoHaEntrada() {
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = false, administers = false))
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = false))
+    }
+
+    @Test
+    fun administracaoPedeSessaoAbertaENaoExpirada() {
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = true, expired = true, administers = true))
+        assertFalse(ServerEntry.Administration in serverEntries(hasSession = false, expired = false, administers = true))
     }
 
     @Test

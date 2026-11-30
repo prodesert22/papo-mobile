@@ -6,8 +6,11 @@ import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
 import chat.papo.mobile.account.AddAccountResult
 import chat.papo.mobile.account.InvalidServerUrl
+import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
+import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.SystemNotifier
 import chat.papo.mobile.core.AppDispatchers
@@ -25,7 +28,10 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -39,6 +45,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Backend falso: usuários por servidor, senha de servidor opcional, sessão por cookie. */
 internal class FakeBackend(private val serverPassword: String? = null) {
@@ -168,7 +175,12 @@ class AccountManagerTest {
         private val dispatchers = AppDispatchers(dispatcher, dispatcher, dispatcher)
         val store = AccountStore(RegistryDb(driver), dispatcher)
 
-        fun manager(scope: TestScope, notifications: SystemNotifications? = null, pushTokens: PushTokens? = null) = AccountManager(
+        fun manager(
+            scope: TestScope,
+            notifications: SystemNotifications? = null,
+            pushTokens: PushTokens? = null,
+            pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
+        ) = AccountManager(
             store = store,
             engine = backend.engine,
             prefs = prefs,
@@ -178,6 +190,7 @@ class AccountManagerTest {
             deleteLocalData = { deleted += it },
             notifications = notifications,
             pushTokens = pushTokens,
+            pushSuspended = pushSuspended,
         ).also { it.setForeground(false) } // sem tempo real: o motor falso não fala WebSocket
     }
 
@@ -294,13 +307,18 @@ class AccountManagerTest {
             override fun isPermissionGranted() = true
             override suspend fun post(notification: ConversationNotification) = Unit
             override fun cancelConversation(accountId: String, conversationId: String) = Unit
+            override fun cancelPushes(accountId: String, conversationId: String) = Unit
+            override suspend fun postPush(push: PushNotification, variant: ActionVariant) = Unit
+            override suspend fun refinePush(push: PushNotification, detail: PushDetail) = Unit
+            override fun moveActionsToUnlock() = Unit
+            override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) = Unit
             override fun cancelAccount(accountId: String) = Unit
             override fun removeAccount(accountId: String) {
                 removed += accountId
             }
         }
         val f = Fixture(this)
-        val manager = f.manager(this, SystemNotifications(notifier, NotificationTexts("Anexo", "usuário", "Nova mensagem"))).also { it.load() }
+        val manager = f.manager(this, SystemNotifications(notifier, NotificationTexts("Anexo", "usuário", "Nova mensagem", "Você", "Não saiu"))).also { it.load() }
         val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
         val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
 
@@ -380,6 +398,69 @@ class AccountManagerTest {
         assertEquals(listOf("PUT ana tok-1", "DELETE bia tok-1", "logout bia"), f.backend.pushLog)
     }
 
+    // Notificações em segundo plano: o push das contas fica suspenso e volta
+
+    /** O que o servidor viu de cada conta depois de [from], sem a ordem entre contas. */
+    private fun Fixture.pushSince(from: Int) = backend.pushLog.drop(from).toSet()
+
+    @Test
+    fun ligarAOpcaoTiraOAparelhoDeCadaContaUmaVezEDesligarRegistraDeNovo() = runTest {
+        val f = Fixture(this)
+        val suspended = MutableStateFlow(false)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = suspended).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.session(ana.account.id)!!.push!!.start()
+        manager.session(bia.account.id)!!.push!!.start()
+        TestResources.settle(this) { f.backend.pushLog.size == 2 }
+
+        suspended.value = true
+        TestResources.settle(this) { f.backend.pushLog.size == 4 }
+        runCurrent()
+        assertEquals(setOf("DELETE ana tok-1", "DELETE bia tok-1"), f.pushSince(2))
+
+        suspended.value = false
+        TestResources.settle(this) { f.backend.pushLog.size == 6 }
+        assertEquals(setOf("PUT ana tok-1", "PUT bia tok-1"), f.pushSince(4))
+
+        // Cada mudança chegou uma vez a cada conta: nada além disso.
+        assertFailsWith<TimeoutCancellationException> { TestResources.waitUntil(250.milliseconds) { f.backend.pushLog.size > 6 } }
+    }
+
+    @Test
+    fun comAOpcaoLigadaUmaContaNovaNaoRegistraOAparelho() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = MutableStateFlow(true)).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+
+        manager.session(ana.account.id)!!.push!!.start()
+        runCurrent()
+
+        assertFailsWith<TimeoutCancellationException> { TestResources.waitUntil(250.milliseconds) { f.backend.pushLog.isNotEmpty() } }
+    }
+
+    @Test
+    fun sairDeUmaContaComAOpcaoLigadaNaoFazOutraDoMesmoServidorRegistrarDeNovo() = runTest {
+        val f = Fixture(this)
+        val suspended = MutableStateFlow(false)
+        val manager = f.manager(this, pushTokens = FakeTokens(), pushSuspended = suspended).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.session(ana.account.id)!!.push!!.start()
+        manager.session(bia.account.id)!!.push!!.start()
+        TestResources.settle(this) { f.backend.pushLog.size == 2 }
+        suspended.value = true
+        TestResources.settle(this) { f.backend.pushLog.size == 4 }
+        runCurrent()
+
+        manager.remove(bia.account.id)
+        runCurrent()
+
+        // `bia` sai (o `DELETE` do app já tinha passado, e o de saída tenta de novo) e `ana` não registra: segue suspensa.
+        assertEquals(listOf("logout bia"), f.backend.pushLog.drop(4).filter { it.startsWith("logout") })
+        assertEquals(emptySet<String>(), f.backend.pushLog.drop(4).filter { it.startsWith("PUT") }.toSet())
+    }
+
     // Conta que abre o toque numa notificação de push
 
     private fun Fixture.addChannel(accountId: String, channelId: String) {
@@ -449,6 +530,49 @@ class AccountManagerTest {
 
         manager.select(null)
         assertEquals(ana.account.id, manager.pushTargetAccount("canal-1"))
+    }
+
+    // Contas que têm a conversa de um push: quem age sobre ele só o faz se for uma só (regra 4)
+
+    @Test
+    fun soUmaContaTemAConversaDoPush() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        runCurrent()
+        f.addChannel(bia.account.id, "canal-1")
+
+        assertEquals(listOf(bia.account.id), manager.conversationHolders("canal-1"))
+        assertEquals(emptyList(), manager.conversationHolders("canal-outro"))
+        assertEquals(listOf(ana.account.id, bia.account.id), manager.accounts.value.map { it.id }, "as duas contas seguem no aparelho")
+    }
+
+    @Test
+    fun oMesmoIdEmVariasContasListaTodasNaOrdemDasContas() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        val caio = manager.begin(manager.probe("outro.test")).login("ana", "Senha@123")
+        runCurrent()
+        for (account in listOf(ana, bia, caio)) f.addChannel(account.account.id, "canal-1")
+        f.addDm(caio.account.id, "dm-1")
+
+        assertEquals(listOf(ana.account.id, bia.account.id, caio.account.id), manager.conversationHolders("canal-1"))
+        assertEquals(listOf(caio.account.id), manager.conversationHolders("dm-1"))
+    }
+
+    @Test
+    fun contaSemSessaoNaoEntraEntreQuemTemAConversa() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        runCurrent()
+        f.addChannel(ana.account.id, "canal-1")
+        manager.close()
+
+        assertEquals(emptyList(), manager.conversationHolders("canal-1"))
     }
 
     @Test

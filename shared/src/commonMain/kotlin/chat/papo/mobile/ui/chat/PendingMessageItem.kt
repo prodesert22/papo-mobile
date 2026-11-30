@@ -180,7 +180,7 @@ private fun PendingMessageItem(
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            if (repliedTo != null) ReplyLine(repliedTo, users)
+            if (repliedTo != null) ReplyLine(session, repliedTo, users, emojiIds)
             if (!compact) {
                 Text(
                     authorName,
@@ -248,9 +248,8 @@ private fun statusText(pending: PendingMessage): String = when (val status = pen
 
 /** A mensagem que está sendo respondida, numa linha, para a que sai não parecer solta. */
 @Composable
-private fun ReplyLine(replied: Message, users: Map<String, User>) {
+private fun ReplyLine(session: AccountSession, replied: Message, users: Map<String, User>, emojiIds: Map<String, String>) {
     val name = replied.externalAuthor?.name ?: replied.authorId?.let { users[it]?.displayName } ?: stringResource(Res.string.chat_unknown_user)
-    val body = renderMentions(replied.content) { users[it]?.displayName }.ifBlank { replied.attachments.firstOrNull()?.fileName.orEmpty() }
     Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.AutoMirrored.Filled.Reply,
@@ -259,12 +258,12 @@ private fun ReplyLine(replied: Message, users: Map<String, User>) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(4.dp))
-        Text(
-            "$name: $body",
+        MessagePreviewText(
+            session, replied.content, users, emojiIds,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            prefix = "$name: ",
+            fallback = replied.attachments.firstOrNull()?.fileName.orEmpty(),
         )
     }
 }

@@ -26,6 +26,12 @@ class PagedChannel(var total: Int) {
     /** Mensagens que o servidor já não tem: somem das páginas sem mudar o número das outras. */
     val deleted: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
+    /** Mensagens escritas por um webhook: sem `author_id`, com `webhook_id` e o autor externo. */
+    val webhooks: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /** Mensagens fixadas no canal. */
+    val pinned: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
     /** Cada reação enviada, como `METODO id corpo`. */
     val reactions = CopyOnWriteArrayList<String>()
 
@@ -47,6 +53,12 @@ class PagedChannel(var total: Int) {
     /** Quando não nulo, cada leitura de página com cursor espera por ele antes de responder. */
     @Volatile var holdPages: CompletableDeferred<Unit>? = null
 
+    /** Um aviso para cada leitura do fim do histórico (sem cursor) que chegou: a resposta já está decidida e espera por [holdLatest]. */
+    val latestArrived = Channel<String>(Channel.UNLIMITED)
+
+    /** Quando não nulo, cada leitura do fim do histórico espera por ele depois de decidir a resposta. */
+    @Volatile var holdLatest: CompletableDeferred<Unit>? = null
+
     fun ts(n: Int) = "2026-01-01T00:%02d:%02dZ".format(n / 60, n % 60)
 
     private fun seconds(iso: String): Double {
@@ -54,9 +66,11 @@ class PagedChannel(var total: Int) {
         return (instant.epochSeconds - Instant.parse("2026-01-01T00:00:00Z").epochSeconds) + instant.nanosecondsOfSecond / 1e9
     }
 
-    private fun message(n: Int, content: String = "msg $n", author: String = "u2") =
-        """{"id":"m$n","channel_id":"c1","author_id":"$author","content":"$content","created_at":"${ts(n)}"""" +
+    private fun message(n: Int, content: String = "msg $n", author: String = "u2"): String {
+        val writer = if (n in webhooks) """"webhook_id":"w1","external_author":{"name":"Robô"}""" else """"author_id":"$author""""
+        return """{"id":"m$n","channel_id":"c1",$writer,"content":"$content","created_at":"${ts(n)}"""" +
             (replies[n]?.let { ""","reply_to":"$it"""" } ?: "") + "}"
+    }
 
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -83,9 +97,15 @@ class PagedChannel(var total: Int) {
                     }
                 }
                 val ordered = if (asc) matching else matching.reversed()
-                json("""{"messages":[${ordered.take(limit).joinToString(",") { message(it) }}],"has_more":${ordered.size > limit}}""")
+                val body = """{"messages":[${ordered.take(limit).joinToString(",") { message(it) }}],"has_more":${ordered.size > limit}}"""
+                if (since == null) {
+                    latestArrived.trySend(query)
+                    holdLatest?.await()
+                }
+                json(body)
             }
-            path == "/channels/c1/pinned" -> json("""{"channel_id":"c1","pinned":[]}""")
+            path == "/channels/c1/pinned" ->
+                json("""{"channel_id":"c1","pinned":[${pinned.filter { it !in deleted }.sorted().joinToString(",") { message(it) }}]}""")
             Regex("/channels/c1/messages/m\\d+/reactions").matches(path) -> {
                 val id = path.substringAfter("/messages/").substringBefore('/')
                 val entry = "${request.method.value} $id ${request.body.toByteArray().decodeToString()}"

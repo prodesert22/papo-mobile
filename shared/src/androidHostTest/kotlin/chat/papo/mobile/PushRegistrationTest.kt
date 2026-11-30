@@ -91,16 +91,19 @@ private class PushServer {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PushRegistrationTest {
-    private class Fixture(private val test: TestScope, val tokens: FakeTokens = FakeTokens()) {
+    private class Fixture(val test: TestScope, val tokens: FakeTokens = FakeTokens()) {
         val server = PushServer()
         val dispatcher = StandardTestDispatcher(test.testScheduler)
         val meta = AccountDb(TestResources.driver()).metaQueries
         @Volatile var hasSession = true
 
+        /** A hora de agora que o registro vê. */
+        @Volatile var nowMs = 1_000_000_000_000L
+
         /** Uma sessão de conta nova sobre o mesmo banco da conta: o que a anterior gravou continua lá. */
-        fun registration(scope: CoroutineScope = test.backgroundScope): PushRegistration {
+        fun registration(scope: CoroutineScope = test.backgroundScope, startSuspended: Boolean = false): PushRegistration {
             val client = PapoClient(server.engine, ServerUrl("https://papo.test"), MemoryCookieStore("jwt"))
-            return PushRegistration(PushApi(client), tokens, meta, scope, dispatcher) { hasSession }
+            return PushRegistration(PushApi(client), tokens, meta, scope, dispatcher, { nowMs }, startSuspended) { hasSession }
         }
 
         /** O que a conta lembra ter registrado: o app e o token, numa linha da `meta`. */
@@ -486,6 +489,7 @@ class PushRegistrationTest {
     fun comOMesmoAppEOMesmoTokenJaRegistradosNaoChamaOServidor() = runTest {
         val f = Fixture(this)
         f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        f.meta.put("push.at", f.nowMs.toString())
 
         f.registration().start()
         runCurrent()
@@ -594,5 +598,323 @@ class PushRegistrationTest {
         TestResources.waitUntil { f.server.calls.size == 1 }
 
         assertEquals(listOf("tok-1"), f.server.puts)
+    }
+
+    // Renovar o registro
+
+    @Test
+    fun registroAceitoHaMaisDe12HorasVoltaAoServidorNaSessaoSeguinteEAntesDissoNao() = runTest {
+        val f = Fixture(this)
+        val first = Job()
+        f.registration(CoroutineScope(f.dispatcher + first)).start()
+        runCurrent()
+        TestResources.waitUntil { f.meta.get("push.at").executeAsOneOrNull() == f.nowMs.toString() }
+        first.cancel()
+
+        // Onze horas depois o registro ainda vale: a sessão passa pelo token sem chamar o servidor.
+        f.nowMs += 11 * 3_600_000L
+        val second = Job()
+        f.registration(CoroutineScope(f.dispatcher + second)).start()
+        runCurrent()
+        f.assertNoMoreThan(1)
+        second.cancel()
+
+        // Passadas as doze, a sessão seguinte renova, e a hora guardada passa a ser a de agora.
+        f.nowMs += 2 * 3_600_000L
+        val third = Job()
+        f.registration(CoroutineScope(f.dispatcher + third)).start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 2 }
+        runCurrent()
+        TestResources.waitUntil { f.meta.get("push.at").executeAsOneOrNull() == f.nowMs.toString() }
+        third.cancel()
+
+        f.registration().start()
+        runCurrent()
+        f.assertNoMoreThan(2)
+        assertEquals(listOf("tok-1", "tok-1"), f.server.puts)
+    }
+
+    @Test
+    fun registroDeVersaoAnteriorSemHoraERenovadoMesmoComOMesmoAppEToken() = runTest {
+        // O servidor pode ter perdido a linha (a migração do `app_id` apagou os registros) sem o app saber.
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+        TestResources.waitUntil { f.meta.get("push.at").executeAsOneOrNull() == f.nowMs.toString() }
+
+        assertEquals(listOf("tok-1"), f.server.puts)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+    }
+
+    @Test
+    fun registroComHoraNoFuturoOuIlegivelERenovado() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        // O relógio do aparelho voltou: a hora guardada ficou no futuro e não serve para dizer que o registro é novo.
+        f.meta.put("push.at", (f.nowMs + 3_600_000L).toString())
+        val first = Job()
+        f.registration(CoroutineScope(f.dispatcher + first)).start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 1 }
+        runCurrent()
+        TestResources.waitUntil { f.meta.get("push.at").executeAsOneOrNull() == f.nowMs.toString() }
+        first.cancel()
+
+        f.meta.put("push.at", "não é número")
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 2 }
+
+        assertEquals(listOf("tok-1", "tok-1"), f.server.puts)
+    }
+
+    @Test
+    fun renovacaoRecusadaNaoApagaORegistroQueOAppLembrava() = runTest {
+        val f = Fixture(this)
+        val first = Job()
+        f.registration(CoroutineScope(f.dispatcher + first)).start()
+        runCurrent()
+        TestResources.waitUntil { f.meta.get("push.at").executeAsOneOrNull() != null }
+        first.cancel()
+        val at = f.meta.get("push.at").executeAsOne()
+
+        f.nowMs += 13 * 3_600_000L
+        f.server.putStatus = 429
+        f.registration().start()
+        runCurrent()
+        TestResources.waitUntil { f.server.calls.size == 2 }
+        runCurrent()
+
+        f.assertNoMoreThan(2)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+        assertEquals(at, f.meta.get("push.at").executeAsOne())
+    }
+
+    @Test
+    fun aoSairAHoraDoRegistroTambemEApagada() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        f.meta.put("push.at", f.nowMs.toString())
+
+        f.registration().unregister()
+
+        assertNull(f.remembered())
+        assertNull(f.meta.get("push.at").executeAsOneOrNull())
+    }
+
+    // Suspender e retomar (a opção "Notificações em segundo plano")
+
+    /** Espera, com o relógio virtual correndo, o que o motor HTTP responde numa thread própria (ver [TestResources.settle]). */
+    private suspend fun Fixture.settle(condition: () -> Boolean) = TestResources.settle(test, condition = condition)
+
+    /** Começa a sessão e espera o registro ser aceito e lembrado. */
+    private suspend fun Fixture.registered(registration: PushRegistration) {
+        registration.start()
+        settle { remembered() != null }
+    }
+
+    @Test
+    fun suspenderTiraOAparelhoDoServidorUmaVezEnaoRegistraMais() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+
+        registration.suspendRegistration()
+        f.settle { f.server.deletes.size == 1 && f.remembered() == null }
+        registration.suspendRegistration()
+        f.tokens.rotate("tok-2")
+        runCurrent()
+
+        f.assertNoMoreThan(2)
+        assertEquals(listOf("tok-1"), f.server.deletes)
+        assertEquals(listOf("tok-1"), f.server.puts)
+        assertNull(f.meta.get("push.at").executeAsOneOrNull())
+    }
+
+    @Test
+    fun retomarRegistraOTokenDeAgoraUmaVezEEsqueceOQueLembrava() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        registration.suspendRegistration()
+        f.settle { f.remembered() == null }
+
+        registration.resumeRegistration()
+        f.settle { f.remembered() != null }
+        registration.resumeRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(3)
+        assertEquals(listOf("tok-1", "tok-1"), f.server.puts)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+    }
+
+    @Test
+    fun retomarSemTerSuspensoNaoChamaOServidor() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+
+        registration.resumeRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(1)
+    }
+
+    @Test
+    fun comOpcaoJaLigadaAoComecarTiraOQueUmRegistroAnteriorDeixouENaoRegistra() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        f.meta.put("push.at", f.nowMs.toString())
+
+        f.registration(startSuspended = true).start()
+        f.settle { f.server.deletes.size == 1 && f.remembered() == null }
+        f.tokens.rotate("tok-2")
+        runCurrent()
+
+        f.assertNoMoreThan(1)
+        assertEquals(listOf("tok-1"), f.server.deletes)
+        assertEquals(emptyList<String>(), f.server.puts)
+    }
+
+    @Test
+    fun comOpcaoJaLigadaEOServidorSemRegistroLembradoNadaEChamado() = runTest {
+        val f = Fixture(this)
+
+        f.registration(startSuspended = true).start()
+        runCurrent()
+        f.tokens.rotate("tok-2")
+        runCurrent()
+
+        f.assertNoMoreThan(0)
+    }
+
+    @Test
+    fun suspenderAntesDeComecarSoMarcaEQuemTiraEOComeco() = runTest {
+        val f = Fixture(this)
+        f.meta.put("push.device", f.remembered("papo-test", "tok-1"))
+        f.meta.put("push.at", f.nowMs.toString())
+        val registration = f.registration()
+
+        registration.suspendRegistration()
+        runCurrent()
+        f.assertNoMoreThan(0)
+
+        registration.start()
+        f.settle { f.server.deletes.size == 1 && f.remembered() == null }
+        f.assertNoMoreThan(1)
+    }
+
+    @Test
+    fun seTirarFalharOQueSeLembravaFicaENaoHaSegundaTentativa() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        f.server.deleteStatus = 500
+
+        registration.suspendRegistration()
+        f.settle { f.server.deletes.size == 1 }
+        runCurrent()
+        registration.suspendRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(2)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+
+        // Retomar registra de novo, mesmo com o servidor talvez ainda ter o aparelho: o `PUT` é um upsert.
+        registration.resumeRegistration()
+        f.settle { f.server.puts.size == 2 }
+    }
+
+    @Test
+    fun umNaoEncontradoAoTirarContaComoTiradoEEsqueceOQueLembrava() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        f.server.deleteStatus = 404
+
+        registration.suspendRegistration()
+
+        f.settle { f.server.deletes.size == 1 && f.remembered() == null }
+    }
+
+    @Test
+    fun outraContaDoServidorSairEnquantoSuspensoNaoRegistraDeNovo() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        registration.suspendRegistration()
+        f.settle { f.remembered() == null }
+
+        registration.registerAgain()
+        runCurrent()
+
+        f.assertNoMoreThan(2)
+        assertEquals(listOf("tok-1"), f.server.puts)
+    }
+
+    @Test
+    fun suspenderSemSessaoNaoChamaOServidor() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        f.hasSession = false
+
+        registration.suspendRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(1)
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
+    }
+
+    @Test
+    fun semPushNoAparelhoSuspenderERetomarNaoChamamNada() = runTest {
+        val f = Fixture(this, FakeTokens(available = false))
+        val registration = f.registration()
+
+        registration.start()
+        registration.suspendRegistration()
+        registration.resumeRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(0)
+    }
+
+    @Test
+    fun depoisDeSairSuspenderERetomarNaoFazemNada() = runTest {
+        val f = Fixture(this)
+        val registration = f.registration()
+        f.registered(registration)
+        registration.unregister()
+
+        registration.suspendRegistration()
+        registration.resumeRegistration()
+        runCurrent()
+
+        f.assertNoMoreThan(2)
+        assertEquals(listOf("tok-1"), f.server.deletes)
+    }
+
+    @Test
+    fun cancelarASessaoNoMeioDeTirarNaoEsqueceOQueLembrava() = runTest {
+        val f = Fixture(this)
+        val job = Job()
+        val registration = f.registration(CoroutineScope(f.dispatcher + job))
+        f.registered(registration)
+        val gate = CompletableDeferred<Unit>()
+        f.server.hold = gate
+
+        registration.suspendRegistration()
+        f.settle { f.server.deletes.size == 1 }
+        job.cancel()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(f.remembered("papo-test", "tok-1"), f.remembered())
     }
 }

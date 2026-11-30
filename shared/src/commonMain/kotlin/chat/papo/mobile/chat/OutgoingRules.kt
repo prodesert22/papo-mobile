@@ -1,9 +1,16 @@
 package chat.papo.mobile.chat
 
 import chat.papo.mobile.data.api.OutgoingFile
+import chat.papo.mobile.media.CameraProblem
 
 // Limites do `POST /messages`. Estão no código do backend (`handlers/messages.go`, `services/attachments.go` e
 // `middleware/bodylimit.go`) e não na OpenAPI: o app confere antes de enfileirar e ainda traduz o 400/413 do servidor.
+
+/** Caracteres (pontos de código, como o servidor conta) do texto de uma mensagem: `maxMessageContentLength`, que a OpenAPI não diz. */
+const val MAX_MESSAGE_CONTENT = 8192
+
+/** O texto cabe numa mensagem do servidor. */
+fun fitsMessage(content: String): Boolean = codePointCount(content) <= MAX_MESSAGE_CONTENT
 
 /** Arquivos por mensagem. */
 const val MAX_ATTACHMENTS = 10
@@ -32,6 +39,9 @@ sealed interface AttachmentProblem {
 
     /** Os arquivos juntos passariam de [MAX_ATTACHMENTS_TOTAL_BYTES]. */
     data object TotalTooLarge : AttachmentProblem
+
+    /** A foto da câmera não chegou ao compositor. */
+    data class Camera(val problem: CameraProblem) : AttachmentProblem
 }
 
 /**

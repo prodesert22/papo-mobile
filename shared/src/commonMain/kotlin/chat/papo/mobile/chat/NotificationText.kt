@@ -27,6 +27,13 @@ fun notificationText(content: String?, hasAttachments: Boolean, nameOf: (String)
     }
 }
 
+/**
+ * O texto que o servidor montou para um push, como está, limpo como o texto de uma mensagem (uma linha, sem controle, cortado
+ * em [MAX_TEXT]), para o app sem sessão: sem os nomes da conta não há como desfazer a marcação nem as menções. [fallback] se não sobra nada.
+ */
+fun notificationPreview(text: String?, fallback: String): String =
+    text?.let { ellipsize(clean(it), MAX_TEXT) }?.takeIf { it.isNotEmpty() } ?: fallback
+
 /** O nome de quem escreveu, limpo como o texto, ou [fallback] se não sobra nada. */
 fun notificationName(name: String?, fallback: String): String =
     name?.let(::cleanName)?.takeIf { it.isNotEmpty() } ?: fallback

@@ -303,6 +303,8 @@ data class EmojiDto(
     val name: String = "",
     val format: String? = null,
     @SerialName("image_blob") val imageBlob: String? = null,
+    /** Quem criou o emoji; nulo se a conta dela já não existe. Só quem criou, o dono e `manage_server` o excluem. */
+    @SerialName("created_by") val createdBy: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
 )
 
