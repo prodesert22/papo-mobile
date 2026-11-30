@@ -54,7 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import chat.papo.mobile.ui.components.PapoDropdownMenu
+import chat.papo.mobile.ui.components.PapoAnchoredMenu
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.chat.MAX_ATTACHMENTS_TOTAL_MB
@@ -136,7 +136,7 @@ internal fun AttachButton(
         IconButton(onClick = { open = true }, enabled = enabled) {
             Icon(Icons.Filled.AttachFile, contentDescription = stringResource(Res.string.chat_attach))
         }
-        PapoDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        PapoAnchoredMenu(expanded = open, onDismissRequest = { open = false }) {
             if (camera != CameraItem.Hidden) {
                 val cameraFree = camera == CameraItem.Enabled
                 DropdownMenuItem(

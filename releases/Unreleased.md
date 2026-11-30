@@ -23,6 +23,8 @@
 
 ## Fixes
 
+- The clip menu opens right above the clip button instead of floating higher
+  up the screen.
 - The same animated emoji repeated on screen (twice in a message, for
   instance) now animates in every copy; before, only one of them did, or
   none.
