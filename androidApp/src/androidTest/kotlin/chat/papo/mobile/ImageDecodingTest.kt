@@ -128,11 +128,17 @@ class ImageDecodingTest {
         seen
     }
 
-    /** Os arquivos de uma pasta e dos que há dentro dela, com o tamanho: o que o app guarda no disco. */
+    /**
+     * Os arquivos de uma pasta e dos que há dentro dela, com o tamanho: o que o app guarda no disco. Fica de fora o registro de
+     * uso que o Firebase grava sozinho, em segundo plano, em `files/datastore/FirebaseHeartBeat…` quando o app tem a
+     * configuração do Firebase (o CI de lançamento tem): ele pode cair no meio de um teste e não tem nada a ver com imagens.
+     */
     private fun filesOnDisk(): Map<String, Long> = listOfNotNull(
         context.filesDir, context.cacheDir, context.codeCacheDir, context.noBackupFilesDir,
         context.getExternalFilesDir(null), context.externalCacheDir,
-    ).flatMap { root -> root.walkTopDown().filter(File::isFile).toList() }.associate { it.path to it.length() }
+    ).flatMap { root -> root.walkTopDown().filter(File::isFile).toList() }
+        .filterNot { it.parentFile?.name == "datastore" && it.name.startsWith("FirebaseHeartBeat") }
+        .associate { it.path to it.length() }
 
     /** Os chunks de um PNG, na ordem, cada um com o comprimento, o tipo, os dados e o CRC. */
     private fun chunksOf(png: ByteArray): List<ByteArray> {
