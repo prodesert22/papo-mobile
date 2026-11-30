@@ -320,8 +320,6 @@ private fun EmojiGrid(
     // Um medidor para a grade toda, com cache dos layouts dos emojis já vistos.
     val measurer = rememberTextMeasurer(cacheSize = GLYPH_CACHE)
     val glyphStyle = GLYPH_STYLE
-    // O nome do emoji (leitor de tela) segue o idioma da interface.
-    val language = androidx.compose.ui.text.intl.Locale.current.language
     // Grade preguiçosa: só as células na tela (e um pouco em volta) existem de fato.
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CELL),
@@ -349,7 +347,7 @@ private fun EmojiGrid(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp),
                 )
-                is PickerCell.Unicode -> EmojiCell(cell.emoji.nameFor(language), onClick = { pick(EmojiRef.Unicode(cell.emoji.char)) }) {
+                is PickerCell.Unicode -> EmojiCell(cell.emoji.name, onClick = { pick(EmojiRef.Unicode(cell.emoji.char)) }) {
                     EmojiGlyph(cell.emoji.char, measurer, glyphStyle)
                 }
                 is PickerCell.Server -> EmojiCell(":${cell.emoji.name}:", onClick = { pick(EmojiRef.Custom(cell.emoji.id)) }) {

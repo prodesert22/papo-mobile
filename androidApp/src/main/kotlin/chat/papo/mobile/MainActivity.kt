@@ -26,6 +26,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // O sistema devolve o idioma dele ao processo quando o do aparelho muda: a escolha do app volta a valer antes da interface.
+        app.graph.language?.apply()
         enableEdgeToEdge()
         app.activities.attach(this)
         app.callPresentation.attach(this)

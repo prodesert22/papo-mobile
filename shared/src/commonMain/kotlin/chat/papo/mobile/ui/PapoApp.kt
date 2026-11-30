@@ -82,6 +82,7 @@ import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalNotificationPermission
+import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.NotificationPermissionExplainer
 import chat.papo.mobile.ui.components.PlatformUi
@@ -261,6 +262,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
     CompositionLocalProvider(
         LocalPlatformUi provides platformUi,
         LocalNotificationPermission provides graph.notificationPermission,
+        LocalAppLanguage provides graph.language,
         LocalUriHandler provides uriHandler,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----

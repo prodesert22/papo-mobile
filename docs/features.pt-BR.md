@@ -78,15 +78,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 
 ## Idioma
 
-- A interface está em português, inglês e espanhol, e segue o idioma do
-  celular: com qualquer outro idioma ela fica em português. No Android 13 ou
-  mais novo dá para escolher também um idioma só para o Papo, nas configurações
-  do celular (Apps, Papo, Idioma); no Android 11 e 12 vale só o idioma do
-  celular. Datas e horas seguem o idioma e o relógio de 12 ou 24 horas do
-  celular. O seletor de emojis dá o nome de cada emoji no idioma da interface,
-  e a busca o acha pelo nome ou pelas palavras-chave em qualquer um dos três
-  idiomas. Os canais de notificação de cada conta (menções e respostas,
-  mensagens diretas, mensagens) são renomeados quando o idioma muda.
+- A interface está em português, inglês e espanhol. "Idioma", nas configurações
+  do app, escolhe um deles só para o Papo, em qualquer versão do Android, ou
+  "Idioma do aparelho" para seguir o celular: com um idioma do celular que o app
+  não tem, ele fica em português. A tela é refeita quando você troca. Datas e
+  horas seguem o idioma escolhido e o relógio de 12 ou 24 horas do celular. Os
+  canais de notificação de cada conta (menções e respostas, mensagens diretas,
+  mensagens) são renomeados quando o idioma muda. Os nomes dos emojis ficam como
+  estão (português e inglês).
 - O que as outras pessoas escrevem, os nomes do servidor e os nomes dos
   arquivos que a câmera cria ("foto-…jpg", "video-…mp4") não são traduzidos.
   Algumas mensagens do servidor vêm no idioma dele.

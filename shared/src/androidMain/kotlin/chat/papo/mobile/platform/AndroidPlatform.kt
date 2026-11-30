@@ -62,9 +62,12 @@ fun createAndroidGraph(
     val requests = ActivityRequests(app, activities)
     val prefs = AndroidPrefs(app)
     val notificationPrivacy = NotificationPrivacy(prefs)
+    // O idioma escolhido nas configurações vale já, antes de qualquer texto, data ou nome de canal ser montado.
+    val language = AndroidAppLanguage(prefs, activities)
+    language.apply()
     val notifier = AndroidSystemNotifier(app, notificationIcon, pushColor) { notificationPrivacy.content.value }
-    // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
-    DateTimeFormats.formatter = AndroidDateTimeFormatter()
+    // Datas e horas no idioma do app e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
+    DateTimeFormats.formatter = AndroidDateTimeFormatter(app)
     // O app ainda não criou nenhum WebView: o que um processo encerrado com o player do YouTube aberto deixou sai agora.
     YouTubeWebData.sweepLeftovers(app)
     val graph = AppGraph(
@@ -84,6 +87,7 @@ fun createAndroidGraph(
             audio = androidAudioEngineFactory(app),
             notifier = notifier,
             notificationPermission = AndroidNotificationPermission(app, requests),
+            language = language,
             pushTokens = pushTokens,
             notificationPrivacy = notificationPrivacy,
             libraryDefinitions = { readRawText(app, libraryDefinitionsRes) },

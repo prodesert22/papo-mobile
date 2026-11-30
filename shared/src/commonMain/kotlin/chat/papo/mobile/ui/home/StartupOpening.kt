@@ -78,13 +78,15 @@ internal fun StartupOpening.step(input: StartupInput): StartupStep = when (this)
 private fun decide(input: StartupInput): StartupStep {
     if (input.sessionExpired || input.hasParkedChat || !input.onHome) return StartupStep(StartupOpening.Done)
     val account = input.accountId ?: return StartupStep(StartupOpening.Fresh)
-    if (!input.synced) return StartupStep(StartupOpening.Waiting(account))
     val last = when (val stored = input.last) {
         LastRead.Loading -> return StartupStep(StartupOpening.Waiting(account))
         is LastRead.Known -> stored.id
     }
-    // A conversa gravada volta se a conta ainda a abre; apagada, sem acesso ou conversa direta fechada, vale o canal do topo.
+    // A conversa gravada volta na hora, pela lista que o banco guardou, sem esperar a rede: quem abre o app quer ver o histórico dela,
+    // não a lista de canais por vários segundos. Se ela deixou de existir ou de ser lida, a conversa mostra isso e a sincronização que vem a seguir a atualiza.
     if (last != null && last in input.openableIds) return StartupStep(StartupOpening.Done, open = last)
+    // Sem ela (nada gravado, apagada, sem acesso ou conversa direta fechada) vale o canal do topo, e a lista do banco, de uma sessão anterior, não basta para saber qual é.
+    if (!input.synced) return StartupStep(StartupOpening.Waiting(account))
     if (input.channels.isEmpty()) return StartupStep(StartupOpening.Waiting(account))
     val top = topTextChannel(input.channels) ?: return StartupStep(StartupOpening.Done)
     return StartupStep(StartupOpening.Done, open = top.id)

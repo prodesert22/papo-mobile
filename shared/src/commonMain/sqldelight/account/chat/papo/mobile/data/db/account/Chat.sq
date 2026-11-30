@@ -79,6 +79,11 @@ UPDATE user SET status_message = ?, typing_phrase = ?, nickname = ? WHERE id = ?
 bumpAvatar:
 UPDATE user SET avatar_version = avatar_version + 1 WHERE id = ?;
 
+-- O servidor só avisa de um avatar novo pelo `avatar_update` e a lista de usuários não traz versão: quem ficou um tempo sem o
+-- tempo real perdeu avisos, e subir a versão de todos faz cada avatar que aparece ser buscado de novo.
+bumpAllAvatars:
+UPDATE user SET avatar_version = avatar_version + 1;
+
 selectUsers:
 SELECT * FROM user;
 

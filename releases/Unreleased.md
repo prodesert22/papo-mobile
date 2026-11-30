@@ -1,11 +1,11 @@
 ## Language
 
 - The interface is now in Portuguese, English and Spanish, and follows the
-  phone's language (any other language stays in Portuguese). On Android 13 or
-  newer you can also pick a language for Papo alone in the phone's settings.
+  phone's language (any other language stays in Portuguese).
 - Dates and times follow the language and the phone's 12 or 24-hour clock.
-- The emoji picker names each emoji in the interface language, and the search
-  finds emojis by name or keyword in Portuguese, English or Spanish.
+- A new "Idioma" setting in the app settings lets you pick Portuguese, English
+  or Spanish for Papo alone, on any Android version, or follow the phone's
+  language. Dates and times follow the language you pick.
 - The notification channels of each account are renamed when the language
   changes.
 
@@ -13,8 +13,9 @@
 
 - Opening the app after it was closed goes back to the conversation you had
   open in that account, channel or direct conversation, instead of the first
-  channel of the list. If it was deleted or you can no longer read it, the app
-  opens the first channel as before.
+  channel of the list, and right away, with the history saved on the phone,
+  without waiting for the connection. If it was deleted or you can no longer
+  read it, the app opens the first channel as before.
 - The member list of a channel shows only the people who can read it: the
   owner and the roles allowed in a restricted channel, with a "Quem pode ver
   #canal" line, and everyone in a channel open to all. It follows role changes
@@ -47,6 +48,11 @@
 
 ## Fixes
 
+- When someone changes their photo while the app was in the background or
+  offline, the new photo now shows up as soon as the app is back, instead of
+  the old one staying until you opened their profile.
+- A profile's banner shows a loading spinner while the profile and the banner
+  picture are being loaded.
 - The clip menu opens right above the clip button instead of floating higher
   up the screen.
 - The same animated emoji repeated on screen (twice in a message, for

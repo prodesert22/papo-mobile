@@ -1323,4 +1323,14 @@
     <string name="embed_problem_attachments">The embed’s files and the composer’s go over a message’s limits (10 files, 100 MB each, 105 MB together). Remove some image.</string>
     <string name="embed_problem_empty">Fill in at least one of these: title, description, author, footer, a field, image or video.</string>
     <string name="embed_pending_untitled">Embed</string>
+
+    <!-- 0.12.0 · idioma do app -->
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">Device language</string>
+    <string name="settings_language_name_pt">Português</string>
+    <string name="settings_language_name_en">English</string>
+    <string name="settings_language_name_es">Español</string>
+
+    <!-- 0.12.0 · perfil -->
+    <string name="profile_banner_loading">Loading the banner</string>
 </resources>

@@ -39,6 +39,7 @@ import chat.papo.mobile.chat.actionVariant
 import chat.papo.mobile.chat.hasOutgoing
 import chat.papo.mobile.chat.pausesRealtimeInBackground
 import chat.papo.mobile.core.AppDispatchers
+import chat.papo.mobile.core.AppLanguage
 import chat.papo.mobile.core.DiagnosticLog
 import chat.papo.mobile.core.crypto.Crypto
 import chat.papo.mobile.core.crypto.KeyRing
@@ -149,6 +150,8 @@ class PlatformDeps(
     val notifier: SystemNotifier? = null,
     /** A permissão de notificar, para a interface pedi-la; null junto com [notifier]. */
     val notificationPermission: NotificationPermission? = null,
+    /** A escolha do idioma do app; null onde a plataforma não a tem, e então o item não aparece nas configurações. */
+    val language: AppLanguage? = null,
     /** O token de push do aparelho; null onde a plataforma não tem push, e então nenhuma conta registra o aparelho. */
     val pushTokens: PushTokens? = null,
     /** O conteúdo que as notificações montadas pelo app mostram; o [notifier] lê o mesmo objeto que a tela de segurança muda. */
@@ -284,6 +287,9 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** A permissão de notificar do sistema; null onde a plataforma não tem notificações. */
     val notificationPermission: NotificationPermission? get() = platform.notificationPermission
+
+    /** O idioma do app, escolhido nas configurações; null onde a plataforma não o tem. */
+    val language: AppLanguage? get() = platform.language
 
     /** O que as notificações do app mostram de uma mensagem; a tela de segurança muda, o notificador lê. */
     val notificationPrivacy: NotificationPrivacy get() = platform.notificationPrivacy

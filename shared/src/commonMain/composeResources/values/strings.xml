@@ -1337,4 +1337,14 @@
     <string name="embed_problem_attachments">Os arquivos do embed e os do compositor passam dos limites de uma mensagem (10 arquivos, 100 MB cada, 105 MB juntos). Tire alguma imagem.</string>
     <string name="embed_problem_empty">Preencha ao menos um destes: título, descrição, autor, rodapé, um campo, imagem ou vídeo.</string>
     <string name="embed_pending_untitled">Embed</string>
+
+    <!-- 0.12.0 · idioma do app -->
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Idioma do aparelho</string>
+    <string name="settings_language_name_pt">Português</string>
+    <string name="settings_language_name_en">English</string>
+    <string name="settings_language_name_es">Español</string>
+
+    <!-- 0.12.0 · perfil -->
+    <string name="profile_banner_loading">Carregando o banner</string>
 </resources>

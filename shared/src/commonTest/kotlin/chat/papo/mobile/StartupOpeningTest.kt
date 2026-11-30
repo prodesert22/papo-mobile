@@ -205,9 +205,15 @@ class StartupOpeningTest {
     }
 
     @Test
-    fun gravadaDeOutraListaNaoBastaEsperaASincronizacao() {
-        // Antes da sincronização a lista é a de uma sessão anterior: o acesso e a existência ainda não se sabem.
-        assertEquals(waiting, StartupOpening.Fresh.step(input(synced = false, last = known(geral.id))))
+    fun gravadaQueABaseAindaTemVoltaSemEsperarASincronizacao() {
+        // A lista é a do banco, de uma sessão anterior, mas a conversa gravada abre na hora: o histórico dela já está no aparelho.
+        assertEquals(StartupStep(StartupOpening.Done, open = geral.id), StartupOpening.Fresh.step(input(synced = false, last = known(geral.id))))
+    }
+
+    @Test
+    fun gravadaQueABaseNaoTemEsperaASincronizacaoParaEscolherOCanalDoTopo() {
+        assertEquals(waiting, StartupOpening.Fresh.step(input(synced = false, last = known("canal-apagado"))))
+        assertEquals(waiting, StartupOpening.Fresh.step(input(synced = false, last = known(null))))
     }
 
     @Test

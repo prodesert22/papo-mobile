@@ -25,6 +25,12 @@ class PapoApplication : Application(), NotificationActionHost {
     lateinit var pushTokens: AndroidPushTokens
         private set
 
+    /** O idioma do aparelho mudou: o processo volta ao idioma escolhido no app (notificações e serviços leem o do processo). */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::graph.isInitialized) graph.language?.apply()
+    }
+
     override fun onCreate() {
         super.onCreate()
         pushTokens = AndroidPushTokens(this)

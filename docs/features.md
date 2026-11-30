@@ -79,15 +79,14 @@ release notes in [releases/](../releases/) describe each version's changes.
 
 ## Language
 
-- The interface is in Portuguese, English and Spanish, and follows the phone's
-  language: with any other language it stays in Portuguese. On Android 13 or
-  newer you can also set a language for Papo alone, in the phone's settings
-  (Apps, Papo, Language); on Android 11 and 12 the phone's language is the only
-  choice. Dates and times follow the language and the phone's 12 or 24-hour
-  clock. The emoji picker names each emoji in the interface language, and its
-  search finds it by the name or keywords in any of the three languages. The
-  notification channels of each account (mentions and replies, direct
-  messages, messages) are renamed when the language changes.
+- The interface is in Portuguese, English and Spanish. "Idioma", in the app
+  settings, picks one of them for Papo alone, on any Android version, or
+  "Idioma do aparelho" to follow the phone: with a phone language the app does
+  not have, it stays in Portuguese. The screen is rebuilt when you change it.
+  Dates and times follow the language you picked and the phone's 12 or 24-hour
+  clock. The notification channels of each account (mentions and replies,
+  direct messages, messages) are renamed when the language changes. Emoji
+  names stay as they are (Portuguese and English).
 - What other people write, the server's names and the names of the files the
   camera creates ("foto-…jpg", "video-…mp4") are not translated. A few messages
   of the server come in its own language.

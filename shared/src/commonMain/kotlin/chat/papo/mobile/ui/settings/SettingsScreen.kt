@@ -167,8 +167,10 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
     val updateState by updates.state.collectAsStateWithLifecycle()
     val backgroundOn by (background?.enabled ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        appEntries(systemSettings = permission != null, backgroundNotifications = background != null && permission != null).forEach { entry ->
+        val language = LocalAppLanguage.current
+        appEntries(systemSettings = permission != null, backgroundNotifications = background != null && permission != null, language = language != null).forEach { entry ->
             when (entry) {
+                AppEntry.Language -> if (language != null) LanguageItem(language)
                 AppEntry.Appearance -> SettingsItem(
                     Icons.Filled.Palette,
                     stringResource(Res.string.settings_appearance),

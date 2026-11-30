@@ -204,6 +204,7 @@ class ChatStore(
         scope.launch {
             ws.connections.collectLatest { count -> if (count > 0) onConnected() }
         }
+        scope.launch { ws.state.collect(::onConnectionState) }
         scope.launch {
             while (true) {
                 delay(3.seconds)
@@ -211,6 +212,33 @@ class ChatStore(
             }
         }
         ws.start()
+    }
+
+    /** Desde quando o tempo real não está conectado; nulo com ele conectado. */
+    private var offlineSince: TimeMark? = null
+
+    /** O relógio de [offlineSince]; os testes põem um que anda quando se quer. */
+    internal var offlineClock: TimeSource = TimeSource.Monotonic
+
+    /** A primeira conexão desta sessão já conferiu os avatares? */
+    private var avatarsChecked = false
+
+    /**
+     * O servidor só avisa que alguém trocou de foto pelo `avatar_update`, e a lista de usuários não traz a versão do avatar: um aviso
+     * perdido deixava a foto velha no cache até a pessoa abrir o perfil. Por isso, na primeira conexão da sessão e quando o tempo
+     * real ficou fora por [AVATAR_STALE_AFTER] ou mais (o app em segundo plano, a rede que caiu), a versão de todos sobe, e cada
+     * avatar que aparece é buscado de novo, um pedido só. Uma queda curta não perde aviso nenhum e não refaz nada.
+     */
+    internal suspend fun onConnectionState(state: WsState) {
+        if (state != WsState.Connected) {
+            if (offlineSince == null) offlineSince = offlineClock.markNow()
+            return
+        }
+        val gap = offlineSince?.elapsedNow()
+        offlineSince = null
+        if (avatarsChecked && (gap == null || gap < AVATAR_STALE_AFTER)) return
+        avatarsChecked = true
+        quietly { withContext(io) { q.bumpAllAvatars() } }
     }
 
     /**
@@ -1340,6 +1368,7 @@ class ChatStore(
 
         /** As esperas antes de refazer a sincronização que falhou logo depois de conectar. */
         internal val SYNC_RETRY_WAITS = listOf(5.seconds, 20.seconds)
+
         // Mudar permissões de canal manda um channel_update por cargo; uma releitura basta para a rajada.
         val CHANNELS_REFRESH_DEBOUNCE = 1.seconds
         // O servidor nunca avisa que alguém parou de digitar: o indicador expira aqui.
@@ -1362,3 +1391,6 @@ class ChatStore(
             runCatching { PapoJson.decodeFromString(ListSerializer(serializer), text) }.getOrDefault(emptyList())
     }
 }
+
+/** Quanto tempo sem o tempo real basta para dar por perdido um `avatar_update` (ver [ChatStore.onConnectionState]). */
+internal val AVATAR_STALE_AFTER = 60.seconds
