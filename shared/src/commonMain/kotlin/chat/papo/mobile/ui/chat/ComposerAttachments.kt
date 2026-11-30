@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,8 +30,6 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,13 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import chat.papo.mobile.ui.components.PapoAnchoredMenu
+import chat.papo.mobile.ui.components.PapoAnchoredCard
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.chat.MAX_ATTACHMENTS_TOTAL_MB
@@ -144,73 +145,116 @@ internal fun AttachButton(
         IconButton(onClick = { open = true }, enabled = enabled) {
             Icon(Icons.Filled.AttachFile, contentDescription = stringResource(Res.string.chat_attach))
         }
-        PapoAnchoredMenu(expanded = open, onDismissRequest = { open = false }) {
-            // Do que já existe para o que se cria na hora, e por último o que se monta: escolher da galeria ou um arquivo, tirar foto,
-            // gravar vídeo ou áudio, e o embed.
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_photo_video)) },
-                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickMedia()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_file)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickFile()
-                },
-            )
-            if (camera != CameraItem.Hidden || video != CameraItem.Hidden || onRecordVoice != null) HorizontalDivider()
-            if (camera != CameraItem.Hidden) {
-                val cameraFree = camera == CameraItem.Enabled
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (cameraFree) Res.string.attach_camera else Res.string.attach_camera_in_call)) },
-                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                    enabled = cameraFree,
-                    onClick = {
-                        open = false
-                        takePhoto?.invoke()
-                    },
-                )
+        PapoAnchoredCard(expanded = open, onDismissRequest = { open = false }) {
+            // Do que já existe para o que se cria na hora, e por último o que se monta: galeria e arquivo; câmera, vídeo e áudio; embed.
+            val cameraFree = camera == CameraItem.Enabled
+            val videoFree = video == CameraItem.Enabled
+            val actions = buildList {
+                add(AttachAction(Icons.Filled.PhotoLibrary, stringResource(Res.string.attach_photo_video), AttachGroup.Existing, onClick = pickMedia))
+                add(AttachAction(Icons.AutoMirrored.Filled.InsertDriveFile, stringResource(Res.string.attach_file), AttachGroup.Existing, onClick = pickFile))
+                if (camera != CameraItem.Hidden) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.PhotoCamera, stringResource(Res.string.attach_camera), AttachGroup.Capture, cameraFree,
+                            note = if (cameraFree) null else stringResource(Res.string.attach_camera_in_call),
+                        ) { takePhoto?.invoke() },
+                    )
+                }
+                if (video != CameraItem.Hidden) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.Videocam, stringResource(Res.string.attach_video), AttachGroup.Capture, videoFree,
+                            note = if (videoFree) null else stringResource(Res.string.attach_video_in_call),
+                        ) { recordVideo?.invoke() },
+                    )
+                }
+                if (onRecordVoice != null) {
+                    add(
+                        AttachAction(
+                            Icons.Filled.Mic, stringResource(Res.string.attach_voice), AttachGroup.Capture, voiceAvailable,
+                            note = if (voiceAvailable) null else stringResource(Res.string.attach_voice_in_call),
+                        ) { onRecordVoice() },
+                    )
+                }
+                if (onEmbed != null) add(AttachAction(Icons.Filled.ViewAgenda, stringResource(Res.string.attach_embed), AttachGroup.Compose, onClick = onEmbed))
             }
-            if (video != CameraItem.Hidden) {
-                val videoFree = video == CameraItem.Enabled
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (videoFree) Res.string.attach_video else Res.string.attach_video_in_call)) },
-                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null) },
-                    enabled = videoFree,
-                    onClick = {
-                        open = false
-                        recordVideo?.invoke()
-                    },
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                for (row in actions.chunked(ATTACH_COLUMNS)) {
+                    Row {
+                        for (action in row) {
+                            AttachTile(action, onPick = {
+                                open = false
+                                action.onClick()
+                            })
+                        }
+                    }
+                }
+                // Por que um item está desligado: a câmera é da chamada (a da foto e a do vídeo dizem o mesmo, então só uma aparece) ou o microfone é.
+                val notes = listOfNotNull(
+                    actions.firstOrNull { it.group == AttachGroup.Capture && it.icon != Icons.Filled.Mic && it.note != null }?.note,
+                    actions.firstOrNull { it.icon == Icons.Filled.Mic }?.note,
                 )
-            }
-            if (onRecordVoice != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (voiceAvailable) Res.string.attach_voice else Res.string.attach_voice_in_call)) },
-                    leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null) },
-                    enabled = voiceAvailable,
-                    onClick = {
-                        open = false
-                        onRecordVoice()
-                    },
-                )
-            }
-            if (onEmbed != null) {
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.attach_embed)) },
-                    leadingIcon = { Icon(Icons.Filled.ViewAgenda, contentDescription = null) },
-                    onClick = {
-                        open = false
-                        onEmbed()
-                    },
-                )
+                for (note in notes) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(AttachTileWidth * ATTACH_COLUMNS).padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+/** Quantos itens do clipe cabem em cada fileira da grade. */
+private const val ATTACH_COLUMNS = 3
+
+private val AttachTileWidth = 92.dp
+
+/** O que um item do clipe agrupa: o que já existe, o que se cria na hora e o que se monta; cada grupo tem a sua cor. */
+private enum class AttachGroup { Existing, Capture, Compose }
+
+/** Um item do clipe: o ícone, o nome, o grupo, se está ligado e, desligado, por quê ([note]). */
+private class AttachAction(
+    val icon: ImageVector,
+    val label: String,
+    val group: AttachGroup,
+    val enabled: Boolean = true,
+    val note: String? = null,
+    val onClick: () -> Unit,
+)
+
+/** Um item da grade do clipe: o ícone num círculo da cor do grupo e o nome embaixo. Desligado, fica apagado e não responde ao toque. */
+@Composable
+private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val (container, content) = when (action.group) {
+        AttachGroup.Existing -> scheme.primaryContainer to scheme.onPrimaryContainer
+        AttachGroup.Capture -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        AttachGroup.Compose -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+    }
+    val fade = if (action.enabled) 1f else 0.38f
+    Column(
+        Modifier
+            .width(AttachTileWidth)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = action.enabled, role = Role.Button, onClick = onPick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(52.dp).background(container.copy(alpha = fade), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(action.icon, contentDescription = null, tint = content.copy(alpha = fade))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            action.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurface.copy(alpha = fade),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

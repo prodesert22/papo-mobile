@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,34 @@ fun PapoAnchoredMenu(
                 content = content,
             )
         }
+    }
+}
+
+/**
+ * Um cartão encostado no botão que o abre, no mesmo lugar de [PapoAnchoredMenu], para quem tem um conteúdo próprio em vez de uma
+ * lista de itens (a grade do clipe do compositor). Cantos mais redondos que os do menu, a cor e a sombra do menu, e o mesmo
+ * contorno discreto quando a cor do cartão é a do fundo.
+ */
+@Composable
+fun PapoAnchoredCard(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!expanded) return
+    val scheme = MaterialTheme.colorScheme
+    val border = if (scheme.surfaceContainer == scheme.background) BorderStroke(1.dp, scheme.outlineVariant) else null
+    val gap = with(LocalDensity.current) { ANCHORED_MENU_GAP.roundToPx() }
+    val position = remember(gap) { AnchoredMenuPosition(gap) }
+    Popup(popupPositionProvider = position, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MenuDefaults.containerColor,
+            tonalElevation = MenuDefaults.TonalElevation,
+            shadowElevation = MenuDefaults.ShadowElevation,
+            border = border,
+            content = content,
+        )
     }
 }
 
