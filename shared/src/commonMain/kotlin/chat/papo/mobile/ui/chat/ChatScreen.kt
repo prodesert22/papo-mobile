@@ -1007,6 +1007,7 @@ fun ChatScreen(
                 video = video,
                 startAtMs = current.positionMs,
                 onPosition = { current.positionMs = it },
+                onPaused = { current.paused = it },
                 onDismiss = { videos = videos.closeFullscreen() },
             )
         }

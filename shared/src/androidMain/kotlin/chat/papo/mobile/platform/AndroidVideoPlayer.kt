@@ -233,6 +233,7 @@ internal fun AndroidVideoPlayer(
     client: PapoClient,
     media: PlayableMedia,
     startAtMs: Long,
+    startPaused: Boolean,
     modifier: Modifier,
     state: VideoPlayerState,
     onPosition: (Long) -> Unit,
@@ -304,7 +305,7 @@ internal fun AndroidVideoPlayer(
         } else {
             player.setMediaItem(MediaItem.fromUri(media.url), start)
         }
-        player.playWhenReady = true
+        player.playWhenReady = !startPaused
         state.publish(player)
 
         // O vídeo só carrega com a tela visível. Ao sair, pausa e para de baixar: em segundo plano o

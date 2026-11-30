@@ -226,7 +226,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.
 - Vídeos, anexados ou de links, tocam na própria mensagem com um toque no botão
   de play, sem controles, e um toque no vídeo tocando abre a tela cheia do mesmo
-  ponto, aproveitando o que o cartão já baixou; a tela cheia tem controles
+  ponto, aproveitando o que o cartão já baixou, e fechar a tela cheia devolve o
+  vídeo ao cartão, tocando ou pausado como estava; a tela cheia tem controles
   próprios do app, com saltos de 10 segundos e busca. Tocam enquanto baixam (só
   na memória) e os cartões mostram uma capa. Links do YouTube
   tocam dentro do app do mesmo jeito, e nada é pedido ao YouTube antes do toque

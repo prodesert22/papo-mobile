@@ -685,6 +685,7 @@ private fun VideoPlayback(
                     client = session.client,
                     media = item.media,
                     startAtMs = startAt,
+                    startPaused = false,
                     modifier = Modifier.fillMaxSize(),
                     state = playerState,
                     onPosition = { viewing.positionMs = it },

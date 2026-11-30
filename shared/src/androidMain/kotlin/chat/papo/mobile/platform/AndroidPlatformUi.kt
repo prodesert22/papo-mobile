@@ -203,11 +203,12 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         client: PapoClient,
         media: PlayableMedia,
         startAtMs: Long,
+        startPaused: Boolean,
         modifier: Modifier,
         state: VideoPlayerState,
         onPosition: (Long) -> Unit,
         onFailure: (PlaybackFailure) -> Unit,
-    ) = AndroidVideoPlayer(client, media, startAtMs, modifier, state, onPosition, onFailure)
+    ) = AndroidVideoPlayer(client, media, startAtMs, startPaused, modifier, state, onPosition, onFailure)
 
     @Composable
     override fun HideSystemBars() = HideSystemBarsInDialog()

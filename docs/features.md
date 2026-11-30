@@ -225,8 +225,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   GIFs. Attached GIFs move in the list.
 - Videos, attached or from a link, play in the message with a tap on the play
   button, without controls, and a tap on the playing video opens it full screen
-  from the same point, keeping what the card already downloaded; full screen
-  has the app's own controls, with 10-second jumps and seeking. They play while
+  from the same point, keeping what the card already downloaded, and closing
+  full screen gives the video back to the card, playing or paused as it was;
+  full screen has the app's own controls, with 10-second jumps and seeking. They play while
   they download (kept only in memory) and their cards show a cover. YouTube links play inside the app the same way, and nothing is
   requested from YouTube before you tap play.
 - Audio attachments, voice recordings from the web included, play in the

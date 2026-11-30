@@ -34,13 +34,15 @@ interface PlatformUi {
      *
      * [onPosition] recebe a posição atual em milissegundos, para a tela guardá-la e voltar ao mesmo ponto depois de girar o
      * aparelho. [onFailure] recebe o motivo uma vez, depois de a política de repetição (`retryDelay`) se esgotar; o texto e as
-     * ações do erro são da tela comum. [startAtMs] só vale quando o player nasce.
+     * ações do erro são da tela comum. [startAtMs] só vale quando o player nasce. Com [startPaused] ele abre parado no ponto
+     * (o vídeo que volta pausado da tela cheia ao cartão); senão começa a tocar.
      */
     @Composable
     fun VideoPlayer(
         client: PapoClient,
         media: PlayableMedia,
         startAtMs: Long,
+        startPaused: Boolean,
         modifier: Modifier,
         state: VideoPlayerState,
         onPosition: (Long) -> Unit,

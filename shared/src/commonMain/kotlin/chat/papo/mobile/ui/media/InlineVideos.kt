@@ -10,7 +10,9 @@ import chat.papo.mobile.chat.isYouTubeKey
  *
  * Só um player existe por vez, porque o servidor limita os pedidos por endereço e o relay tem poucas vagas: tocar um
  * cartão tira o anterior, e abrir a tela cheia tira o do cartão (levando o ponto em que ele estava). É um valor
- * imutável; quem o guarda e o salva é o `ChatScreen`. Fechar a tela cheia não devolve o player ao cartão: ele volta à capa.
+ * imutável; quem o guarda e o salva é o `ChatScreen`. Fechar a tela cheia devolve o vídeo ao cartão de onde ela foi aberta, no
+ * mesmo ponto e tocando ou pausado como estava: o player da plataforma passa de uma tela à outra com o que já baixou. O do
+ * YouTube não volta ao cartão (lá, tocar carrega a página do YouTube de novo).
  *
  * A chave do [inline] é a do cartão ([cardKey]: a mensagem e a mídia), e a do [fullscreen] é a da mídia: o servidor reaproveita
  * o embed de um link entre mensagens, então duas mensagens com o mesmo link têm a mesma mídia e só uma delas toca no cartão.
@@ -19,11 +21,19 @@ internal data class InlineVideos(val inline: PlayingVideo? = null, val fullscree
     /** O ▶ do cartão [key] (ver [cardKey]): toca ali, do começo, e some tudo o que tocava antes. */
     fun playInline(key: String) = InlineVideos(inline = PlayingVideo(key))
 
-    /** A tela cheia da mídia [key] a partir de [positionMs] (do cartão que tocava, ou 0 de uma capa); o player do cartão sai. */
-    fun openFullscreen(key: String, positionMs: Long = 0L) =
-        InlineVideos(fullscreen = PlayingVideo(key, positionMs.coerceAtLeast(0L)))
+    /**
+     * A tela cheia da mídia [key] a partir de [positionMs] (do cartão que tocava, ou 0 de uma capa); o player do cartão sai.
+     * [fromCard] é o cartão ([cardKey]) que a abriu, para onde o vídeo volta ao fechar.
+     */
+    fun openFullscreen(key: String, positionMs: Long = 0L, fromCard: String? = null) =
+        InlineVideos(fullscreen = PlayingVideo(key, positionMs.coerceAtLeast(0L), returnTo = fromCard))
 
-    fun closeFullscreen() = copy(fullscreen = null)
+    /** Fecha a tela cheia: o vídeo volta ao cartão de onde ela foi aberta, no ponto e no estado em que estava; sem cartão, só fecha. */
+    fun closeFullscreen(): InlineVideos {
+        val closing = fullscreen ?: return this
+        val card = closing.returnTo?.takeUnless { isYouTubeKey(closing.key) } ?: return copy(fullscreen = null)
+        return InlineVideos(inline = PlayingVideo(card, closing.positionMs, paused = closing.paused))
+    }
 
     /**
      * O cartão que tocava [video] saiu de cena (rolou para fora da lista, a mensagem foi apagada, a conversa fechou): o
@@ -73,9 +83,12 @@ internal class VideoHost(private val state: MutableState<InlineVideos>) {
         state.value = state.value.playInline(key)
     }
 
-    /** A tela cheia da mídia [mediaKey], do ponto [positionMs]: tocar fora do ▶, ou o botão de tela cheia do player do cartão. */
-    fun openFullscreen(mediaKey: String, positionMs: Long = 0L) {
-        state.value = state.value.openFullscreen(mediaKey, positionMs)
+    /**
+     * A tela cheia da mídia [mediaKey], do ponto [positionMs]: tocar fora do ▶, ou no vídeo que toca no cartão. [fromCard] é o
+     * cartão ([cardKey]) que a abre, para onde o vídeo volta quando ela fecha.
+     */
+    fun openFullscreen(mediaKey: String, positionMs: Long = 0L, fromCard: String? = null) {
+        state.value = state.value.openFullscreen(mediaKey, positionMs, fromCard)
     }
 
     /** O cartão que tocava [video] saiu de cena. */

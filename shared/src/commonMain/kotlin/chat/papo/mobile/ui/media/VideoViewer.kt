@@ -35,8 +35,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,20 +86,29 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * O vídeo aberto no visualizador de uma conversa: a chave da mídia e o ponto em que ele está.
+ * Um vídeo que toca numa conversa, no cartão ou em tela cheia: a chave (a do cartão, ou a da mídia na tela cheia), o ponto em
+ * que ele está, se está pausado ([paused]) e, na tela cheia, o cartão de onde ela foi aberta ([returnTo]), que volta a tocá-lo
+ * quando ela fecha.
  *
- * A [positionMs] não é estado observável de propósito: muda a cada segundo e só importa quando se salva (girar o
- * aparelho) ou se recria o player, então escrevê-la não recompõe a conversa. O [Saver] a lê na hora de salvar.
+ * A [positionMs] e o [paused] não são estado observável de propósito: mudam enquanto o vídeo toca e só importam quando se salva
+ * (girar o aparelho) ou se recria o player, então escrevê-los não recompõe a conversa. O [Saver] os lê na hora de salvar.
  */
-internal class PlayingVideo(val key: String, var positionMs: Long = 0L) {
+internal class PlayingVideo(
+    val key: String,
+    var positionMs: Long = 0L,
+    val returnTo: String? = null,
+    var paused: Boolean = false,
+) {
     companion object {
         val Saver: Saver<PlayingVideo?, Any> = Saver(
-            save = { video -> video?.let { listOf(it.key, it.positionMs) } },
+            save = { video -> video?.let { listOf(it.key, it.positionMs, it.returnTo ?: "", it.paused) } },
             restore = { saved ->
                 val parts = saved as? List<*>
                 val key = parts?.getOrNull(0) as? String
                 val position = parts?.getOrNull(1) as? Long
-                if (key == null || position == null) null else PlayingVideo(key, position)
+                val returnTo = (parts?.getOrNull(2) as? String)?.takeIf { it.isNotEmpty() }
+                val paused = parts?.getOrNull(3) as? Boolean ?: false
+                if (key == null || position == null) null else PlayingVideo(key, position, returnTo, paused)
             },
         )
     }
@@ -193,6 +204,7 @@ internal fun VideoViewer(
     video: OpenVideo,
     startAtMs: Long,
     onPosition: (Long) -> Unit,
+    onPaused: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val platform = LocalPlatformUi.current
@@ -225,6 +237,11 @@ internal fun VideoViewer(
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<PlaybackFailure?>(null) }
     val playerState = remember { VideoPlayerState() }
+    // Pausado ou terminado aqui, o vídeo volta parado ao cartão quando a tela cheia fecha ([onPaused]).
+    val currentOnPaused by rememberUpdatedState(onPaused)
+    LaunchedEffect(playerState) {
+        snapshotFlow { !playerState.playWhenReady || playerState.ended }.collect { currentOnPaused(it) }
+    }
     // A barra de título acompanha os controles do vídeo: some com eles e deixa o vídeo limpo.
     val controls = rememberVideoControlsVisibility(playerState)
     val resume = remember { Resume(startAtMs) }
@@ -256,6 +273,7 @@ internal fun VideoViewer(
                         client = session.client,
                         media = video.media,
                         startAtMs = startAt,
+                        startPaused = false,
                         modifier = Modifier.fillMaxSize(),
                         state = playerState,
                         onPosition = {

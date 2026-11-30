@@ -10,9 +10,10 @@
 
 ## Fixes
 
-- Opening a playing video full screen no longer downloads it again from the
-  start: full screen takes over the card's player, with what it had already
-  downloaded.
+- Opening a video full screen and closing it again no longer downloads it again
+  from the start: full screen takes over the card's player, with what it had
+  already downloaded, and closing it gives the video back to the card at the
+  same point, playing or paused (with a play button) as it was.
 
 - Profile pictures no longer go blank after the app was closed or in the
   background. The app no longer asks the server again for every picture when it
