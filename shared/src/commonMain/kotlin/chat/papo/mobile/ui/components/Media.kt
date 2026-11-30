@@ -10,8 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,14 +126,37 @@ fun rememberMediaPainter(
 }
 
 /**
- * A imagem do avatar de [user], pelo cache de mídia da conta de [session] (nula sem usuário, sem avatar ou enquanto carrega).
- * Avatares aparecem às dezenas (conversa, lista de membros): a falha de um não é repetida a cada exibição.
+ * A imagem do avatar de [user], pelo cache de mídia da conta de [session] (nula sem usuário, sem avatar ou enquanto a primeira
+ * carrega). Avatares aparecem às dezenas (conversa, lista de membros): a falha de um não é repetida a cada exibição.
+ *
+ * A imagem é da pessoa, não da versão: quando a versão sobe (o `avatar_update`, ou a conferência de
+ * [AccountSession.revalidateAvatar]) a foto que está à vista fica até a nova chegar, e fica também se a nova falhar. Só some se o
+ * servidor disser que a pessoa não tem mais foto. Depois de mostrada, a foto é conferida com o servidor se a última conferência
+ * tem um dia ou mais; senão nada é pedido.
  */
 @Composable
-fun rememberUserAvatarImage(session: AccountSession, user: User?): State<ImageBitmap?> =
-    rememberMediaImage(session, user?.let { avatarMediaName(it.id, it.avatarVersion) }, holdFailures = true) {
-        user?.let { session.api.avatar(it.id) }
+fun rememberUserAvatarImage(session: AccountSession, user: User?): State<ImageBitmap?> {
+    val userId = user?.id
+    val name = user?.let { avatarMediaName(it.id, it.avatarVersion) }
+    val image = remember(session.accountId, userId) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(session.accountId, userId, name) {
+        if (userId == null || name == null) {
+            image.value = null
+            return@LaunchedEffect
+        }
+        image.value = try {
+            session.media.get(name, holdFailures = true) { session.fetchAvatar(userId) }
+                ?.let { withContext(Dispatchers.Default) { it.decodeToImageBitmap() } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Falhou buscar ou decodificar a versão nova: fica a que estava à vista.
+            return@LaunchedEffect
+        }
+        session.revalidateAvatar(userId)
     }
+    return image
+}
 
 @Composable
 fun UserAvatar(session: AccountSession, user: User?, modifier: Modifier = Modifier, size: Dp = 40.dp, fallbackName: String = "?") {

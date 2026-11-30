@@ -251,6 +251,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversa direta, para abrir o perfil: banner, avatar, presença, recado, cargos,
   descrição e a data em que a pessoa entrou. Do perfil dá para abrir uma conversa
   direta com ela ou copiar o `@usuário`.
+- As fotos de perfil mudam assim que alguém troca a sua, com o app conectado. Uma
+  troca feita com o app fechado ou sem conexão aparece na próxima vez que a foto
+  for mostrada depois de a última conferência dela ter um dia: cada foto é pedida
+  ao servidor no máximo uma vez por dia, e a foto que está na tela fica até a
+  nova chegar.
 - Lista de membros do canal: o botão no topo de um canal abre um painel que
   entra pela borda direita, com quem pode ler aquele canal, agrupado por
   presença, e busca por nome. Um canal aberto a todos lista o servidor inteiro;

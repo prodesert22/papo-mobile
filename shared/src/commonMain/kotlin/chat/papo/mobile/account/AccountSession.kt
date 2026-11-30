@@ -5,6 +5,7 @@ import chat.papo.mobile.chat.AccessStore
 import chat.papo.mobile.chat.AccountNotificationActions
 import chat.papo.mobile.chat.AttachmentThumbnails
 import chat.papo.mobile.chat.AuthorAvatars
+import chat.papo.mobile.chat.AvatarFreshness
 import chat.papo.mobile.chat.BlockList
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.ChannelNotificationLevels
@@ -57,15 +58,27 @@ import chat.papo.mobile.push.PushRegistration
 import chat.papo.mobile.push.PushTokens
 import chat.papo.mobile.voice.StoredVoiceVolumes
 import chat.papo.mobile.voice.VoiceVolumes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+
+/** Depois de uma conferência de avatar que falhou, quanto esperar antes de tentar de novo a da mesma pessoa. */
+private val AVATAR_RETRY_AFTER = 5.minutes
 
 /** Banco e cache de mídia de uma conta, já abertos com as chaves dela. */
 class AccountResources(val driver: SqlDriver, val media: MediaCache)
@@ -125,6 +138,74 @@ class AccountSession(
     /** Dono do servidor, cargos e entradas por canal desta conta; o `ChatStore` o lê e o atualiza. */
     val permissions = AccessStore(db.metaQueries, api, scope, io, server = auth::server)
     val chat = ChatStore(userId, db, api, ws, scope, io, permissions, retention = MessageRetention(db, io, media))
+
+    /** Quando cada avatar foi visto no servidor; é o que decide se ele precisa ser pedido de novo. No banco cifrado da conta. */
+    val avatarFreshness = AvatarFreshness(db.metaQueries, scope, io)
+    private val avatarChecksLock = Mutex()
+    private val avatarChecking = HashSet<String>()
+    private val avatarCheckFailed = HashMap<String, TimeMark>()
+
+    /**
+     * O avatar de [userId] na versão que o app conhece, do servidor; null se ele não tem foto. Quem não tem foto e foi conferido há
+     * menos de um dia ([AvatarFreshness]) não é perguntado de novo. É a busca que o cache de mídia faz quando não tem a imagem.
+     */
+    suspend fun fetchAvatar(userId: String): ByteArray? {
+        val version = chat.users.value[userId]?.avatarVersion
+        if (version != null && avatarFreshness.recent(userId, version)?.none == true) return null
+        val bytes = api.avatar(userId)
+        if (version != null) avatarFreshness.note(userId, version, none = bytes == null)
+        return bytes
+    }
+
+    /**
+     * Confere com o servidor, em segundo plano, o avatar de [userId] que está na tela, se a última conferência tem um dia ou mais
+     * ([AvatarFreshness]); senão não faz nada. A foto guardada continua à vista: se a do servidor é outra, ela entra no cache com o
+     * nome da próxima versão antes de a versão subir ([ChatStore.avatarReplaced]), e a tela troca sem piscar; se a pessoa tirou a
+     * foto, a versão sobe e voltam as iniciais; se o pedido falha, fica a que estava, e só se tenta de novo depois de
+     * [AVATAR_RETRY_AFTER]. Um pedido por vez para cada pessoa, pelo `PapoClient` da conta (regra 15).
+     */
+    fun revalidateAvatar(userId: String) {
+        scope.launch {
+            val claimed = avatarChecksLock.withLock {
+                val failed = avatarCheckFailed[userId]
+                when {
+                    userId in avatarChecking -> false
+                    failed != null && failed.elapsedNow() < AVATAR_RETRY_AFTER -> false
+                    else -> avatarChecking.add(userId)
+                }
+            }
+            if (!claimed) return@launch
+            try {
+                checkAvatar(userId)
+            } finally {
+                withContext(NonCancellable) { avatarChecksLock.withLock { avatarChecking.remove(userId) } }
+            }
+        }
+    }
+
+    private suspend fun checkAvatar(userId: String) {
+        val version = chat.users.value[userId]?.avatarVersion ?: return
+        if (avatarFreshness.recent(userId, version) != null) return
+        // Sem a foto no cache, quem a mostra já a busca do servidor ([fetchAvatar]), e essa busca conta como conferência.
+        val shown = media.peek(avatarMediaName(userId, version)) ?: return
+        val fresh = try {
+            api.avatar(userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            avatarChecksLock.withLock { avatarCheckFailed[userId] = TimeSource.Monotonic.markNow() }
+            return
+        }
+        avatarChecksLock.withLock { avatarCheckFailed.remove(userId) }
+        if (fresh != null && fresh.contentEquals(shown)) {
+            avatarFreshness.note(userId, version, none = false)
+            return
+        }
+        chat.avatarReplaced(userId) { next ->
+            if (fresh != null) media.put(avatarMediaName(userId, next), fresh)
+            avatarFreshness.note(userId, next, none = fresh == null)
+        }
+    }
     /**
      * Os eventos do tempo real mais os `message_delete` que o servidor não repetiu e uma leitura do histórico provou
      * ([ChatStore.reconciledDeletions]): quem guarda cópia de uma mensagem a tira dos dois do mesmo jeito.
@@ -149,7 +230,7 @@ class AccountSession(
     private val authorAvatars = object : AuthorAvatars {
         override suspend fun ofUser(userId: String): ByteArray? {
             val user = chat.users.value[userId] ?: return null
-            return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { api.avatar(userId) }
+            return media.get(avatarMediaName(userId, user.avatarVersion), holdFailures = true) { fetchAvatar(userId) }
         }
 
         override suspend fun ofWebhook(webhookId: String): ByteArray? = webhookAvatars.get(webhookId)
