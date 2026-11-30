@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -111,7 +112,8 @@ val LocalCameraInCall = staticCompositionLocalOf<StateFlow<Boolean>> { NO_CAMERA
 private val NO_CAMERA_IN_CALL: StateFlow<Boolean> = MutableStateFlow(false)
 
 /**
- * O clipe do compositor: abre um menu com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
+ * O clipe do compositor: abre um menu, em três grupos (o que já existe: galeria e arquivo; o que se cria na hora: câmera, vídeo e
+ * áudio; e o embed), com a câmera (que tira uma foto no aplicativo de câmera do sistema e pede a câmera
  * na primeira vez; só aparece onde há câmera), o vídeo (o mesmo, gravando um vídeo que fica na galeria e é anexado de lá), a galeria de fotos e vídeos (que o sistema entrega sem pedir permissão
  * de armazenamento), o seletor de arquivos e, com [onRecordVoice], a gravação de um áudio (que pede o microfone). [freeSlots]
  * são as vagas que restam na mensagem, o teto do seletor de fotos; o que passar disso é recusado com aviso por quem recebe
@@ -143,6 +145,25 @@ internal fun AttachButton(
             Icon(Icons.Filled.AttachFile, contentDescription = stringResource(Res.string.chat_attach))
         }
         PapoAnchoredMenu(expanded = open, onDismissRequest = { open = false }) {
+            // Do que já existe para o que se cria na hora, e por último o que se monta: escolher da galeria ou um arquivo, tirar foto,
+            // gravar vídeo ou áudio, e o embed.
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.attach_photo_video)) },
+                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                onClick = {
+                    open = false
+                    pickMedia()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.attach_file)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
+                onClick = {
+                    open = false
+                    pickFile()
+                },
+            )
+            if (camera != CameraItem.Hidden || video != CameraItem.Hidden || onRecordVoice != null) HorizontalDivider()
             if (camera != CameraItem.Hidden) {
                 val cameraFree = camera == CameraItem.Enabled
                 DropdownMenuItem(
@@ -167,32 +188,6 @@ internal fun AttachButton(
                     },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_photo_video)) },
-                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickMedia()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.attach_file)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
-                onClick = {
-                    open = false
-                    pickFile()
-                },
-            )
-            if (onEmbed != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.attach_embed)) },
-                    leadingIcon = { Icon(Icons.Filled.ViewAgenda, contentDescription = null) },
-                    onClick = {
-                        open = false
-                        onEmbed()
-                    },
-                )
-            }
             if (onRecordVoice != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(if (voiceAvailable) Res.string.attach_voice else Res.string.attach_voice_in_call)) },
@@ -201,6 +196,17 @@ internal fun AttachButton(
                     onClick = {
                         open = false
                         onRecordVoice()
+                    },
+                )
+            }
+            if (onEmbed != null) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.attach_embed)) },
+                    leadingIcon = { Icon(Icons.Filled.ViewAgenda, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onEmbed()
                     },
                 )
             }
