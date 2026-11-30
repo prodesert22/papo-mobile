@@ -430,13 +430,23 @@ class AppGraph(private val platform: PlatformDeps) {
 
     private fun mediaDir(accountId: String) = "${platform.mediaDirectory}/$accountId"
 
+    /** O app já esteve na tela neste processo; falso até a primeira vez, que é o app aberto do zero. */
+    private var opened = false
+
     /** App voltou para a tela: confere o bloqueio e religa o tempo real das contas. */
     fun onForeground() {
         visible = true
         // A pessoa pode ter mudado a permissão nas configurações do Android enquanto o app estava fora da tela.
         platform.notificationPermission?.refresh()
         platform.batteryExemption?.refresh()
-        updates.onForeground()
+        // A primeira vez do processo é o app aberto do zero: o aviso de versão nova volta e a consulta não espera a janela de 24 h.
+        // As voltas do segundo plano seguem a janela.
+        if (opened) {
+            updates.onForeground()
+        } else {
+            opened = true
+            updates.onOpened()
+        }
         lock.onForeground()
         currentSession()?.accounts?.setForeground(true)
         background?.onForeground()
