@@ -186,6 +186,9 @@ private val EdgeReveal = 48.dp
 private val PanelCorner = 20.dp
 private val PanelShadow = 12.dp
 
+/** Até quantos pixels do canto aberto o painel é desenhado encostado nele, para nunca deixar uma fresta da lista à esquerda. */
+private const val OPEN_EDGE_SNAP_PX = 4f
+
 /** O painel que anda sozinho (um toque, o voltar do sistema): o mesmo deslize das telas, 300 ms. */
 private val PanelSlide = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
 
@@ -327,7 +330,9 @@ fun ConversationPanelHost(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val offset = state.offset
+                        // Uma animação ou um arremesso que termina uns poucos pixels antes do canto deixaria uma fresta da lista à
+                        // esquerda do painel aberto; perto do canto o painel é desenhado encostado nele.
+                        val offset = state.offset.let { if (it in 0f..OPEN_EDGE_SNAP_PX) 0f else it }
                         // Antes de medir não se sabe onde o painel está, e parado fechado ele está todo fora da tela: nada dele
                         // aparece, nem a sombra na borda.
                         alpha = if (offset.isNaN() || !open) 0f else 1f
