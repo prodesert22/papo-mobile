@@ -1,21 +1,21 @@
-# Notas do popup de atualização
+# Update popup notes
 
-O popup "Nova versão" do app mostra estas notas, no idioma da interface. Elas são só um
-resumo, escrito à parte: as notas completas, em inglês, continuam em
-[`releases/`](../releases/README.md) e são as que aparecem no GitHub.
+The app's "New version" popup shows these notes, in the language of the interface. They
+are only a summary, written separately: the full notes, in English, stay in
+[`releases/`](../releases/README.md) and are the ones shown on GitHub.
 
-## Arquivos
+## Files
 
-- `Unreleased.json` — o que mudou desde a última versão final. Fica com zero bytes
-  enquanto não há nada.
-- `vX.Y.Z.json` — as notas da versão final. Ao lançar, mova para ele o conteúdo do
-  `Unreleased.json` e deixe o `Unreleased.json` vazio. Betas usam o `Unreleased.json`.
+- `Unreleased.json`: what changed since the last final version. It has zero bytes while
+  there is nothing to show.
+- `vX.Y.Z.json`: the notes of a final version. When releasing it, move the content of
+  `Unreleased.json` here and leave `Unreleased.json` empty. Betas use `Unreleased.json`.
 
-As versões lançadas antes desta pasta (até a 0.12.3) não têm arquivo.
+Versions released before this folder existed (up to 0.12.3) have no file.
 
-## Formato
+## Format
 
-Os três idiomas da interface, com os mesmos itens na mesma ordem:
+The three languages of the interface, with the same items in the same order:
 
 ```json
 {
@@ -25,7 +25,9 @@ Os três idiomas da interface, com os mesmos itens na mesma ordem:
 }
 ```
 
-- De 1 a 8 itens, cada um numa linha, com até 140 caracteres. `tools/release.py` confere.
-- Texto puro: sem Markdown, sem links.
-- Diga o que muda para quem usa o app, em palavras simples e sem detalhe técnico.
-- Uma frase por novidade. Junte as correções pequenas numa só.
+- From 1 to 8 items, each on one line and up to 140 characters long. `tools/release.py`
+  checks this.
+- Plain text: no Markdown and no links.
+- Say what changes for the people who use the app, in simple words and without technical
+  details.
+- One sentence for each change. Put small fixes together in a single item.
