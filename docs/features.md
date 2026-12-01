@@ -105,8 +105,26 @@ release notes in [releases/](../releases/) describe each version's changes.
   GitHub for the project's latest release when you open the app or it comes
   back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
   nothing about your accounts. "Avisar de novas versões", in the app settings,
-  turns it off, and then no request is made. The app opens the release page in
-  the browser; it does not download or install anything.
+  turns it off, and then no request is made.
+- The new version opens in a popup with short notes in the app's language. It
+  opens by itself once per version, over the main screen and never during a
+  call; the strip and "Sobre o Papo Mobile" open it again. Nothing is
+  downloaded until you tap "Atualizar": then the app downloads the APK for your
+  phone (with progress, and you can cancel) and Android asks you to confirm.
+  The first time, Android also asks you to allow installing apps from Papo (on
+  Android 11, allowing it closes the app: go back, and Android still offers to
+  install). The app closes to update; open it again afterwards. During a call you cannot
+  start or install an update. Keep the app open while it downloads: if the
+  download ends with the app off the screen, or after a call started, it waits
+  for you to tap "Instalar".
+- An update only goes ahead when it comes from the project: the app downloads
+  only from the project's GitHub releases, shows the notes and downloads the
+  APK only if the version's data is signed with the same key as the installed
+  app, and installs only the exact APK listed there. Android then checks the
+  APK's signature too. The APK goes straight into Android's install session,
+  never into a file of the app. Canceling on Android's screen discards it, and
+  trying again downloads it again. This covers updates made by the app, not APKs
+  you install by hand.
 
 ## Messages
 

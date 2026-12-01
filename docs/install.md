@@ -19,7 +19,26 @@ You need Android 11 or newer and a Papo server to connect to.
 3. Open Papo, type the address of your server and sign in or create an account.
 
 To check a download, put `SHA256SUMS` from the same release next to the APK and
-run `sha256sum --check --ignore-missing SHA256SUMS`.
+run `sha256sum --check --ignore-missing SHA256SUMS`. That only shows the file
+arrived intact. To check who signed it, run `apksigner verify --print-certs` (from
+the Android SDK build tools) on the APK. The certificate's SHA-256 must be:
+
+```
+91cff71dde13509a94c5c1cde6eae87daac247f99f2db9907d7c4f5eb8733cc7
+```
+
+## Update
+
+After version 0.12.3, the app updates itself: when a new version is out, a popup
+shows what changed, and **Atualizar** downloads and installs it. The first time,
+Android asks you to allow installing apps from Papo. Version 0.12.3 and earlier
+only show a link: install the next version by hand, over the one you have, and
+your data stays.
+
+The app refuses an update that is not signed like the installed one. A build you
+compiled yourself, signed with another key, cannot update from these releases.
+
+## First use
 
 An address that starts with `http://` shows a warning before connecting, because
 passwords and messages travel unencrypted. Use it only on a network you trust.

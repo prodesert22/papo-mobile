@@ -19,7 +19,28 @@ Você precisa de Android 11 ou mais novo e de um servidor Papo para se conectar.
 3. Abra o Papo, digite o endereço do seu servidor e entre ou crie uma conta.
 
 Para conferir um download, coloque o `SHA256SUMS` da mesma versão ao lado do APK
-e rode `sha256sum --check --ignore-missing SHA256SUMS`.
+e rode `sha256sum --check --ignore-missing SHA256SUMS`. Isso só mostra que o
+arquivo chegou inteiro. Para conferir quem o assinou, rode
+`apksigner verify --print-certs` (das build tools do Android SDK) no APK. O
+SHA-256 do certificado tem de ser:
+
+```
+91cff71dde13509a94c5c1cde6eae87daac247f99f2db9907d7c4f5eb8733cc7
+```
+
+## Atualizar
+
+Depois da versão 0.12.3, o app se atualiza: quando sai uma versão nova, um popup
+mostra o que mudou, e **Atualizar** a baixa e instala. Na primeira vez, o Android
+pede para permitir que o Papo instale apps. A versão 0.12.3 e as anteriores só
+mostram um link: instale a próxima versão por conta própria, por cima da que você
+tem, e os seus dados ficam.
+
+O app recusa uma atualização que não esteja assinada como o instalado. Uma versão
+que você mesmo compilou, assinada com outra chave, não se atualiza por essas
+releases.
+
+## Primeiro uso
 
 Um endereço que começa com `http://` mostra um aviso antes de conectar, porque
 senhas e mensagens trafegam sem criptografia. Use só em redes em que você confia.
