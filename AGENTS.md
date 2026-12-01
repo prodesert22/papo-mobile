@@ -83,5 +83,5 @@ Create modules and directories only when there is code that uses them.
 - The mocked HTTP engine answers on a real thread. Wait for a postcondition, such as a state value, instead of advancing virtual time and assuming the request finished.
 - Instrumented tests must not touch the installed app's data. Use the separate vault name and the test database names, and clean up before and after each test.
 - Do not treat retrying until it passes, a blanket timeout increase or removing assertions as a fix for an unstable test.
-- The CI jobs `quality`, `unit` and `device` are all required, in pull requests and before a release is published. An exclusion needs an explicit reason.
+- The CI jobs `quality`, `unit` and `device` are all required, in pull requests and before a release is published. An exclusion needs an explicit reason. The one exclusion: when a pull request or a push to `main` changes only documentation (`*.md` files and `docs/`), the `changes` job skips the three, because no build or test reads those files, and "Full CI" still reports. Releases and manual runs always run everything, and so does a change that cannot be compared. `update-notes/*.json` is not documentation: the app shows it and the tests check it.
 - Keep `tools/release.py` and the Gradle build agreeing on the version code: the release workflow compares them and fails on a mismatch.
