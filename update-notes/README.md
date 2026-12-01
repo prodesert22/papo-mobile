@@ -1,7 +1,13 @@
-# Update popup notes
+# Update notes
 
-The app's "New version" popup shows these notes, in the language of the interface. They
-are only a summary, written separately: the full notes, in English, stay in
+The app shows these notes in the language of its interface:
+
+- the notes of a new version, in the "New version" popup and in "Updates", in the app
+  settings;
+- the notes of the installed version, in "Updates". The build puts the file of its own
+  version in the app, so they also show without a connection.
+
+They are only a summary, written separately: the full notes, in English, stay in
 [`releases/`](../releases/README.md) and are the ones shown on GitHub.
 
 ## Files

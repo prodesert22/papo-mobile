@@ -1,7 +1,7 @@
 package chat.papo.mobile.ui.settings
 
 /** Os itens da aba Aplicativo, na ordem em que aparecem. */
-enum class AppEntry { Appearance, Language, Security, AndroidNotifications, BackgroundNotifications, DeviceData, UpdateCheck, About }
+enum class AppEntry { Appearance, Language, Security, AndroidNotifications, BackgroundNotifications, DeviceData, Updates, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
 enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut }
@@ -22,7 +22,7 @@ fun appEntries(systemSettings: Boolean, backgroundNotifications: Boolean = false
     if (systemSettings) add(AppEntry.AndroidNotifications)
     if (backgroundNotifications) add(AppEntry.BackgroundNotifications)
     add(AppEntry.DeviceData)
-    add(AppEntry.UpdateCheck)
+    add(AppEntry.Updates)
     add(AppEntry.About)
 }
 

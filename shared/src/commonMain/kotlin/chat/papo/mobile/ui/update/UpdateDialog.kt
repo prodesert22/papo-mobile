@@ -55,6 +55,7 @@ import chat.papo.mobile.resources.update_versions
 import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.update.AppUpdater
 import chat.papo.mobile.update.UpdateCheck
+import chat.papo.mobile.update.UpdateNotes
 import chat.papo.mobile.update.UpdateProblem
 import chat.papo.mobile.update.UpdateStage
 import chat.papo.mobile.update.UpdaterState
@@ -62,8 +63,8 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * O popup da versão nova. Abre sozinho uma vez por versão, já com as notas conferidas, quando [canPrompt] deixa (a tela
- * principal, sem outra coisa por cima) e não há chamada ([inCall]); a faixa e a tela Sobre o reabrem. [shown] o esconde na
+ * O popup da versão nova. Abre sozinho quando é hora de lembrar dela (`UpdateReminder`), já com as notas conferidas, se [canPrompt] deixa (a tela
+ * principal, sem outra coisa por cima) e não há chamada ([inCall]); a faixa e as telas Sobre e Atualizações o reabrem. [shown] o esconde na
  * janela flutuante, sem fechá-lo.
  */
 @Composable
@@ -84,9 +85,10 @@ internal fun UpdatePopup(
     LaunchedEffect(prompt) { if (prompt != null) updater.open(prompt) }
 
     if (!state.open || !shown) return
-    // Com as notas na tela a pessoa já viu esta versão, tenha o popup aberto sozinho ou não.
+    // Com as notas na tela a pessoa já foi lembrada, tenha o popup aberto sozinho ou não. Também se a hora de lembrar chegou com
+    // ele aberto (o app voltou do segundo plano): senão ele reabriria assim que fosse fechado.
     val seen = state.offer?.version
-    LaunchedEffect(seen) { if (seen != null) updates.markPrompted(seen) }
+    LaunchedEffect(seen, waiting) { if (seen != null) updates.markPrompted(seen) }
     UpdateDialog(
         state = state,
         installedVersion = installedVersion,
@@ -129,7 +131,7 @@ private fun UpdateDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() },
                         )
-                        for (note in offer.notesIn(stringResource(Res.string.update_notes_language))) Note(note)
+                        UpdateNotesList(offer.notes)
                     }
                 }
                 StageText(stage)
@@ -158,18 +160,22 @@ private fun UpdateDialog(
     )
 }
 
-/** Uma novidade, como texto puro: nada do que está nela vira link ou formatação (regra 6). */
+/** As notas no idioma da interface, como texto puro: nada do que está nelas vira link ou formatação (regra 6). */
 @Composable
-private fun Note(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("•")
-        Text(text)
+internal fun UpdateNotesList(notes: UpdateNotes) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (note in notes.inLanguage(stringResource(Res.string.update_notes_language))) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("•")
+                Text(note)
+            }
+        }
     }
 }
 
-/** O que acontece agora, abaixo das notas. */
+/** O que acontece agora: abaixo das notas, no popup, ou no lugar delas enquanto não chegam. */
 @Composable
-private fun StageText(stage: UpdateStage) {
+internal fun StageText(stage: UpdateStage) {
     when (stage) {
         UpdateStage.Loading -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

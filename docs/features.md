@@ -98,17 +98,30 @@ release notes in [releases/](../releases/) describe each version's changes.
   the app. "Licenças de terceiros" lists the libraries and the font and emoji
   data the app includes, with their licenses.
 - Links open outside the app only when they use `http` or `https`.
-- The app tells you when a newer final version is out: a strip at the top of
-  the channel list that you can close (it comes back the next time you open
-  the app from scratch), a line in "Sobre o Papo Mobile" with a
-  "Verificar agora" button, and a dot on the settings icon. To know, it asks
+- The app tells you when a newer final version is out: a popup, a strip at the
+  top of the channel list that you can close, a dot on the settings icon, and
+  the version with a "Verificar agora" button in "Atualizações", in the app
+  settings, and in "Sobre o Papo Mobile". To know, it asks
   GitHub for the project's latest release when you open the app or it comes
   back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
-  nothing about your accounts. "Avisar de novas versões", in the app settings,
-  turns it off, and then no request is made.
+  nothing about your accounts.
+- "Atualizações", in the app settings, has:
+  - "Avisar de novas versões", which turns the notices off; then no request is
+    made, and "Verificar agora" is off too.
+  - "Lembrar de atualizar": when the popup opens by itself again and the strip
+    you closed comes back, until you update. It can be every time you open the
+    app (the default), once a day, once a week or once per version. "Every
+    time" means opening the app from scratch, not coming back to it from the
+    background; the day and the week count from when the popup was last shown
+    or the strip was closed, and also apply when you come back to the app. A
+    newer version is always announced as soon as the app finds it. This does
+    not change how often the app asks GitHub.
+  - What's new in the installed version, which comes with the app and shows
+    without a connection, and, when there is a new version, what's new in it
+    and "Atualizar".
 - The new version opens in a popup with short notes in the app's language. It
-  opens by itself once per version, over the main screen and never during a
-  call; the strip and "Sobre o Papo Mobile" open it again. Nothing is
+  opens by itself over the main screen and never during a call; the strip,
+  "Atualizações" and "Sobre o Papo Mobile" open it again. Nothing is
   downloaded until you tap "Atualizar": then the app downloads the APK for your
   phone (with progress, and you can cancel) and Android asks you to confirm.
   The first time, Android also asks you to allow installing apps from Papo (on

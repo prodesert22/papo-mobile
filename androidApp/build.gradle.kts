@@ -131,6 +131,36 @@ android {
     }
 }
 
+// As notas curtas da versão compilada vão no APK, para a tela Atualizações mostrá-las sem rede: as da versão final ou, num
+// beta, as que ainda não saíram (a mesma escolha do `tools/release.py`). Sem o arquivo, ou com ele vazio, o app diz que não há.
+abstract class BundleUpdateNotes : DefaultTask() {
+    // Coleção, e não um arquivo só, porque ele pode não existir.
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val notes: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val output = outputDir.get().asFile
+        output.deleteRecursively()
+        output.mkdirs()
+        notes.files.singleOrNull { it.isFile && it.length() > 0 }?.copyTo(output.resolve("update-notes.json"))
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<BundleUpdateNotes>("bundle${variant.name.replaceFirstChar(Char::uppercase)}UpdateNotes") {
+            val file = if ("-beta." in papoVersion) "Unreleased.json" else "v$papoVersion.json"
+            notes.from(rootProject.layout.projectDirectory.file("update-notes/$file"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, BundleUpdateNotes::outputDir)
+    }
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)

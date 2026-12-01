@@ -240,6 +240,12 @@ private fun UpdateSection(state: UpdateState, onOpen: ((String) -> Unit)?, onChe
             onClick = { onOpen(update.version) },
         )
     }
+    UpdateCheckStatus(state, onCheckNow)
+}
+
+/** O resultado da última consulta e o "Verificar agora", que também aparecem na tela Atualizações. */
+@Composable
+internal fun UpdateCheckStatus(state: UpdateState, onCheckNow: () -> Unit) {
     val status = when {
         state.checking -> Res.string.about_update_checking
         state.outcome == UpdateOutcome.UpToDate -> Res.string.about_update_current

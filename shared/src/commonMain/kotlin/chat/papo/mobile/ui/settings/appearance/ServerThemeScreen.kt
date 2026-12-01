@@ -2,22 +2,11 @@ package chat.papo.mobile.ui.settings.appearance
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.AppSession
@@ -28,6 +17,7 @@ import chat.papo.mobile.resources.theme_server_own
 import chat.papo.mobile.resources.theme_server_own_hint
 import chat.papo.mobile.resources.theme_server_use_app
 import chat.papo.mobile.resources.theme_server_use_app_hint
+import chat.papo.mobile.ui.settings.SettingsChoiceRow
 import chat.papo.mobile.ui.settings.SettingsDetailScaffold
 import chat.papo.mobile.ui.settings.SettingsPadding
 import chat.papo.mobile.ui.theme.AppThemeStore
@@ -52,13 +42,13 @@ fun ServerThemeScreen(session: AppSession, accountId: String, appTheme: AppTheme
     SettingsDetailScaffold(stringResource(Res.string.settings_server_theme), onBack) {
         val current = chosen ?: return@SettingsDetailScaffold // ainda lendo o banco
         val own = current as? ServerTheme.Own
-        ChoiceRow(
+        SettingsChoiceRow(
             selected = own == null,
             title = stringResource(Res.string.theme_server_use_app),
             hint = stringResource(Res.string.theme_server_use_app_hint),
             onClick = { store.set(ServerTheme.UseApp) },
         )
-        ChoiceRow(
+        SettingsChoiceRow(
             selected = own != null,
             title = stringResource(Res.string.theme_server_own),
             hint = stringResource(Res.string.theme_server_own_hint),
@@ -72,25 +62,6 @@ fun ServerThemeScreen(session: AppSession, accountId: String, appTheme: AppTheme
             Column(Modifier.padding(horizontal = SettingsPadding, vertical = 12.dp)) {
                 ThemePreview(global, systemDark = isSystemInDarkTheme())
             }
-        }
-    }
-}
-
-@Composable
-private fun ChoiceRow(selected: Boolean, title: String, hint: String, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = SettingsPadding, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

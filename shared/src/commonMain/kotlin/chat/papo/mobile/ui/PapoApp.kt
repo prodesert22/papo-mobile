@@ -120,6 +120,7 @@ import chat.papo.mobile.ui.settings.ServerInfoScreen
 import chat.papo.mobile.ui.settings.SettingsNavigation
 import chat.papo.mobile.ui.settings.SettingsScreen
 import chat.papo.mobile.ui.settings.SettingsPage
+import chat.papo.mobile.ui.settings.UpdatesScreen
 import chat.papo.mobile.ui.settings.appearance.AppearanceScreen
 import chat.papo.mobile.ui.settings.appearance.ServerThemeScreen
 import chat.papo.mobile.ui.settings.BlockedUsersScreen
@@ -192,6 +193,10 @@ private data class ServerInfoRoute(val accountId: String)
 private data class ServerAdminRoute(val accountId: String, val area: String)
 
 private fun ServerAdminRoute(accountId: String, area: AdminArea) = ServerAdminRoute(accountId, area.name)
+
+/** Atualizações: os avisos de versão nova, quando lembrar dela e as notas da nova e da instalada. */
+@Serializable
+private data object UpdatesRoute
 
 /** Sobre o Papo Mobile: versão, links do projeto, licença. */
 @Serializable
@@ -548,6 +553,7 @@ private fun Unlocked(
                     security = { navController.navigate(SecurityRoute) },
                     backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
+                    updates = { navController.navigate(UpdatesRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
                     accountLocal = { navController.navigate(AccountLocalRoute(it)) },
@@ -631,6 +637,9 @@ private fun Unlocked(
         // ---- fim da trilha B ----
 
         // ---- 0.9.0 · item 14: sobre e licenças (onda 2: Sobre da trilha A, Licenças da trilha D) ----
+        composable<UpdatesRoute> {
+            UpdatesScreen(graph.updates, graph.updater, appVersion, graph::readInstalledNotes, onBack = { navController.popBackStack() })
+        }
         composable<AboutRoute> {
             AboutScreen(
                 graph.build,

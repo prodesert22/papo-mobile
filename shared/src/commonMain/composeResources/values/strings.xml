@@ -882,7 +882,7 @@
     <string name="about_update_checking">Verificando…</string>
     <string name="about_update_check_now">Verificar agora</string>
     <string name="about_update_source">A verificação e a atualização usam o GitHub e não enviam nada da sua conta.</string>
-    <string name="about_update_off">O aviso de novas versões está desligado, em Configurações do app.</string>
+    <string name="about_update_off">O aviso de novas versões está desligado, em Atualizações, nas configurações do app.</string>
     <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
     <string name="update_notes_language">pt</string>
     <string name="update_title">Nova versão %1$s</string>
@@ -907,6 +907,18 @@
     <string name="update_problem_developer">O Android bloqueou a instalação porque não conseguiu verificar quem desenvolve o app. Nada foi instalado.</string>
     <string name="update_problem_incompatible">Esta versão não é compatível com este aparelho.</string>
     <string name="update_problem_rejected">O Android recusou a atualização. Nada foi instalado.</string>
+    <!-- A tela Atualizações das configurações do app. -->
+    <string name="settings_updates">Atualizações</string>
+    <string name="settings_updates_summary">Avisos e novidades das versões</string>
+    <string name="settings_updates_off">Avisos desligados</string>
+    <string name="updates_reminder_title">Lembrar de atualizar</string>
+    <string name="updates_reminder_body">Quando o popup e a faixa voltam a aparecer, até você atualizar. Uma versão mais nova avisa assim que o app a encontra, seja qual for a escolha.</string>
+    <string name="updates_reminder_open">Toda vez que abrir o app</string>
+    <string name="updates_reminder_day">Uma vez por dia</string>
+    <string name="updates_reminder_week">Uma vez por semana</string>
+    <string name="updates_reminder_version">Uma vez por versão</string>
+    <string name="updates_installed_title">Novidades da versão %1$s</string>
+    <string name="updates_installed_none">Esta versão não tem notas.</string>
 
     <!-- 0.11.0 · informações do servidor -->
     <string name="server_info_section">Sobre o servidor</string>

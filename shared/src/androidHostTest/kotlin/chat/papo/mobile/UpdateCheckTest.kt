@@ -4,6 +4,7 @@ import chat.papo.mobile.core.ProjectRepository
 import chat.papo.mobile.security.AppPrefs
 import chat.papo.mobile.update.UpdateCheck
 import chat.papo.mobile.update.UpdateOutcome
+import chat.papo.mobile.update.UpdateReminder
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -31,6 +32,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val hour = 60L * 60 * 1000
+private val day = 24 * hour
 
 private fun MockRequestHandleScope.release(tag: String, etag: String? = "\"e1\"") = respond(
     content = """{"id":1,"name":"Papo","draft":false,"prerelease":false,"tag_name":"$tag","body":"notas","assets":[]}""",
@@ -476,10 +478,145 @@ class UpdateCheckTest {
         test(installed = "0.11.0", prefs = prefs) { assertNull(state.update) }
     }
 
+    /** A versão 0.11.0 achada, com o popup aberto e a faixa fechada agora: nada mais a lembrar. */
+    private suspend fun Fixture.remindedWith(reminder: UpdateReminder) {
+        updates.setReminder(reminder)
+        updates.onOpened().join()
+        assertEquals("0.11.0", state.toPrompt?.version)
+        updates.markPrompted("0.11.0")
+        updates.dismiss()
+        assertSilent()
+    }
+
+    private fun Fixture.assertSilent() {
+        assertNull(state.toPrompt)
+        assertNull(state.banner)
+        assertEquals("0.11.0", state.update?.version)
+    }
+
+    private fun Fixture.assertReminds(version: String = "0.11.0") {
+        assertEquals(version, state.toPrompt?.version)
+        assertEquals(version, state.banner?.version)
+    }
+
     @Test
-    fun oPopupAbreSozinhoUmaVezPorVersao() {
+    fun porPadraoLembraACadaAberturaDoZeroMasNaoNaVoltaDoSegundoPlano() = test {
+        assertEquals(UpdateReminder.EveryOpen, state.reminder)
+        remindedWith(state.reminder)
+
+        now += 30 * day
+        updates.onForeground().join()
+        assertSilent()
+
+        now += 1
+        updates.onOpened().join()
+        assertReminds()
+        // A consulta segue a janela dela: abrir de novo logo depois lembra sem perguntar ao GitHub.
+        val asked = requests.size
+        updates.markPrompted("0.11.0")
+        updates.onOpened().join()
+        assertReminds()
+        assertEquals(asked, requests.size)
+    }
+
+    @Test
+    fun umaVezPorDiaOuPorSemanaContaDoUltimoLembrete() {
+        for ((reminder, wait) in mapOf(UpdateReminder.Daily to day, UpdateReminder.Weekly to 7 * day)) test {
+            remindedWith(reminder)
+            now += wait - 1
+            updates.onForeground().join()
+            updates.onOpened().join()
+            assertSilent()
+
+            // Vale também na volta do segundo plano, sem abrir do zero.
+            now += 1
+            updates.onForeground().join()
+            assertReminds()
+
+            // Fechar a faixa é um lembrete: o popup também espera, e o prazo recomeça.
+            updates.dismiss()
+            assertSilent()
+            now += wait - 1
+            updates.onOpened().join()
+            assertSilent()
+        }
+    }
+
+    @Test
+    fun umaVezPorVersaoNaoLembraDeNovoNemDepoisDeMuitoTempo() = test {
+        remindedWith(UpdateReminder.OncePerVersion)
+        now += 365 * day
+        updates.onForeground().join()
+        updates.onOpened().join()
+        assertSilent()
+    }
+
+    @Test
+    fun versaoAindaMaisNovaAvisaNaHoraComQualquerEscolha() {
+        for (reminder in UpdateReminder.entries) test {
+            remindedWith(reminder)
+            now += hour
+            reply = { release("v0.11.1", etag = "\"e2\"") }
+            updates.onForeground().join()
+            assertReminds("0.11.1")
+        }
+    }
+
+    @Test
+    fun relogioQueVoltouNaoPrendeOLembrete() = test {
+        remindedWith(UpdateReminder.Weekly)
+        now -= 30 * day
+        updates.onForeground().join()
+        assertReminds()
+    }
+
+    @Test
+    fun semHoraDoUltimoLembreteLembra() {
+        // A 0.13.0 guardava a versão do popup e da faixa, mas não quando.
+        val prefs = FakePrefs()
+        prefs.map += mapOf("update.latest" to "0.11.0", "update.prompted" to "0.11.0", "update.dismissed" to "0.11.0", "update.reminder" to "week")
+        test(prefs = prefs) {
+            assertSilent()
+            updates.onForeground().join()
+            assertReminds()
+        }
+    }
+
+    @Test
+    fun aEscolhaFicaGuardadaENaoLembraNaHoraEmQueMuda() {
         val prefs = FakePrefs()
         test(prefs = prefs) {
+            remindedWith(UpdateReminder.OncePerVersion)
+            updates.setReminder(UpdateReminder.EveryOpen)
+            assertSilent()
+            updates.setReminder(UpdateReminder.Weekly)
+        }
+        test(prefs = prefs) { assertEquals(UpdateReminder.Weekly, state.reminder) }
+        prefs.map["update.reminder"] = "outra coisa"
+        test(prefs = prefs) { assertEquals(UpdateReminder.EveryOpen, state.reminder) }
+    }
+
+    @Test
+    fun comOsAvisosDesligadosNadaLembraEReligarMantemAEscolha() = test {
+        remindedWith(UpdateReminder.Daily)
+        updates.setEnabled(false)
+        now += 2 * day
+        val asked = requests.size
+        updates.onOpened().join()
+        assertNull(state.toPrompt)
+        assertNull(state.banner)
+        assertEquals(asked, requests.size)
+
+        updates.setEnabled(true)
+        assertEquals(UpdateReminder.Daily, state.reminder)
+        assertReminds()
+    }
+
+    @Test
+    fun comUmaVezPorVersaoOPopupNaoVoltaNemDepoisDoReinicio() {
+        val prefs = FakePrefs()
+        test(prefs = prefs) {
+            updates.setReminder(UpdateReminder.OncePerVersion)
             assertNull(state.toPrompt)
             updates.onForeground().join()
             assertEquals("0.11.0", state.toPrompt?.version)

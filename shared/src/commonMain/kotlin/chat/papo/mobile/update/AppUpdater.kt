@@ -117,15 +117,21 @@ class AppUpdater(
     fun prepare(version: String) {
         if (!enabled() || preparedVersion == version || _state.value.open) return
         preparedVersion = version
-        if (_state.value.offer?.version != version) load(version)
+        fetch(version)
+    }
+
+    /** Busca os dados de [version], se ainda não os tem nem os está buscando, sem abrir o popup: a tela Atualizações mostra as notas. */
+    fun fetch(version: String) {
+        if (!enabled()) return
+        val current = _state.value
+        val loading = current.version == version && current.stage == UpdateStage.Loading && job?.isActive == true
+        if (current.offer?.version != version && !loading) load(version)
     }
 
     /** Abre o popup de [version] e busca os dados dela, se ainda não os tem. */
     fun open(version: String) {
         if (!enabled()) return
-        val current = _state.value
-        val loading = current.version == version && current.stage == UpdateStage.Loading && job?.isActive == true
-        if (current.offer?.version != version && !loading) load(version)
+        fetch(version)
         _state.update { it.copy(open = true) }
     }
 

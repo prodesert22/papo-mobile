@@ -36,6 +36,30 @@ data class AvailableUpdate(val version: String)
 enum class UpdateOutcome { Newer, UpToDate, Failed }
 
 /**
+ * Quando lembrar de novo de uma versão que a pessoa ainda não instalou: o popup abre sozinho outra vez, e a faixa fechada
+ * volta. Uma versão mais nova que a última lembrada avisa sempre, seja qual for a escolha. [id] é o que fica gravado.
+ */
+enum class UpdateReminder(val id: String) {
+    /** A cada abertura do zero (não na volta do segundo plano). É o padrão. */
+    EveryOpen("open"),
+
+    /** Ao abrir o app ou voltar a ele, um dia depois do último lembrete. */
+    Daily("day"),
+
+    /** Como [Daily], uma semana depois. */
+    Weekly("week"),
+
+    /** Só uma vez: o popup não volta sozinho, nem a faixa fechada, até sair uma versão mais nova. */
+    OncePerVersion("version"),
+    ;
+
+    companion object {
+        /** A escolha gravada como [id]; o que não é uma delas (ou não está gravado) vale [EveryOpen]. */
+        fun fromId(id: String?): UpdateReminder = entries.firstOrNull { it.id == id } ?: EveryOpen
+    }
+}
+
+/**
  * O que a interface lê do aviso de nova versão. [update] vale mesmo com o aviso desligado (é o que se sabe de consultas
  * anteriores); quem desenha usa [banner] e [showDot], que já levam a opção e a escolha da pessoa em conta.
  */
@@ -43,11 +67,12 @@ data class UpdateState(
     /** A opção "Avisar de novas versões"; ligada por padrão. */
     val enabled: Boolean,
     val update: AvailableUpdate?,
-    /** A pessoa fechou a faixa para a versão de [update]. */
+    val reminder: UpdateReminder = UpdateReminder.EveryOpen,
+    /** A pessoa fechou a faixa para a versão de [update], e ainda não é hora de lembrar de novo. */
     val dismissed: Boolean = false,
-    /** A pessoa já viu a versão de [update] (abriu a tela Sobre ou fechou a faixa). */
+    /** A pessoa já viu a versão de [update] (abriu a tela Atualizações ou a Sobre, ou fechou a faixa). */
     val seen: Boolean = false,
-    /** O popup da versão de [update] já abriu sozinho. */
+    /** A versão de [update] já foi lembrada (o popup abriu ou a faixa foi fechada), e ainda não é hora de lembrar de novo. */
     val prompted: Boolean = false,
     val checking: Boolean = false,
     val outcome: UpdateOutcome? = null,
@@ -58,7 +83,7 @@ data class UpdateState(
     /** O ponto no ícone de configurações. */
     val showDot: Boolean get() = enabled && update != null && !seen
 
-    /** A versão cujo popup ainda vai abrir sozinho; isso acontece uma vez por versão. */
+    /** A versão cujo popup ainda vai abrir sozinho; [reminder] diz quando ele volta. */
     val toPrompt: AvailableUpdate? get() = update?.takeIf { enabled && !prompted }
 }
 
@@ -71,7 +96,8 @@ data class UpdateState(
  * GitHub é tratado como fonte não confiável: o corpo tem teto de tamanho e a tag precisa estar no formato de versão.
  *
  * Frequência: no máximo uma consulta por hora, com `If-None-Match`, cada vez que o app é aberto do zero ([onOpened]) ou volta para
- * a tela ([onForeground]); a abertura do zero também mostra de novo a faixa fechada.
+ * a tela ([onForeground]). Nesses dois momentos também se vê se é hora de lembrar de novo ([UpdateReminder]), o que não
+ * depende da consulta nem a muda.
  * Falha de rede, 403, 429 ou qualquer outra resposta não repete: espera a próxima janela. [checkNow] ignora a janela, e
  * ainda assim é um pedido só. Com a opção desligada nenhum pedido sai.
  *
@@ -104,17 +130,24 @@ class UpdateCheck(
     private val _state = MutableStateFlow(build(null))
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
-    /** O app veio para a tela: consulta se a última consulta tem uma hora ou mais. O [Job] termina com a consulta (ou sem ela). */
-    fun onForeground(): Job = scope.launch(io) { check(force = false) }
+    /**
+     * O app voltou para a tela: lembra de novo, se já é hora, e consulta se a última consulta tem uma hora ou mais. O [Job]
+     * termina com a consulta (ou sem ela).
+     */
+    fun onForeground(): Job = comeBack(opened = false)
 
     /**
-     * O app foi aberto do zero (o processo é novo; não é a volta do segundo plano): a faixa que a pessoa fechou volta, e a
-     * consulta sai se a última tem uma hora ou mais, como em [onForeground]. Fechar a faixa vale, assim, até a próxima abertura.
-     * Sem efeito na consulta com o aviso desligado.
+     * O app foi aberto do zero (o processo é novo; não é a volta do segundo plano): como [onForeground], e é a hora de lembrar
+     * de novo para quem escolheu [UpdateReminder.EveryOpen]. Sem efeito na consulta com o aviso desligado.
      */
-    fun onOpened(): Job {
-        prefs.putString(PREF_DISMISSED, null)
-        publish()
+    fun onOpened(): Job = comeBack(opened = true)
+
+    private fun comeBack(opened: Boolean): Job {
+        if (isReminderDue(opened)) {
+            prefs.putString(PREF_DISMISSED, null)
+            prefs.putString(PREF_PROMPTED, null)
+            publish()
+        }
         return scope.launch(io) { check(force = false) }
     }
 
@@ -126,24 +159,34 @@ class UpdateCheck(
         publish()
     }
 
-    /** Fecha a faixa da versão que está nela; uma versão ainda mais nova volta a mostrá-la. */
+    /** Passa a valer [reminder]: conta do último lembrete, e se aplica na próxima vez que o app abrir ou voltar para a tela. */
+    fun setReminder(reminder: UpdateReminder) {
+        prefs.putString(PREF_REMINDER, reminder.id)
+        publish()
+    }
+
+    /**
+     * Fecha a faixa da versão que está nela, até a hora de lembrar de novo ou uma versão ainda mais nova. Conta como lembrete: o
+     * popup dessa versão também não abre sozinho até lá.
+     */
     fun dismiss() {
         val version = knownUpdate()?.version ?: return
         prefs.putString(PREF_DISMISSED, version)
         prefs.putString(PREF_SEEN, version)
-        publish()
+        markPrompted(version)
     }
 
-    /** A pessoa viu a versão nova (abriu a tela Sobre): tira o ponto do ícone, e deixa a faixa como está. */
+    /** A pessoa viu a versão nova (abriu a tela Atualizações ou a Sobre): tira o ponto do ícone, e deixa a faixa como está. */
     fun markSeen() {
         val version = knownUpdate()?.version ?: return
         prefs.putString(PREF_SEEN, version)
         publish()
     }
 
-    /** O popup de [version] abriu sozinho: não abre de novo assim para ela. */
+    /** O popup de [version] abriu: não abre de novo sozinho para ela até a hora de lembrar, que conta de agora. */
     fun markPrompted(version: String) {
         prefs.putString(PREF_PROMPTED, version)
+        prefs.putString(PREF_REMINDED_AT, nowMillis().toString())
         publish()
     }
 
@@ -179,11 +222,23 @@ class UpdateCheck(
 
     private fun isEnabled() = prefs.getString(PREF_ENABLED) != "0"
 
-    private fun due(): Boolean {
-        val last = prefs.getString(PREF_CHECKED_AT)?.toLongOrNull() ?: return true
+    private fun reminder() = UpdateReminder.fromId(prefs.getString(PREF_REMINDER))
+
+    private fun isReminderDue(opened: Boolean): Boolean = when (reminder()) {
+        UpdateReminder.EveryOpen -> opened
+        UpdateReminder.Daily -> hasPassed(PREF_REMINDED_AT, DAY_MILLIS)
+        UpdateReminder.Weekly -> hasPassed(PREF_REMINDED_AT, 7 * DAY_MILLIS)
+        UpdateReminder.OncePerVersion -> false
+    }
+
+    private fun due(): Boolean = hasPassed(PREF_CHECKED_AT, WINDOW_MILLIS)
+
+    /** Se já passaram [millis] desde a hora gravada em [pref]; sem hora gravada, sim. */
+    private fun hasPassed(pref: String, millis: Long): Boolean {
+        val last = prefs.getString(pref)?.toLongOrNull() ?: return true
         val now = nowMillis()
-        // O relógio voltou para antes da última consulta: sem isto a próxima esperaria até o relógio alcançá-la.
-        return now < last || now - last >= WINDOW_MILLIS
+        // O relógio voltou para antes da hora gravada: sem isto a espera iria até o relógio alcançá-la.
+        return now < last || now - last >= millis
     }
 
     private sealed interface Reply {
@@ -241,6 +296,7 @@ class UpdateCheck(
         return UpdateState(
             enabled = isEnabled(),
             update = update,
+            reminder = reminder(),
             dismissed = update != null && prefs.getString(PREF_DISMISSED) == update.version,
             seen = update != null && prefs.getString(PREF_SEEN) == update.version,
             prompted = update != null && prefs.getString(PREF_PROMPTED) == update.version,
@@ -262,6 +318,11 @@ class UpdateCheck(
         const val PREF_DISMISSED = "update.dismissed"
         const val PREF_SEEN = "update.seen"
         const val PREF_PROMPTED = "update.prompted"
+        const val PREF_REMINDER = "update.reminder"
+
+        /** Quando o popup abriu ou a faixa foi fechada pela última vez: de onde contam o dia e a semana do [UpdateReminder]. */
+        const val PREF_REMINDED_AT = "update.reminded_at"
+        const val DAY_MILLIS = 24L * 60 * 60 * 1000
 
         /** Uma consulta por hora fica longe do limite do GitHub para pedidos sem login (60 por hora por endereço). */
         const val WINDOW_MILLIS = 60L * 60 * 1000

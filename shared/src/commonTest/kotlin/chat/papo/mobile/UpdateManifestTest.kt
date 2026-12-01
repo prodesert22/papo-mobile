@@ -2,6 +2,7 @@ package chat.papo.mobile
 
 import chat.papo.mobile.core.ProjectRepository
 import chat.papo.mobile.update.UpdateException
+import chat.papo.mobile.update.UpdateNotes
 import chat.papo.mobile.update.UpdateOffer
 import chat.papo.mobile.update.UpdateProblem
 import chat.papo.mobile.update.isTrustedDownloadUrl
@@ -10,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UpdateManifestTest {
@@ -39,8 +41,8 @@ class UpdateManifestTest {
         assertEquals("$downloads/v0.13.0/papo-mobile-0.13.0-arm64-v8a.apk", offer.apk.url)
         assertEquals(10, offer.apk.size)
         assertEquals(hash, offer.apk.sha256)
-        assertEquals(listOf("One", "Two"), offer.notesIn("en"))
-        assertEquals(listOf("Uno", "Dos"), offer.notesIn("es"))
+        assertEquals(listOf("One", "Two"), offer.notes.inLanguage("en"))
+        assertEquals(listOf("Uno", "Dos"), offer.notes.inLanguage("es"))
     }
 
     @Test
@@ -52,8 +54,8 @@ class UpdateManifestTest {
 
     @Test
     fun idiomaSemNotasUsaOPortugues() {
-        assertEquals(listOf("Um", "Dois"), parse(manifest()).notesIn("fr"))
-        assertEquals(emptyList(), parse(manifest(notes = "{}")).notesIn("pt"))
+        assertEquals(listOf("Um", "Dois"), parse(manifest()).notes.inLanguage("fr"))
+        assertEquals(emptyList(), parse(manifest(notes = "{}")).notes.inLanguage("pt"))
     }
 
     @Test
@@ -80,6 +82,16 @@ class UpdateManifestTest {
         }
         for (bad in listOf("", "a1", hash.uppercase(), "g" + hash.drop(1), hash + "0")) {
             assertProblem(UpdateProblem.Untrusted, manifest(apks = """{"arm64-v8a":{"size":10,"sha256":"$bad"}}"""))
+        }
+    }
+
+    @Test
+    fun asNotasDaVersaoInstaladaSaemDoArquivoDela() {
+        val notes = UpdateNotes.parse("""{"pt":["Um"],"en":["One"],"es":["Uno"]}""")
+        assertEquals(listOf("Uno"), notes?.inLanguage("es"))
+        assertEquals(listOf("Um"), notes?.inLanguage("fr"))
+        for (text in listOf("", " ", "{", "[]", "{}", """{"pt":[]}""", """{"en":["One"]}""", """{"pt":"Um"}""")) {
+            assertNull(UpdateNotes.parse(text), text)
         }
     }
 
