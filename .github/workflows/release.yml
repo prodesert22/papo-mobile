@@ -140,9 +140,6 @@ jobs:
           PAPO_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         # No configuration cache: it would store on disk the values read from the environment, passwords included.
         run: ./gradlew :androidApp:assembleRelease -Ppapo.abiSplits=true --no-configuration-cache --console=plain
-      - name: Delete the keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Verify and name the APKs
         env:
           VERSION: ${{ needs.identity.outputs.version }}
@@ -150,6 +147,8 @@ jobs:
           set -euo pipefail
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           code="$(python3 tools/release.py version-code "$VERSION")"
+          # Android and the app itself only accept an update signed with this certificate.
+          certificate="$(tr -d '[:space:]' < tools/signing-certificate.sha256)"
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64 universal; do
             apk="androidApp/build/outputs/apk/release/androidApp-$abi-release.apk"
@@ -157,7 +156,11 @@ jobs:
               echo "::error::$apk was not found (an unsigned APK would carry the -unsigned suffix)."
               exit 1
             fi
-            "$build_tools/apksigner" verify "$apk"
+            signers="$("$build_tools/apksigner" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)"
+            if [ "$signers" != "$certificate" ]; then
+              echo "::error::$apk is not signed with the certificate in tools/signing-certificate.sha256."
+              exit 1
+            fi
             badging="$("$build_tools/aapt2" dump badging "$apk")"
             # Gradle and release.py each compute the version on their own; they must agree.
             if ! grep -q "versionName='$VERSION'" <<< "$badging" || ! grep -q "versionCode='$code'" <<< "$badging"; then
@@ -167,6 +170,21 @@ jobs:
             cp "$apk" "dist/papo-mobile-$VERSION-$abi.apk"
           done
           (cd dist && sha256sum -- *.apk > SHA256SUMS && cat SHA256SUMS)
+      - name: Write and sign update.json
+        env:
+          TAG: ${{ needs.identity.outputs.tag }}
+          PAPO_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          PAPO_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          PAPO_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          PAPO_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        # The app reads the notes and the hash of each APK from this file, and only trusts it with this signature.
+        run: |
+          set -euo pipefail
+          python3 tools/release.py update-manifest "$TAG" --apks dist > dist/update.json
+          java tools/SignUpdate.java dist/update.json
+      - name: Delete the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v7
         with:
           name: release-apks
