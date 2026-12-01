@@ -29,8 +29,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
-/** Uma versão final mais nova que a instalada: [version] (`X.Y.Z`) e a página dela, sempre `https` e dentro do repositório. */
-data class AvailableUpdate(val version: String, val url: String)
+/** Uma versão final mais nova que a instalada: [version] (`X.Y.Z`). */
+data class AvailableUpdate(val version: String)
 
 /** O que a última consulta deste processo achou; null no estado enquanto nenhuma rodou. */
 enum class UpdateOutcome { Newer, UpToDate, Failed }
@@ -47,6 +47,8 @@ data class UpdateState(
     val dismissed: Boolean = false,
     /** A pessoa já viu a versão de [update] (abriu a tela Sobre ou fechou a faixa). */
     val seen: Boolean = false,
+    /** O popup da versão de [update] já abriu sozinho. */
+    val prompted: Boolean = false,
     val checking: Boolean = false,
     val outcome: UpdateOutcome? = null,
 ) {
@@ -55,16 +57,18 @@ data class UpdateState(
 
     /** O ponto no ícone de configurações. */
     val showDot: Boolean get() = enabled && update != null && !seen
+
+    /** A versão cujo popup ainda vai abrir sozinho; isso acontece uma vez por versão. */
+    val toPrompt: AvailableUpdate? get() = update?.takeIf { enabled && !prompted }
 }
 
 /**
  * Avisa que há uma versão nova do app. Consulta a última release final do repositório no GitHub ([ProjectRepository]) e
- * compara com a versão instalada; o app não baixa nem instala nada, só leva a pessoa à página da release.
+ * compara com a versão instalada. Só descobre a versão: quem confere, baixa e instala é o [AppUpdater].
  *
  * Não é um servidor Papo: usa um cliente HTTP próprio, sem cookies, fora do `PapoClient` e do limite de pedidos dos
  * servidores das contas (regras 4 e 15). Nada de conta, sessão ou aparelho vai no pedido, só um `User-Agent` genérico. O
- * GitHub é tratado como fonte não confiável: o corpo tem teto de tamanho, a tag precisa estar no formato de versão e o
- * endereço da página só vale dentro do repositório (senão cai na página de releases dele).
+ * GitHub é tratado como fonte não confiável: o corpo tem teto de tamanho e a tag precisa estar no formato de versão.
  *
  * Frequência: no máximo uma consulta por hora, com `If-None-Match`, cada vez que o app é aberto do zero ([onOpened]) ou volta para
  * a tela ([onForeground]); a abertura do zero também mostra de novo a faixa fechada.
@@ -137,6 +141,12 @@ class UpdateCheck(
         publish()
     }
 
+    /** O popup de [version] abriu sozinho: não abre de novo assim para ela. */
+    fun markPrompted(version: String) {
+        prefs.putString(PREF_PROMPTED, version)
+        publish()
+    }
+
     fun close() = http.close()
 
     private suspend fun check(force: Boolean) {
@@ -181,7 +191,7 @@ class UpdateCheck(
 
         data object Rejected : Reply
 
-        class Release(val tag: String, val url: String?, val etag: String?) : Reply
+        class Release(val tag: String, val etag: String?) : Reply
     }
 
     private suspend fun fetch(etag: String?): Reply = http.prepareGet(ProjectRepository.LATEST_RELEASE_API) {
@@ -200,7 +210,7 @@ class UpdateCheck(
                     Reply.Rejected
                 } else {
                     val release = Wire.decodeFromString(ReleaseDto.serializer(), bytes.decodeToString())
-                    Reply.Release(release.tagName, release.htmlUrl, response.headers[HttpHeaders.ETag])
+                    Reply.Release(release.tagName, response.headers[HttpHeaders.ETag])
                 }
             }
         }
@@ -214,7 +224,6 @@ class UpdateCheck(
             // Só versão final entra: a API de "latest" não devolve beta, e uma tag fora do formato é ignorada.
             val version = AppVersion.parse(reply.tag)?.takeIf { !it.isBeta }
             prefs.putString(PREF_LATEST, version?.toString())
-            prefs.putString(PREF_URL, version?.let { trustedReleaseUrl(reply.url) })
             prefs.putString(PREF_ETAG, reply.etag?.takeIf(::isPlainHeaderValue))
             true
         }
@@ -224,7 +233,7 @@ class UpdateCheck(
     private fun knownUpdate(): AvailableUpdate? {
         val current = installedVersion ?: return null
         val latest = prefs.getString(PREF_LATEST)?.let(AppVersion::parse)?.takeIf { !it.isBeta && it > current } ?: return null
-        return AvailableUpdate(latest.toString(), trustedReleaseUrl(prefs.getString(PREF_URL)) ?: ProjectRepository.RELEASES_URL)
+        return AvailableUpdate(latest.toString())
     }
 
     private fun build(old: UpdateState?): UpdateState {
@@ -234,6 +243,7 @@ class UpdateCheck(
             update = update,
             dismissed = update != null && prefs.getString(PREF_DISMISSED) == update.version,
             seen = update != null && prefs.getString(PREF_SEEN) == update.version,
+            prompted = update != null && prefs.getString(PREF_PROMPTED) == update.version,
             checking = old?.checking ?: false,
             outcome = old?.outcome,
         )
@@ -242,19 +252,16 @@ class UpdateCheck(
     private fun publish() = _state.update { build(it) }
 
     @Serializable
-    private class ReleaseDto(
-        @SerialName("tag_name") val tagName: String,
-        @SerialName("html_url") val htmlUrl: String? = null,
-    )
+    private class ReleaseDto(@SerialName("tag_name") val tagName: String)
 
     private companion object {
         const val PREF_ENABLED = "update.enabled"
         const val PREF_CHECKED_AT = "update.checked_at"
         const val PREF_ETAG = "update.etag"
         const val PREF_LATEST = "update.latest"
-        const val PREF_URL = "update.url"
         const val PREF_DISMISSED = "update.dismissed"
         const val PREF_SEEN = "update.seen"
+        const val PREF_PROMPTED = "update.prompted"
 
         /** Uma consulta por hora fica longe do limite do GitHub para pedidos sem login (60 por hora por endereço). */
         const val WINDOW_MILLIS = 60L * 60 * 1000
@@ -268,20 +275,6 @@ class UpdateCheck(
 
         val Wire = Json { ignoreUnknownKeys = true }
     }
-}
-
-/**
- * [raw] se é a página de uma release deste repositório, senão null. Só `https://github.com/<dono>/<repositório>/releases/…`
- * exato, com letras, números e `-._/` no resto: sem credencial, porta, consulta nem fragmento, e sem `.` ou `..` que
- * subiriam para fora do repositório. Não repara o texto: o que foge da regra é recusado.
- */
-internal fun trustedReleaseUrl(raw: String?): String? {
-    val prefix = "${ProjectRepository.RELEASES_URL}/"
-    if (raw == null || !raw.startsWith(prefix)) return null
-    val path = raw.substring(prefix.length)
-    if (!path.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "-._/" }) return null
-    if (path.split('/').any { it == "." || it == ".." }) return null
-    return raw
 }
 
 /** O ETag volta no cabeçalho `If-None-Match`: só ASCII imprimível e curto, para o texto que veio de fora não sair adulterado. */

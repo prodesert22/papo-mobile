@@ -1,5 +1,7 @@
 """Testes de tools/release.py. Rode com: python3 -m unittest discover -s tools/tests -v"""
 
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -80,6 +82,9 @@ class RepositoryTest(unittest.TestCase):
         self.write("gradle.properties", "org.gradle.parallel=true\npapo.version=0.1.0\n")
         self.write("releases/Unreleased.md", "")
         self.write("releases/v0.1.0.md", "# Papo Mobile 0.1.0\n\nFirst release.\n\n## Chat\n\n- Text channels.\n")
+        (self.root / "update-notes").mkdir()
+        self.write("update-notes/Unreleased.json", "")
+        self.write_update_notes("v0.1.0")
         self.commit("inicial")
 
     def tearDown(self):
@@ -90,6 +95,10 @@ class RepositoryTest(unittest.TestCase):
 
     def write(self, path: str, text: str) -> None:
         (self.root / path).write_text(text, encoding="utf-8")
+
+    def write_update_notes(self, name: str, **languages) -> None:
+        notes = {"pt": ["Canais de texto"], "en": ["Text channels"], "es": ["Canales de texto"], **languages}
+        self.write(f"update-notes/{name}.json", json.dumps(notes, ensure_ascii=False))
 
     def commit(self, message: str) -> str:
         self.git("add", "-A")
@@ -127,6 +136,7 @@ class RepositoryTest(unittest.TestCase):
         self.write("releases/v0.2.0.md", "# Papo Mobile 0.2.0\n\n")
         self.assertRefused("só tem o título", self.check, "v0.2.0")
         self.write("releases/v0.2.0.md", "# Papo Mobile 0.2.0\n\nNotas.\n")
+        self.write_update_notes("v0.2.0")
         self.assertEqual(v("0.2.0"), self.check("v0.2.0"))
 
     def test_final_exige_unreleased_vazio(self):
@@ -137,6 +147,7 @@ class RepositoryTest(unittest.TestCase):
         self.set_version("0.2.0-beta.1")
         self.assertRefused("que está vazio", self.check, "v0.2.0-beta.1")
         self.write("releases/Unreleased.md", "- Added voice calls.\n")
+        self.write_update_notes("Unreleased")
         self.assertEqual(v("0.2.0-beta.1"), self.check("v0.2.0-beta.1"))
         self.assertFalse((self.root / "releases" / "v0.2.0-beta.1.md").exists())
         self.assertFalse((self.root / "releases" / "v0.2.0.md").exists())
@@ -151,12 +162,14 @@ class RepositoryTest(unittest.TestCase):
         self.git("checkout", "-q", "-b", "experimento")
         self.set_version("0.2.0")
         self.write("releases/v0.2.0.md", "# Papo Mobile 0.2.0\n\nNotas.\n")
+        self.write_update_notes("v0.2.0")
         self.commit("versão fora da main")
         self.assertRefused("precisa sair de um commit da main", self.check, "v0.2.0", True)
         self.assertEqual(v("0.2.0"), self.check("v0.2.0"))  # sem a exigência, passa
         # Beta pode sair de qualquer branch.
         self.set_version("0.2.0-beta.1")
         self.write("releases/Unreleased.md", "- Algo.\n")
+        self.write_update_notes("Unreleased")
         self.assertEqual(v("0.2.0-beta.1"), self.check("v0.2.0-beta.1", True))
 
     def test_tags_que_nao_sao_de_versao_sao_ignoradas(self):
@@ -173,6 +186,8 @@ class RepositoryTest(unittest.TestCase):
         self.set_version("0.2.0")
         self.assertRefused("crie releases/v0.2.0.md", release.changed_since, self.root, base)
         self.write("releases/v0.2.0.md", "# Papo Mobile 0.2.0\n\nNotas.\n")
+        self.assertRefused("escreva-as em update-notes/v0.2.0.json", release.changed_since, self.root, base)
+        self.write_update_notes("v0.2.0")
         self.assertEqual(v("0.2.0"), release.changed_since(self.root, base))
 
         self.set_version("0.0.9")
@@ -247,6 +262,86 @@ class RepositoryTest(unittest.TestCase):
         # Um caminho que sai do repositório não é reescrito.
         self.assertEqual("[x](../../fora.md)", release.absolute_links("[x](../../fora.md)", "dono/repo", "v1.0.0"))
 
+    # update-notes
+
+    def test_final_exige_as_notas_do_popup_e_o_unreleased_delas_vazio(self):
+        (self.root / "update-notes" / "v0.1.0.json").unlink()
+        self.write_update_notes("Unreleased")  # as notas do beta não valem para a final
+        self.assertRefused("escreva-as em update-notes/v0.1.0.json", self.check, "v0.1.0")
+        self.write_update_notes("v0.1.0")
+        self.assertRefused("update-notes/Unreleased.json ainda tem notas", self.check, "v0.1.0")
+        (self.root / "update-notes" / "Unreleased.json").unlink()
+        self.assertEqual(v("0.1.0"), self.check("v0.1.0"))
+
+    def test_beta_exige_as_notas_do_popup_no_unreleased(self):
+        self.set_version("0.2.0-beta.1")
+        self.write("releases/Unreleased.md", "- Algo.\n")
+        self.assertRefused("escreva-as em update-notes/Unreleased.json", self.check, "v0.2.0-beta.1")
+
+    def test_notas_do_popup_precisam_dos_tres_idiomas_com_os_mesmos_itens(self):
+        read = lambda: release.read_update_notes(self.root, v("0.1.0"))  # noqa: E731
+        self.write("update-notes/v0.1.0.json", "{")
+        self.assertRefused("não é um JSON válido", read)
+        self.write("update-notes/v0.1.0.json", '["Texto"]')
+        self.assertRefused("exatamente os idiomas pt, en, es", read)
+        self.write("update-notes/v0.1.0.json", '{"pt": ["Texto"], "en": ["Text"]}')
+        self.assertRefused("exatamente os idiomas", read)
+        self.write_update_notes("v0.1.0", fr=["Texte"])
+        self.assertRefused("exatamente os idiomas", read)
+        self.write_update_notes("v0.1.0", es=["Uno", "Dos"])
+        self.assertRefused("quantidades diferentes", read)
+
+    def test_limites_das_notas_do_popup(self):
+        read = lambda: release.read_update_notes(self.root, v("0.1.0"))  # noqa: E731
+        for items in ([], ["x"] * 9, "texto"):
+            with self.subTest(items=items):
+                self.write_update_notes("v0.1.0", pt=items)
+                self.assertRefused("uma lista de 1 a 8 itens", read)
+        for item in ("", " ", " texto", "duas\nlinhas", "a\u202eb", 3):
+            with self.subTest(item=item):
+                self.write_update_notes("v0.1.0", en=[item])
+                self.assertRefused("item inválido em 'en'", read)
+        self.write_update_notes("v0.1.0", es=["á" * 141])
+        self.assertRefused("mais de 140 caracteres", read)
+        self.write_update_notes("v0.1.0", es=["á" * 140])
+        self.assertEqual(["á" * 140], read()["es"])
+
+    def test_as_notas_do_popup_do_repositorio_sao_validas(self):
+        root = Path(release.__file__).resolve().parent.parent
+        folder = root / "update-notes"
+        if (folder / "Unreleased.json").read_text(encoding="utf-8").strip():
+            release.read_update_notes(root, v("0.0.0-beta.1"))
+        for path in folder.glob("v*.json"):
+            release.read_update_notes(root, Version.from_tag(path.stem))
+
+    # update-manifest
+
+    def write_apks(self, version: str) -> Path:
+        dist = self.root / "dist"
+        dist.mkdir()
+        for abi in release.APK_ABIS:
+            (dist / f"papo-mobile-{version}-{abi}.apk").write_bytes(f"apk {abi}".encode())
+        return dist
+
+    def test_o_manifesto_traz_a_versao_os_apks_e_as_notas(self):
+        dist = self.write_apks("0.1.0")
+        manifest = json.loads(release.update_manifest(self.root, "v0.1.0", dist))
+        self.assertEqual(("chat.papo.mobile", "0.1.0", 10099), (manifest["package"], manifest["version"], manifest["versionCode"]))
+        self.assertEqual(["arm64-v8a", "armeabi-v7a", "x86_64", "universal"], list(manifest["apks"]))
+        data = b"apk arm64-v8a"
+        self.assertEqual({"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}, manifest["apks"]["arm64-v8a"])
+        self.assertEqual({"pt": ["Canais de texto"], "en": ["Text channels"], "es": ["Canales de texto"]}, manifest["notes"])
+
+    def test_o_manifesto_de_um_beta_usa_as_notas_que_ainda_nao_sairam(self):
+        self.write_update_notes("Unreleased", pt=["Só no beta"])
+        manifest = json.loads(release.update_manifest(self.root, "v0.2.0-beta.1", self.write_apks("0.2.0-beta.1")))
+        self.assertEqual((20001, ["Só no beta"]), (manifest["versionCode"], manifest["notes"]["pt"]))
+
+    def test_o_manifesto_exige_todos_os_apks(self):
+        dist = self.write_apks("0.1.0")
+        (dist / "papo-mobile-0.1.0-x86_64.apk").unlink()
+        self.assertRefused("falta o APK papo-mobile-0.1.0-x86_64.apk", release.update_manifest, self.root, "v0.1.0", dist)
+
     # linha de comando
 
     def run_cli(self, *args: str):
@@ -270,6 +365,9 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(1, bad.returncode)
         self.assertIn("erro: a tag v9.9.9 não bate", bad.stderr)
         self.assertEqual("", bad.stdout)
+
+        manifest = self.run_cli("update-manifest", "v0.1.0", "--apks", str(self.write_apks("0.1.0")))
+        self.assertEqual((0, "0.1.0"), (manifest.returncode, json.loads(manifest.stdout)["version"]))
 
 
 if __name__ == "__main__":

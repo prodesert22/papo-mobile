@@ -855,20 +855,44 @@
 
     <!-- 0.11.0 · aviso de nova versão -->
     <string name="settings_update_check">Notify about new versions</string>
-    <string name="settings_update_check_body">At most once a day, the app asks GitHub whether there is a new version. Nothing from your account is sent, and the app does not download or install anything.</string>
+    <string name="settings_update_check_body">At most once an hour, the app asks GitHub whether there is a new version and gets its notes. Nothing from your account is sent, and the app only downloads and installs the version when you ask.</string>
     <string name="update_banner">Version %1$s available</string>
     <string name="update_banner_open">View</string>
     <string name="update_banner_dismiss">Dismiss the new version notice</string>
     <string name="rail_settings_update">App settings, there is a new version</string>
     <string name="about_section_update">Update</string>
     <string name="about_update_available">Version %1$s available</string>
-    <string name="about_update_open">Open the version page in the browser</string>
+    <string name="about_update_open">See what's new and update</string>
     <string name="about_update_current">There is no final version newer than yours.</string>
     <string name="about_update_failed">Could not check right now. Try again later.</string>
     <string name="about_update_checking">Checking…</string>
     <string name="about_update_check_now">Check now</string>
-    <string name="about_update_source">The check queries GitHub and sends nothing from your account.</string>
+    <string name="about_update_source">The check and the update use GitHub and send nothing from your account.</string>
     <string name="about_update_off">The new version notice is off, in App settings.</string>
+    <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
+    <string name="update_notes_language">en</string>
+    <string name="update_title">New version %1$s</string>
+    <string name="update_versions">You have version %1$s. %2$s download.</string>
+    <string name="update_notes_title">What's new</string>
+    <string name="update_hint">The app closes to update; open it again afterwards. The first time, Android asks you to allow installing from here.</string>
+    <string name="update_in_call">End the call to update.</string>
+    <string name="update_now">Update</string>
+    <string name="update_install">Install</string>
+    <string name="update_later">Not now</string>
+    <string name="update_loading">Getting what's new…</string>
+    <string name="update_downloading">Downloading… %1$d%</string>
+    <string name="update_ready">The update was downloaded and checked. Tap Install.</string>
+    <string name="update_confirming">Confirm the update on the Android screen. If it does not open, tap Install.</string>
+    <string name="update_problem_network">Could not download. Check the connection and try again.</string>
+    <string name="update_problem_unavailable">This version cannot be installed by the app yet. Try again later.</string>
+    <string name="update_problem_untrusted">This version's signature does not match the installed app's. The update was blocked for your safety.</string>
+    <string name="update_problem_corrupted">The downloaded file is not the expected one and was discarded. Nothing was installed.</string>
+    <string name="update_problem_storage">Could not save the update. Free up space on the device and try again.</string>
+    <string name="update_problem_cancelled">The update was cancelled. Nothing was installed.</string>
+    <string name="update_problem_blocked">This device blocked the installation. Nothing was installed.</string>
+    <string name="update_problem_developer">Android blocked the installation because it could not verify who develops the app. Nothing was installed.</string>
+    <string name="update_problem_incompatible">This version is not compatible with this device.</string>
+    <string name="update_problem_rejected">Android refused the update. Nothing was installed.</string>
 
     <!-- 0.11.0 · informações do servidor -->
     <string name="server_info_section">About the server</string>

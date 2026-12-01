@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -129,6 +130,7 @@ import chat.papo.mobile.ui.switcher.QuickSwitcherScreen
 import chat.papo.mobile.ui.switcher.QuickSwitcherViewModel
 import chat.papo.mobile.ui.theme.AccountTheme
 import chat.papo.mobile.ui.theme.PapoTheme
+import chat.papo.mobile.ui.update.UpdatePopup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -356,6 +358,21 @@ private fun Unlocked(
     ReopenChatOnReturn(session, panel, navController, openChat)
     // Só com uma conta: sem ela ainda não há do que avisar, e a primeira tela é a de entrar no servidor.
     if (notificationPrompt != null && accounts.isNotEmpty()) NotificationPermissionExplainer(notificationPrompt)
+    graph.updater?.let { updater ->
+        val inCall by session.busy.collectAsStateWithLifecycle()
+        val inPip by graph.inPip.collectAsStateWithLifecycle()
+        val explaining = notificationPrompt?.explaining?.collectAsStateWithLifecycle()?.value == true
+        val entry by navController.currentBackStackEntryAsState()
+        UpdatePopup(
+            updates = graph.updates,
+            updater = updater,
+            installedVersion = appVersion,
+            inCall = inCall,
+            // Sozinho, só por cima da tela principal, e não junto da explicação das notificações.
+            canPrompt = accounts.isNotEmpty() && !inPip && !explaining && entry?.destination?.hasRoute<HomeRoute>() == true,
+            shown = !inPip,
+        )
+    }
 
     // Uma tela nova entra deslizando da borda direita por cima da anterior, que fica parada embaixo, e sai pelo mesmo
     // caminho. No gesto de voltar nada se mexe enquanto o dedo está na tela: a saída só desliza depois que a volta é
@@ -401,6 +418,7 @@ private fun Unlocked(
                             onSwitch = { navController.navigate(SwitcherRoute()) },
                             onAppSettings = { navController.navigate(SettingsRoute()) },
                             updates = graph.updates,
+                            onOpenUpdate = graph.updater?.let { it::open },
                             content = { account ->
                                 sessions[account.id]?.let { accountSession ->
                                     Column {
@@ -614,7 +632,13 @@ private fun Unlocked(
 
         // ---- 0.9.0 · item 14: sobre e licenças (onda 2: Sobre da trilha A, Licenças da trilha D) ----
         composable<AboutRoute> {
-            AboutScreen(graph.build, graph.updates, onLicenses = { navController.navigate(LicensesRoute) }, onBack = { navController.popBackStack() })
+            AboutScreen(
+                graph.build,
+                graph.updates,
+                onOpenUpdate = graph.updater?.let { it::open },
+                onLicenses = { navController.navigate(LicensesRoute) },
+                onBack = { navController.popBackStack() },
+            )
         }
         composable<LicensesRoute> {
             LicensesScreen(readDefinitions = graph::readLibraryDefinitions, onBack = { navController.popBackStack() })

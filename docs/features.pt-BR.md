@@ -104,8 +104,26 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   pergunta ao GitHub qual é a última release do projeto quando você abre o app
   ou ele volta do segundo plano, no máximo uma vez por hora; esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
-  configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
-  a página da release no navegador; não baixa nem instala nada.
+  configurações do app, desliga o aviso, e aí nenhum pedido é feito.
+- A versão nova abre num popup com notas curtas no idioma do app. Ele abre
+  sozinho uma vez por versão, por cima da tela principal e nunca numa chamada; a
+  faixa e "Sobre o Papo Mobile" o abrem de novo. Nada é baixado até você tocar
+  em "Atualizar": aí o app baixa o APK do seu celular (com o progresso, e dá
+  para cancelar) e o Android pede a sua confirmação. Na primeira vez, o Android
+  também pede para permitir que o Papo instale apps (no Android 11, permitir
+  fecha o app: volte, e o Android ainda oferece a instalação). O app fecha para
+  atualizar; abra-o de novo depois. Numa chamada não dá para começar nem instalar uma
+  atualização. Deixe o app aberto enquanto ele baixa: se o download terminar com
+  o app fora da tela, ou depois de uma chamada começar, ele espera você tocar em
+  "Instalar".
+- Uma atualização só segue se vier do projeto: o app só baixa das releases do
+  projeto no GitHub, só mostra as notas e baixa o APK se os dados da versão
+  estiverem assinados com a mesma chave do app instalado, e só instala o APK
+  exato que está neles. Depois, o Android também confere a assinatura do APK. O
+  APK vai direto para a sessão de instalação do Android, nunca para um arquivo
+  do app. Cancelar na tela do Android o descarta, e tentar de novo o baixa outra
+  vez. Isso vale para as atualizações feitas pelo app, não para os APKs que você
+  instala por conta própria.
 
 ## Mensagens
 

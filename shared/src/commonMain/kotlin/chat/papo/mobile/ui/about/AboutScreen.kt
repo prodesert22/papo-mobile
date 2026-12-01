@@ -111,10 +111,11 @@ private sealed interface LinkNotice {
 /**
  * Sobre o Papo Mobile: versão e build (com a opção de copiá-los), links do projeto, o aviso e o texto da licença
  * (AGPL-3.0, §5(d)), o desenvolvedor e as licenças de terceiros ([onLicenses]). Os links abrem fora do app, pelo filtro da
- * regra 6. O único pedido de rede da tela é o "Verificar agora" do aviso de nova versão ([updates]), que vai ao GitHub.
+ * regra 6. O único pedido de rede da tela é o "Verificar agora" do aviso de nova versão ([updates]), que vai ao GitHub; a
+ * versão nova abre o popup dela ([onOpenUpdate]; null onde o app não se atualiza).
  */
 @Composable
-fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onLicenses: () -> Unit, onBack: () -> Unit) {
+fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onOpenUpdate: ((String) -> Unit)?, onLicenses: () -> Unit, onBack: () -> Unit) {
     val platformUi = LocalPlatformUi.current
     val clipboard = LocalClipboardManager.current
     val appName = stringResource(Res.string.about_name)
@@ -169,7 +170,7 @@ fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onLicenses: () -> Unit, 
         }
 
         SettingsSectionTitle(stringResource(Res.string.about_section_update))
-        UpdateSection(updateState, onOpen = openUrl, onCheckNow = updates::checkNow)
+        UpdateSection(updateState, onOpen = onOpenUpdate, onCheckNow = updates::checkNow)
 
         SettingsSectionTitle(stringResource(Res.string.about_section_project))
         LinkRow(Icons.Filled.Code, Res.string.about_link_source, AboutLink.Source, open)
@@ -216,11 +217,11 @@ fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onLicenses: () -> Unit, 
 }
 
 /**
- * O aviso de nova versão na tela Sobre: a versão nova com o botão que abre a página dela, o resultado da última consulta
+ * O aviso de nova versão na tela Sobre: a versão nova com o botão que abre o popup dela, o resultado da última consulta
  * e o "Verificar agora". Com o aviso desligado não há consulta, e a tela só diz isso.
  */
 @Composable
-private fun UpdateSection(state: UpdateState, onOpen: (String) -> Unit, onCheckNow: () -> Unit) {
+private fun UpdateSection(state: UpdateState, onOpen: ((String) -> Unit)?, onCheckNow: () -> Unit) {
     if (!state.enabled) {
         Text(
             stringResource(Res.string.about_update_off),
@@ -230,12 +231,13 @@ private fun UpdateSection(state: UpdateState, onOpen: (String) -> Unit, onCheckN
         )
         return
     }
-    state.update?.let { update ->
+    val update = state.update
+    if (update != null && onOpen != null) {
         SettingsItem(
             Icons.Filled.SystemUpdate,
             stringResource(Res.string.about_update_available, update.version),
             stringResource(Res.string.about_update_open),
-            onClick = { onOpen(update.url) },
+            onClick = { onOpen(update.version) },
         )
     }
     val status = when {

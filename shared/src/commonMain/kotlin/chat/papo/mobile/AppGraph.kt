@@ -98,7 +98,9 @@ import chat.papo.mobile.security.MasterKeyStore
 import chat.papo.mobile.security.NotificationPrivacy
 import chat.papo.mobile.security.UnlockedSession
 import chat.papo.mobile.security.WebPlayerData
+import chat.papo.mobile.update.AppUpdater
 import chat.papo.mobile.update.UpdateCheck
+import chat.papo.mobile.update.UpdateInstaller
 import chat.papo.mobile.ui.theme.AppThemeStore
 import chat.papo.mobile.voice.CallManager
 import chat.papo.mobile.voice.CallNoticeTexts
@@ -179,6 +181,8 @@ class PlatformDeps(
     val notificationCacheStore: NotificationCacheStore? = null,
     /** Reduz as imagens que o cache das notificações guarda; null junto com [notificationCacheStore]. */
     val avatarShrinker: AvatarShrinker? = null,
+    /** Instala uma versão nova do app; null onde a plataforma não deixa, e então o aviso de versão nova não aparece. */
+    val updateInstaller: UpdateInstaller? = null,
 )
 
 /** Os textos da notificação da chamada, de `strings.xml`: o serviço da plataforma não tem texto de interface (regra 10). */
@@ -309,6 +313,24 @@ class AppGraph(private val platform: PlatformDeps) {
      * Não depende da sessão: a consulta roda também com o app bloqueado.
      */
     val updates = UpdateCheck(platform.httpEngine, platform.prefs, platform.build.versionName, scope, platform.dispatchers.io)
+
+    /**
+     * Baixa e instala a versão que [updates] acha; null onde a plataforma não instala. Também tem um cliente HTTP próprio, que
+     * este grafo fecha em [close], e não depende da sessão: só olha se há uma aberta, para não abrir a confirmação do sistema
+     * por cima da tela de bloqueio nem no meio de uma chamada.
+     */
+    val updater: AppUpdater? = platform.updateInstaller?.let { installer ->
+        AppUpdater(
+            engine = platform.httpEngine,
+            installer = installer,
+            installedCode = platform.build.versionCode,
+            scope = scope,
+            io = platform.dispatchers.io,
+            enabled = { updates.state.value.enabled },
+            inCall = { currentSession()?.busy?.value == true },
+            onScreen = { visible && currentSession() != null },
+        )
+    }
 
     /**
      * O cliente das imagens de avatar de CDNs fora do servidor, de uma lista fixa (ver [ExternalAvatarClient]): um só para todas as
@@ -474,9 +496,10 @@ class AppGraph(private val platform: PlatformDeps) {
         if (lockHolds == 0) lock.onBackground()
     }
 
-    /** Encerra o que este grafo abriu fora das sessões: a consulta de versão, o cliente das imagens externas e o escopo. O app Android o deixa viver até o processo acabar. */
+    /** Encerra o que este grafo abriu fora das sessões: a consulta de versão, o atualizador, o cliente das imagens externas e o escopo. O app Android o deixa viver até o processo acabar. */
     fun close() {
         updates.close()
+        updater?.close()
         externalAvatars.close()
         platform.background?.close()
         scope.cancel()

@@ -6,6 +6,10 @@ ou `vX.Y.Z-beta.N` só vira release quando bate com esse valor e as notas
 existem: versões finais têm `releases/vX.Y.Z.md`; betas não têm arquivo e saem
 com o conteúdo de `releases/Unreleased.md`.
 
+O popup de atualização do app mostra outras notas, curtas e em três idiomas, que
+ficam em `update-notes/` (`vX.Y.Z.json`, ou `Unreleased.json` num beta). Elas e o
+hash de cada APK formam o `update.json` da release, que o CI assina.
+
 Uso (a partir da raiz do repositório):
     tools/release.py version                   versão declarada
     tools/release.py version-code [VERSÃO]     versionCode do Android
@@ -14,11 +18,14 @@ Uso (a partir da raiz do repositório):
     tools/release.py previous TAG              tag usada no link de comparação
     tools/release.py title TAG                 título da release
     tools/release.py notes TAG --repo DONO/NOME   corpo da release
+    tools/release.py update-manifest TAG --apks PASTA   o update.json, a partir dos APKs da release
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import posixpath
 import re
 import subprocess
@@ -29,6 +36,17 @@ from pathlib import Path
 APP_NAME = "Papo Mobile"
 VERSION_KEY = "papo.version"
 UNRELEASED = "Unreleased.md"
+
+PACKAGE = "chat.papo.mobile"
+# Os APKs de cada release, na ordem do update.json; o app escolhe pela arquitetura do aparelho.
+APK_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "universal")
+
+# As notas curtas do popup do app, uma lista por idioma da interface.
+UPDATE_NOTES = "update-notes"
+UPDATE_NOTES_UNRELEASED = "Unreleased.json"
+UPDATE_NOTES_LANGUAGES = ("pt", "en", "es")
+UPDATE_NOTES_MAX_ITEMS = 8
+UPDATE_NOTES_MAX_LENGTH = 140
 
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
 # Links Markdown que não são absolutos nem âncoras da própria página.
@@ -133,6 +151,39 @@ def final_notes(root: Path, version: Version) -> str:
     return body
 
 
+def update_notes_path(root: Path, version: Version) -> Path:
+    """O arquivo das notas do popup de [version]: o da versão final, ou o que ainda não saiu, num beta."""
+    name = UPDATE_NOTES_UNRELEASED if version.is_beta else f"{version.tag}.json"
+    return root / UPDATE_NOTES / name
+
+
+def read_update_notes(root: Path, version: Version) -> dict[str, list[str]]:
+    """As notas do popup de [version], conferidas: os mesmos itens, curtos e de uma linha, em todos os idiomas."""
+    path = update_notes_path(root, version)
+    label = f"{UPDATE_NOTES}/{path.name}"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if not text.strip():
+        raise ReleaseError(f"faltam as notas do popup de atualização: escreva-as em {label}")
+    try:
+        notes = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ReleaseError(f"{label} não é um JSON válido: {error}") from error
+    if not isinstance(notes, dict) or set(notes) != set(UPDATE_NOTES_LANGUAGES):
+        raise ReleaseError(f"{label} precisa ter exatamente os idiomas {', '.join(UPDATE_NOTES_LANGUAGES)}")
+    for language in UPDATE_NOTES_LANGUAGES:
+        items = notes[language]
+        if not isinstance(items, list) or not 1 <= len(items) <= UPDATE_NOTES_MAX_ITEMS:
+            raise ReleaseError(f"{label}: {language!r} precisa ser uma lista de 1 a {UPDATE_NOTES_MAX_ITEMS} itens")
+        for item in items:
+            if not isinstance(item, str) or not item or item != item.strip() or not item.isprintable():
+                raise ReleaseError(f"{label}: item inválido em {language!r}: {item!r} (um texto de uma linha, sem espaços nas pontas)")
+            if len(item) > UPDATE_NOTES_MAX_LENGTH:
+                raise ReleaseError(f"{label}: item com mais de {UPDATE_NOTES_MAX_LENGTH} caracteres em {language!r}: {item!r}")
+    if len({len(notes[language]) for language in UPDATE_NOTES_LANGUAGES}) != 1:
+        raise ReleaseError(f"{label}: os idiomas têm quantidades diferentes de itens; traduza todos")
+    return {language: notes[language] for language in UPDATE_NOTES_LANGUAGES}
+
+
 # Git
 
 
@@ -177,11 +228,19 @@ def check_notes(root: Path, version: Version) -> None:
             raise ReleaseError(
                 f"um beta sai com o conteúdo de releases/{UNRELEASED}, que está vazio: registre nele o que mudou"
             )
+        read_update_notes(root, version)
         return
     final_notes(root, version)
     if pending:
         raise ReleaseError(
             f"releases/{UNRELEASED} ainda tem mudanças: mova-as para releases/{version.tag}.md e deixe-o vazio"
+        )
+    read_update_notes(root, version)
+    pending_update = root / UPDATE_NOTES / UPDATE_NOTES_UNRELEASED
+    if pending_update.exists() and pending_update.read_text(encoding="utf-8").strip():
+        raise ReleaseError(
+            f"{UPDATE_NOTES}/{UPDATE_NOTES_UNRELEASED} ainda tem notas: mova-as para "
+            f"{UPDATE_NOTES}/{version.tag}.json e deixe-o vazio"
         )
 
 
@@ -269,6 +328,30 @@ def notes(root: Path, tag: str, repo: str, tags: list[Version]) -> str:
     return f"{absolute_links(body, repo, tag)}\n\n**Full changelog**: {link}\n"
 
 
+def update_manifest(root: Path, tag: str, apks: Path) -> str:
+    """
+    O `update.json` da release: o que o app confere antes de atualizar (a versão e o tamanho e o SHA-256 de cada
+    APK) e as notas do popup. Os APKs são lidos de [apks], com o nome da release. Quem o assina é o `SignUpdate.java`.
+    """
+    version = Version.from_tag(tag)
+    files = {}
+    for abi in APK_ABIS:
+        path = apks / f"papo-mobile-{version}-{abi}.apk"
+        if not path.is_file():
+            raise ReleaseError(f"falta o APK {path.name} em {apks}")
+        with path.open("rb") as apk:
+            digest = hashlib.file_digest(apk, "sha256").hexdigest()
+        files[abi] = {"size": path.stat().st_size, "sha256": digest}
+    manifest = {
+        "package": PACKAGE,
+        "version": str(version),
+        "versionCode": version.code,
+        "apks": files,
+        "notes": read_update_notes(root, version),
+    }
+    return json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+
+
 # Linha de comando
 
 
@@ -289,6 +372,9 @@ def main(argv: list[str] | None = None) -> int:
     body = commands.add_parser("notes")
     body.add_argument("tag")
     body.add_argument("--repo", required=True)
+    manifest = commands.add_parser("update-manifest")
+    manifest.add_argument("tag")
+    manifest.add_argument("--apks", type=Path, required=True, help="pasta com os APKs da release")
     args = parser.parse_args(argv)
     root: Path = args.root
 
@@ -313,6 +399,8 @@ def main(argv: list[str] | None = None) -> int:
             print("true" if Version.from_tag(args.tag).is_beta else "false")
         elif args.command == "notes":
             sys.stdout.write(notes(root, args.tag, args.repo, released_versions(root)))
+        elif args.command == "update-manifest":
+            sys.stdout.write(update_manifest(root, args.tag, args.apks))
     except ReleaseError as error:
         print(f"erro: {error}", file=sys.stderr)
         return 1
