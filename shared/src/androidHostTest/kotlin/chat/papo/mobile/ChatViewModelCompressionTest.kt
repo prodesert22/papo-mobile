@@ -46,14 +46,21 @@ private const val MIB = 1024L * 1024
 /** A compressão dos vídeos do compositor: a troca pelo resultado, a fila, o cancelamento, a falha e quem solta a memória. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelCompressionTest {
-    private val engine = MockEngine { request ->
-        val path = request.url.encodedPath
-        fun json(text: String) = respond(text, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-        when {
-            path.endsWith("/messages") -> json(
-                """{"messages":[{"id":"m1","channel_id":"c1","author_id":"u1","content":"oi","created_at":"2026-01-01T00:00:01Z"}],"has_more":false}""",
-            )
-            else -> respond("", HttpStatusCode.NoContent)
+    /**
+     * O motor responde na thread do teste. A conversa pede as mensagens e as fixadas ao abrir, e estes testes não as esperam:
+     * de outra thread, a resposta retomaria o Main depois do fim do teste, enquanto o [tearDown] o troca.
+     */
+    private fun TestScope.engine() = MockEngine.create {
+        dispatcher = StandardTestDispatcher(testScheduler)
+        addHandler { request ->
+            val path = request.url.encodedPath
+            fun json(text: String) = respond(text, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            when {
+                path.endsWith("/messages") -> json(
+                    """{"messages":[{"id":"m1","channel_id":"c1","author_id":"u1","content":"oi","created_at":"2026-01-01T00:00:01Z"}],"has_more":false}""",
+                )
+                else -> respond("", HttpStatusCode.NoContent)
+            }
         }
     }
 
@@ -89,7 +96,7 @@ class ChatViewModelCompressionTest {
 
     private fun TestScope.viewModel(): ChatViewModel {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val session = TestResources.session(engine, this)
+        val session = TestResources.session(engine(), this)
         return ViewModelProvider.create(store, viewModelFactory { initializer { ChatViewModel(session, "c1") } })[ChatViewModel::class]
     }
 
