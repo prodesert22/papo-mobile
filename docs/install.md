@@ -29,10 +29,10 @@ the Android SDK build tools) on the APK. The certificate's SHA-256 must be:
 
 ## Update
 
-After version 0.12.3, the app updates itself: when a new version is out, a popup
+Since version 0.13.0, the app updates itself: when a new version is out, a popup
 shows what changed, and **Atualizar** downloads and installs it. The first time,
 Android asks you to allow installing apps from Papo. Version 0.12.3 and earlier
-only show a link: install the next version by hand, over the one you have, and
+only show a link: install the newest version by hand, over the one you have, and
 your data stays.
 
 The app refuses an update that is not signed like the installed one. A build you

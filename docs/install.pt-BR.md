@@ -30,10 +30,10 @@ SHA-256 do certificado tem de ser:
 
 ## Atualizar
 
-Depois da versão 0.12.3, o app se atualiza: quando sai uma versão nova, um popup
+Desde a versão 0.13.0, o app se atualiza: quando sai uma versão nova, um popup
 mostra o que mudou, e **Atualizar** a baixa e instala. Na primeira vez, o Android
 pede para permitir que o Papo instale apps. A versão 0.12.3 e as anteriores só
-mostram um link: instale a próxima versão por conta própria, por cima da que você
+mostram um link: instale a versão mais nova por conta própria, por cima da que você
 tem, e os seus dados ficam.
 
 O app recusa uma atualização que não esteja assinada como o instalado. Uma versão
