@@ -1338,4 +1338,27 @@
     <string name="profile_banner_loading">Loading the banner</string>
     <string name="msg_save_video">Download video</string>
     <string name="msg_share_video">Share video</string>
+
+    <!-- compressão de vídeo nos anexos -->
+    <string name="attach_compress">Compress</string>
+    <string name="attach_compress_all">Compress all</string>
+    <string name="attach_compress_all_title">Compress all videos</string>
+    <string name="attach_compress_all_note">The size applies to each video. Those already smaller stay as they are.</string>
+    <string name="attach_compress_all_smaller">already smaller</string>
+    <string name="attach_compress_title">Compress to at most</string>
+    <string name="attach_compress_option">%1$d MB</string>
+    <string name="attach_compress_smaller">already smaller</string>
+    <string name="attach_compress_too_long">too long</string>
+    <string name="attach_compress_restore">Original (%1$s)</string>
+    <string name="attach_compress_sizes">%1$s → %2$s</string>
+    <string name="attach_compress_waiting">Waiting</string>
+    <string name="attach_compress_running">Compressing: %1$d%</string>
+    <string name="attach_compress_cancel">Cancel compression</string>
+    <string name="attach_compress_cancel_all">Cancel all</string>
+    <string name="attach_compress_in_call">Compression unavailable during a call</string>
+    <string name="attach_compress_failed">Could not compress it.</string>
+    <string name="attach_compress_failed_fit">Too long for that size.</string>
+    <string name="attach_compress_failed_memory">Out of memory: send or remove another video.</string>
+    <string name="attach_compress_needed_file">“%1$s” is over %2$s MB. Compress or remove the video to send.</string>
+    <string name="attach_compress_needed_total">The files are over %1$s MB together. Compress the videos or remove a file to send.</string>
 </resources>

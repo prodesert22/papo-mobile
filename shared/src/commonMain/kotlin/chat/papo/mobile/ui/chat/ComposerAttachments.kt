@@ -66,8 +66,11 @@ import chat.papo.mobile.chat.isVisualMedia
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.media.CameraItem
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.CompressionState
 import chat.papo.mobile.media.cameraItem
 import chat.papo.mobile.media.carriesLocation
+import chat.papo.mobile.media.compressible
+import chat.papo.mobile.media.source
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.attach_badge_gif
 import chat.papo.mobile.resources.attach_file
@@ -254,19 +257,29 @@ private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
 
 /**
  * Os arquivos escolhidos e ainda não enviados, numa fileira que rola: prévia de 72 dp para foto e vídeo, nome e tamanho
- * para o resto. Tocar na prévia de uma imagem chama [onOpen], que a mostra inteira.
+ * para o resto. Tocar na prévia de uma imagem chama [onOpen], que a mostra inteira. A de um vídeo traz um selo com o tamanho e
+ * abre o que [compression] faz com ele, e acima da fileira fica o que vale para todos ([CompressionHeader]); [compressions] diz em que
+ * ponto está cada um.
  */
 @Composable
-internal fun AttachmentTray(files: List<OutgoingFile>, onRemove: (OutgoingFile) -> Unit, onOpen: (OutgoingFile) -> Unit) {
+internal fun AttachmentTray(
+    files: List<OutgoingFile>,
+    compressions: Map<OutgoingFile, CompressionState>,
+    compression: CompressionActions,
+    onRemove: (OutgoingFile) -> Unit,
+    onOpen: (OutgoingFile) -> Unit,
+) {
     if (files.isEmpty()) return
+    CompressionHeader(files, compressions, compression)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         files.forEach { file ->
-            key(file) {
+            // O vídeo comprimido continua no cartão do original, com a mesma prévia.
+            key(file.source) {
                 if (file.isVisualMedia() && !file.unavailable) {
-                    PictureCard(file, onRemove = { onRemove(file) }, onOpen = { onOpen(file) })
+                    PictureCard(file, compressions[file], compression, onRemove = { onRemove(file) }, onOpen = { onOpen(file) })
                 } else {
                     FileCard(file, onRemove = { onRemove(file) })
                 }
@@ -295,12 +308,18 @@ internal fun AttachmentProblem.text(): String = when (this) {
 
 /** Foto ou vídeo: a prévia reduzida, com o selo GIF e o ✕ por cima, e, quando a foto traz a localização, o aviso ao lado. */
 @Composable
-private fun PictureCard(file: OutgoingFile, onRemove: () -> Unit, onOpen: () -> Unit) {
+private fun PictureCard(
+    file: OutgoingFile,
+    compressionState: CompressionState?,
+    compression: CompressionActions,
+    onRemove: () -> Unit,
+    onOpen: () -> Unit,
+) {
     val previewPx = with(LocalDensity.current) { PREVIEW_SIZE.roundToPx() }
-    val image by rememberPreview(file, previewPx)
+    val image by rememberPreview(file.source, previewPx)
     val hasLocation by produceState(false, file) { value = withContext(Dispatchers.Default) { file.carriesLocation() } }
     Row(Modifier.height(PREVIEW_SIZE).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        // O ✕ está dentro da caixa e recebe o toque antes dela; só a imagem tem o que mostrar inteiro (o vídeo segue como está).
+        // O ✕ está dentro da caixa e recebe o toque antes dela: tocar no resto mostra a imagem inteira ou abre a compressão do vídeo.
         val openLabel = stringResource(Res.string.attach_preview_open)
         val open = if (file.isImage()) Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen) else Modifier
         Box(Modifier.size(PREVIEW_SIZE).then(open)) {
@@ -316,6 +335,7 @@ private fun PictureCard(file: OutgoingFile, onRemove: () -> Unit, onOpen: () -> 
                 )
             }
             if (file.isGif()) GifBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
+            if (file.compressible) VideoCompressionOverlay(file, compressionState, compression, Modifier.matchParentSize())
             RemoveButton(onRemove, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         if (hasLocation) {
@@ -357,7 +377,7 @@ private fun GifBadge(modifier: Modifier) {
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         color = Color.White,
-        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(SCRIM).padding(horizontal = 4.dp, vertical = 1.dp),
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(PreviewScrim).padding(horizontal = 4.dp, vertical = 1.dp),
     )
 }
 
@@ -366,14 +386,15 @@ private fun GifBadge(modifier: Modifier) {
 private fun RemoveButton(onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(Res.string.chat_remove_attachment)
     Box(
-        modifier.size(28.dp).clip(CircleShape).background(SCRIM).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        modifier.size(28.dp).clip(CircleShape).background(PreviewScrim).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Filled.Close, contentDescription = label, modifier = Modifier.size(16.dp), tint = Color.White)
     }
 }
 
-private val SCRIM = Color.Black.copy(alpha = 0.55f)
+/** O fundo do que fica por cima de uma prévia, que pode ter qualquer cor. */
+internal val PreviewScrim = Color.Black.copy(alpha = 0.55f)
 
 /** A prévia de [file] em [px]; esta função é a dona da imagem e a fecha ao trocar ou sair da composição. */
 @Composable

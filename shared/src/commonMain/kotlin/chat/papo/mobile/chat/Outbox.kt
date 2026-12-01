@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -152,6 +153,9 @@ fun matchPending(
  * [PendingStatus.Queued] guardado nunca ter saído de fato, o disco já diz "saindo" antes de o primeiro byte
  * de uma mensagem sair (ver [send]). Nada sai antes de [restore] terminar, para a ordem dos canais valer.
  *
+ * A fila é a dona dos arquivos das mensagens dela: solta a memória de cada um ([OutgoingFile.release]) quando a mensagem sai
+ * da fila, ou quando a sessão acaba. Se ela sai com o envio ainda lendo os arquivos, espera o envio terminar.
+ *
  * Use da thread da sessão, como o resto do [ChatStore]; só o progresso do envio chega de outra.
  */
 class Outbox(
@@ -172,6 +176,11 @@ class Outbox(
 
     /** Vale quando a fila do disco já foi lida; sem [store] não há o que esperar. */
     private val restored = CompletableDeferred<Unit>().also { if (store == null) it.complete(Unit) }
+
+    init {
+        // Roda depois que todo envio do escopo terminou: ninguém mais lê os arquivos do que ficou na fila.
+        scope.coroutineContext[Job]?.invokeOnCompletion { _pending.value.forEach { it.releaseFiles() } }
+    }
 
     /**
      * Devolve à fila as mensagens que a sessão anterior deixou no disco, antes das que o usuário já mandou nesta,
@@ -274,9 +283,14 @@ class Outbox(
     }
 
     private fun remove(localId: String) {
+        val entry = find(localId) ?: return
         _pending.update { list -> list.filterNot { it.localId == localId } }
         persist()
+        // Saindo ainda (o tempo real a confirmou antes da resposta): o envio pode estar lendo os arquivos, e [send] os solta no fim.
+        if (localId !in flights) entry.releaseFiles()
     }
+
+    private fun PendingMessage.releaseFiles() = uploads.forEach { it.release() }
 
     /** Entrega a fila ao disco. Só depois de [restore]: antes, ela não tem o que o disco guarda e o apagaria. */
     private fun persist() {
@@ -337,6 +351,7 @@ class Outbox(
             update(id) { it.copy(status = status, progress = null) }
         } finally {
             flights.remove(id)
+            if (find(id) == null) entry.releaseFiles()
         }
     }
 

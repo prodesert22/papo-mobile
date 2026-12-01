@@ -53,6 +53,12 @@ class MembersViewModelTest {
         fixture.session.api.dms()
     }
 
+    /**
+     * Espera a leitura dos cargos que abrir a folha começou. Sem isso ela termina depois do teste, de outra thread, e retoma o
+     * Main enquanto o [tearDown] o troca: o próximo teste, ou este, falha com "Dispatchers.Main is used concurrently".
+     */
+    private suspend fun rolesRead(fixture: Fixture) = TestResources.waitUntil { fixture.vm.state.value.roles is RolesLoad.Ready }
+
     private fun AdminTestServer.modWith(permissions: String) {
         r1Permissions = permissions
     }
@@ -125,6 +131,7 @@ class MembersViewModelTest {
 
         assertNull(fixture.vm.state.value.selected)
         assertNull(fixture.vm.state.value.confirm)
+        rolesRead(fixture)
     }
 
     // Cargos
@@ -334,6 +341,7 @@ class MembersViewModelTest {
         fixture.vm.askBan()
 
         assertNull(fixture.vm.state.value.confirm)
+        rolesRead(fixture)
     }
 
     @Test
@@ -345,6 +353,7 @@ class MembersViewModelTest {
         fixture.vm.askBan()
 
         assertNull(fixture.vm.state.value.confirm)
+        rolesRead(fixture)
     }
 
     @Test
@@ -355,6 +364,7 @@ class MembersViewModelTest {
         fixture.vm.askBan()
 
         assertNull(fixture.vm.state.value.confirm)
+        rolesRead(fixture)
     }
 
     @Test
