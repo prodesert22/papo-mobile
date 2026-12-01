@@ -4,7 +4,6 @@ import chat.papo.mobile.core.ProjectRepository
 import chat.papo.mobile.security.AppPrefs
 import chat.papo.mobile.update.UpdateCheck
 import chat.papo.mobile.update.UpdateOutcome
-import chat.papo.mobile.update.trustedReleaseUrl
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -31,15 +30,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private val releasePage = "${ProjectRepository.RELEASES_URL}/tag/v0.11.0"
 private val hour = 60L * 60 * 1000
 
-private fun MockRequestHandleScope.release(tag: String, url: String? = releasePage, etag: String? = "\"e1\"") = respond(
-    content = buildString {
-        append("""{"id":1,"name":"Papo","draft":false,"prerelease":false,"tag_name":"$tag",""")
-        if (url != null) append(""""html_url":"$url",""")
-        append(""""body":"notas","assets":[]}""")
-    },
+private fun MockRequestHandleScope.release(tag: String, etag: String? = "\"e1\"") = respond(
+    content = """{"id":1,"name":"Papo","draft":false,"prerelease":false,"tag_name":"$tag","body":"notas","assets":[]}""",
     status = HttpStatusCode.OK,
     headers = buildList {
         add(HttpHeaders.ContentType to listOf("application/json"))
@@ -91,7 +85,6 @@ class UpdateCheckTest {
         updates.onForeground().join()
 
         assertEquals("0.11.0", state.update?.version)
-        assertEquals(releasePage, state.update?.url)
         assertEquals(state.update, state.banner)
         assertTrue(state.showDot)
         assertEquals(UpdateOutcome.Newer, state.outcome)
@@ -173,7 +166,6 @@ class UpdateCheckTest {
         assertEquals(2, requests.size)
         assertEquals("\"e1\"", requests[1].headers[HttpHeaders.IfNoneMatch])
         assertEquals("0.11.0", state.update?.version)
-        assertEquals(releasePage, state.update?.url)
         assertEquals(UpdateOutcome.Newer, state.outcome)
         // O ETag continua o mesmo: a próxima consulta o reenvia.
         now += 25 * hour
@@ -223,7 +215,7 @@ class UpdateCheckTest {
             { respond("", HttpStatusCode.Found) },
             { throw IOException("sem rede") },
             { respond("isto não é json", HttpStatusCode.OK) },
-            { respond("""{"html_url":"$releasePage"}""", HttpStatusCode.OK) },
+            { respond("""{"name":"Papo"}""", HttpStatusCode.OK) },
         )
         for (failure in failures) test {
             updates.onForeground().join()
@@ -436,7 +428,7 @@ class UpdateCheckTest {
         assertTrue(state.dismissed)
 
         now += 25 * hour
-        reply = { release("v0.11.1", url = "${ProjectRepository.RELEASES_URL}/tag/v0.11.1", etag = "\"e2\"") }
+        reply = { release("v0.11.1", etag = "\"e2\"") }
         updates.onForeground().join()
 
         assertEquals("0.11.1", state.banner?.version)
@@ -485,56 +477,30 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun enderecoQueNaoEDoRepositorioCaiNaPaginaDeReleases() {
-        val hostile = listOf(
-            "http://github.com/prodesert22/papo-mobile/releases/tag/v0.11.0",
-            "https://evil.example/prodesert22/papo-mobile/releases/tag/v0.11.0",
-            "https://github.com/outro/papo-mobile/releases/tag/v0.11.0",
-            "javascript:alert(1)",
-            "https://github.com.evil.example/prodesert22/papo-mobile/releases/tag/v0.11.0",
-            "https://github.com@evil.example/prodesert22/papo-mobile/releases/tag/v0.11.0",
-        )
-        for (url in hostile) test {
-            reply = { release("v0.11.0", url = url) }
+    fun oPopupAbreSozinhoUmaVezPorVersao() {
+        val prefs = FakePrefs()
+        test(prefs = prefs) {
+            assertNull(state.toPrompt)
             updates.onForeground().join()
+            assertEquals("0.11.0", state.toPrompt?.version)
 
-            assertEquals(ProjectRepository.RELEASES_URL, state.update?.url, url)
+            updates.markPrompted("0.11.0")
+            assertNull(state.toPrompt)
+            // A faixa e o ponto seguem as escolhas deles.
+            assertNotNull(state.banner)
+            assertTrue(state.showDot)
         }
-    }
+        test(prefs = prefs) {
+            // Nem abrir o app do zero o traz de volta; uma versão mais nova, sim.
+            updates.onOpened().join()
+            assertNull(state.toPrompt)
+            now += hour
+            reply = { release("v0.11.1", etag = "\"e2\"") }
+            updates.onForeground().join()
+            assertEquals("0.11.1", state.toPrompt?.version)
 
-    @Test
-    fun respostaSemEnderecoUsaAPaginaDeReleases() = test {
-        reply = { release("v0.11.0", url = null) }
-        updates.onForeground().join()
-
-        assertEquals("0.11.0", state.update?.version)
-        assertEquals(ProjectRepository.RELEASES_URL, state.update?.url)
-    }
-
-    @Test
-    fun soEnderecoHttpsDentroDoRepositorioPassa() {
-        val base = ProjectRepository.RELEASES_URL
-        assertEquals("$base/tag/v0.11.0", trustedReleaseUrl("$base/tag/v0.11.0"))
-        assertEquals("$base/", trustedReleaseUrl("$base/"))
-        val refused = listOf(
-            null,
-            "",
-            base,
-            "$base/tag/v0.11.0?x=1",
-            "$base/tag/v0.11.0#x",
-            "$base/tag/../../../evil",
-            "$base/tag/./v0.11.0",
-            "$base/tag/%2e%2e/%2e%2e/evil",
-            "$base/tag/v0.11.0 ",
-            " $base/tag/v0.11.0",
-            "$base/tag/v0.11.0\n",
-            "$base/tag/é",
-            "$base/tag/v0.11.0\\..\\x",
-            "HTTPS://github.com/${ProjectRepository.OWNER}/${ProjectRepository.NAME}/releases/tag/v0.11.0",
-            "https://github.com:443/${ProjectRepository.OWNER}/${ProjectRepository.NAME}/releases/tag/v0.11.0",
-            "https://github.com/${ProjectRepository.OWNER}/${ProjectRepository.NAME}-fork/releases/tag/v0.11.0",
-            "https://github.com/${ProjectRepository.OWNER}/${ProjectRepository.NAME}/issues/1",
-        )
-        for (url in refused) assertNull(trustedReleaseUrl(url), url)
+            updates.setEnabled(false)
+            assertNull(state.toPrompt)
+        }
     }
 }

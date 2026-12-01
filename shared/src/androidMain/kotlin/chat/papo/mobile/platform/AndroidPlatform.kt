@@ -98,6 +98,7 @@ fun createAndroidGraph(
             batteryExemption = AndroidBatteryExemption(app, activities),
             notificationCacheStore = AndroidNotificationCacheStore(app),
             avatarShrinker = AndroidAvatarShrinker(),
+            updateInstaller = AndroidUpdateInstaller(app, prefs, activities),
         ),
     )
     // O que ficou para outros aplicativos lerem (Compartilhar) e a foto que a câmera ainda escrevia não sobrevivem ao bloqueio

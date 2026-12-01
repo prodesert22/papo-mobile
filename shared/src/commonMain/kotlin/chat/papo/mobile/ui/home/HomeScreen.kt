@@ -101,6 +101,8 @@ fun HomeScreen(
     onAppSettings: () -> Unit,
     /** O aviso de nova versão: a faixa abaixo do cabeçalho da conta e o ponto no ícone de configurações. */
     updates: UpdateCheck,
+    /** Abre o popup de uma versão nova; null onde o app não se atualiza, e então a faixa não aparece. */
+    onOpenUpdate: ((String) -> Unit)?,
     content: @Composable (Account) -> Unit,
 ) {
     val updateState by updates.state.collectAsStateWithLifecycle()
@@ -119,7 +121,7 @@ fun HomeScreen(
             onSelect = { session.accounts.select(it.id) },
             onAdd = onAddServer,
             onSettings = onAppSettings,
-            settingsDot = updateState.showDot,
+            settingsDot = updateState.showDot && onOpenUpdate != null,
         )
         if (active != null) {
             Column(
@@ -147,7 +149,10 @@ fun HomeScreen(
                         error = true,
                     )
                 } else {
-                    updateState.banner?.let { UpdateBanner(it, onDismiss = updates::dismiss) }
+                    val update = updateState.banner
+                    if (update != null && onOpenUpdate != null) {
+                        UpdateBanner(update, onOpen = { onOpenUpdate(update.version) }, onDismiss = updates::dismiss)
+                    }
                     if (active.id in alerts) {
                         Notice(
                             title = stringResource(Res.string.security_alert_title),

@@ -24,6 +24,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!--
+        Atualização do app: a pessoa toca em "Atualizar", e o Android sempre pede a confirmação dela (e, na primeira vez, que
+        permita instalar por aqui). O app só instala por cima de si mesmo (AndroidUpdateInstaller).
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -142,6 +148,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!--
+            Recebe do sistema o andamento da instalação de uma versão nova do app. Não é exportado: só chega aqui o PendingIntent que
+            o app deu à sessão de instalação, e só a sessão em curso vale.
+        -->
+        <receiver
+            android:name="chat.papo.mobile.platform.UpdateStatusReceiver"
+            android:exported="false" />
 
         <!--
             Entrega a outros aplicativos o que o visualizador compartilha, direto da memória (sem arquivo em disco).

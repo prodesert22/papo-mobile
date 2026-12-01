@@ -855,20 +855,44 @@
 
     <!-- 0.11.0 · aviso de nova versão -->
     <string name="settings_update_check">Avisar de versiones nuevas</string>
-    <string name="settings_update_check_body">Como máximo una vez al día, la app pregunta a GitHub si hay una versión nueva. No se envía nada de tu cuenta, y la app no descarga ni instala nada.</string>
+    <string name="settings_update_check_body">Como máximo una vez por hora, la app pregunta a GitHub si hay una versión nueva y busca sus novedades. No se envía nada de tu cuenta, y la app solo descarga e instala la versión cuando lo pides.</string>
     <string name="update_banner">Versión %1$s disponible</string>
     <string name="update_banner_open">Ver</string>
     <string name="update_banner_dismiss">Descartar el aviso de versión nueva</string>
     <string name="rail_settings_update">Ajustes de la app, hay una versión nueva</string>
     <string name="about_section_update">Actualización</string>
     <string name="about_update_available">Versión %1$s disponible</string>
-    <string name="about_update_open">Abrir la página de la versión en el navegador</string>
+    <string name="about_update_open">Ver las novedades y actualizar</string>
     <string name="about_update_current">No hay una versión final más nueva que la tuya.</string>
     <string name="about_update_failed">No se pudo comprobar ahora. Inténtalo de nuevo más tarde.</string>
     <string name="about_update_checking">Comprobando…</string>
     <string name="about_update_check_now">Comprobar ahora</string>
-    <string name="about_update_source">La comprobación consulta GitHub y no envía nada de tu cuenta.</string>
+    <string name="about_update_source">La comprobación y la actualización usan GitHub y no envían nada de tu cuenta.</string>
     <string name="about_update_off">El aviso de versiones nuevas está desactivado, en Ajustes de la app.</string>
+    <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
+    <string name="update_notes_language">es</string>
+    <string name="update_title">Nueva versión %1$s</string>
+    <string name="update_versions">Tienes la versión %1$s. Descarga de %2$s.</string>
+    <string name="update_notes_title">Novedades</string>
+    <string name="update_hint">La app se cierra para actualizarse; después, ábrela de nuevo. La primera vez, Android te pide que permitas instalar desde aquí.</string>
+    <string name="update_in_call">Termina la llamada para actualizar.</string>
+    <string name="update_now">Actualizar</string>
+    <string name="update_install">Instalar</string>
+    <string name="update_later">Ahora no</string>
+    <string name="update_loading">Buscando las novedades…</string>
+    <string name="update_downloading">Descargando… %1$d%</string>
+    <string name="update_ready">La actualización se descargó y se comprobó. Toca Instalar.</string>
+    <string name="update_confirming">Confirma la actualización en la pantalla de Android. Si no se abre, toca Instalar.</string>
+    <string name="update_problem_network">No se pudo descargar. Comprueba la conexión e inténtalo de nuevo.</string>
+    <string name="update_problem_unavailable">Esta versión todavía no se puede instalar desde la app. Inténtalo de nuevo más tarde.</string>
+    <string name="update_problem_untrusted">La firma de esta versión no coincide con la de la app instalada. La actualización se bloqueó por tu seguridad.</string>
+    <string name="update_problem_corrupted">El archivo descargado no es el esperado y se descartó. No se instaló nada.</string>
+    <string name="update_problem_storage">No se pudo guardar la actualización. Libera espacio en el dispositivo e inténtalo de nuevo.</string>
+    <string name="update_problem_cancelled">La actualización se canceló. No se instaló nada.</string>
+    <string name="update_problem_blocked">Este dispositivo bloqueó la instalación. No se instaló nada.</string>
+    <string name="update_problem_developer">Android bloqueó la instalación porque no pudo verificar quién desarrolla la app. No se instaló nada.</string>
+    <string name="update_problem_incompatible">Esta versión no es compatible con este dispositivo.</string>
+    <string name="update_problem_rejected">Android rechazó la actualización. No se instaló nada.</string>
 
     <!-- 0.11.0 · informações do servidor -->
     <string name="server_info_section">Acerca del servidor</string>

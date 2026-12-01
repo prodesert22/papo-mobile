@@ -21,17 +21,15 @@ import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.update_banner
 import chat.papo.mobile.resources.update_banner_dismiss
 import chat.papo.mobile.resources.update_banner_open
-import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.update.AvailableUpdate
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * A faixa discreta de "Versão X disponível": "Ver" abre a página da release no navegador (o endereço já vem conferido
- * por `UpdateCheck`, e a plataforma ainda aplica a regra 6) e o X a dispensa para essa versão. O app não baixa nada.
+ * A faixa discreta de "Versão X disponível": "Ver" ([onOpen]) abre o popup com as novidades, de onde se atualiza, e o X a
+ * dispensa para essa versão.
  */
 @Composable
-internal fun UpdateBanner(update: AvailableUpdate, onDismiss: () -> Unit) {
-    val platformUi = LocalPlatformUi.current
+internal fun UpdateBanner(update: AvailableUpdate, onOpen: () -> Unit, onDismiss: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -44,8 +42,7 @@ internal fun UpdateBanner(update: AvailableUpdate, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            // Sem aplicativo que abra o link não há o que mostrar aqui; a tela Sobre tem o aviso e a cópia do endereço.
-            TextButton(onClick = { platformUi.openExternalUrl(update.url) }) { Text(stringResource(Res.string.update_banner_open)) }
+            TextButton(onClick = onOpen) { Text(stringResource(Res.string.update_banner_open)) }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.update_banner_dismiss), modifier = Modifier.size(20.dp))
             }
