@@ -153,19 +153,20 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
   regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
   mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
-- Comprima os vídeos anexados antes de enviar, um por um com o **Comprimir** ao
-  lado da prévia ou todos de uma vez com **Comprimir todos** (com dois vídeos ou
-  mais): escolha 8, 10, 20, 50 ou 100 MB, e cada vídeo fica com no máximo esse
-  tamanho. A opção que o vídeo já respeita fica desligada (em **Comprimir
-  todos**, a que todos já respeitam), e também a de um vídeo longo demais para
-  ela. Um vídeo acima de 100 MB, ou vídeos que juntos passam de 105 MB, podem
-  ser anexados e comprimidos ali; a mensagem só sai depois que tudo cabe nos
-  limites. Os vídeos são comprimidos um de cada vez, com progresso e cancelar, e
-  o cartão mostra o tamanho de antes e o de depois. Dá para escolher outro
-  tamanho, que parte sempre do vídeo original, ou voltar a ele. O resultado é um
-  MP4 (H.264 e AAC) de até 1080p, com menos resolução ou 30 quadros por segundo
-  quando o tamanho pede, sem a localização do original, e fica só na memória até
-  ser enviado, nunca no armazenamento do celular.
+- Comprima os vídeos anexados antes de enviar, um por um tocando na prévia (que
+  mostra o tamanho num selo) ou todos de uma vez com **Comprimir todos** (com
+  dois vídeos ou mais): escolha 8, 10, 20, 50 ou 100 MB, e cada vídeo fica com
+  no máximo esse tamanho. A opção que o vídeo já respeita fica desligada (em
+  **Comprimir todos**, a que todos já respeitam), e também a de um vídeo longo
+  demais para ela. Um vídeo acima de 100 MB, ou vídeos que juntos passam de 105
+  MB, podem ser anexados e comprimidos ali; a mensagem só sai depois que tudo
+  cabe nos limites. Os vídeos são comprimidos um de cada vez, com progresso e
+  cancelar; o selo passa a mostrar o tamanho novo com um ✓, e o de antes está no
+  menu. Dá para escolher outro tamanho, que parte sempre do vídeo original, ou
+  voltar a ele. O resultado é um MP4 (H.264 e AAC) de até 1080p, com menos
+  resolução ou 30 quadros por segundo quando o tamanho pede, sem a localização
+  do original, e fica só na memória até ser enviado, nunca no armazenamento do
+  celular.
 - Envie um embed pelo menu do clipe com **Embed**: uma tela com todas as
   partes de um cartão (título e o link dele, descrição, nome do site, cor,
   autor com link e ícone, até 25 campos lado a lado ou não, imagem ou miniatura

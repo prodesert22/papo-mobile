@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,12 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.MAX_ATTACHMENTS_TOTAL_MB
 import chat.papo.mobile.chat.MAX_ATTACHMENT_MB
@@ -93,7 +97,8 @@ private const val DISABLED_ALPHA = 0.38f
 
 /**
  * O que fica acima da fileira de anexos: com dois vídeos ou mais, **Comprimir todos** (ou **Cancelar todas**, enquanto algum é
- * comprimido), e, se os arquivos passam dos limites de uma mensagem, por que ela ainda não pode ser enviada.
+ * comprimido); por que uma compressão falhou (o selo vermelho diz qual vídeo); e, se os arquivos passam dos limites de uma
+ * mensagem, por que ela ainda não pode ser enviada.
  */
 @Composable
 internal fun CompressionHeader(
@@ -107,11 +112,11 @@ internal fun CompressionHeader(
     val running = compressions.values.any { it !is CompressionState.Failed }
     if (videos.size > 1) {
         var open by remember { mutableStateOf(false) }
-        Box(Modifier.padding(horizontal = 4.dp)) {
+        Box(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp)) {
             if (running) {
-                HeaderButton(stringResource(Res.string.attach_compress_cancel_all), enabled = true, onClick = actions.cancelAll)
+                HeaderButton(stringResource(Res.string.attach_compress_cancel_all), Icons.Filled.Stop, enabled = true, onClick = actions.cancelAll)
             } else {
-                HeaderButton(stringResource(Res.string.attach_compress_all), enabled = !actions.inCall) { open = true }
+                HeaderButton(stringResource(Res.string.attach_compress_all), Icons.Filled.Compress, enabled = !actions.inCall) { open = true }
                 PapoAnchoredCard(expanded = open, onDismissRequest = { open = false }) {
                     CompressionMenu(
                         title = stringResource(Res.string.attach_compress_all_title),
@@ -134,97 +139,141 @@ internal fun CompressionHeader(
         AttachmentProblem.TotalTooLarge -> stringResource(Res.string.attach_compress_needed_total, MAX_ATTACHMENTS_TOTAL_MB.toString())
         else -> null
     }
-    if (warning != null) {
+    val failures = compressions.values.filterIsInstance<CompressionState.Failed>().map { it.failure }.distinct()
+    for (text in failures.map { it.text() } + listOfNotNull(warning)) {
         Text(
-            warning,
+            text,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
         )
     }
 }
 
+/** Um botão discreto: letras pequenas e cor neutra. A área de toque é a mínima do sistema, maior que o desenho. */
 @Composable
-private fun HeaderButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled) {
-        Icon(Icons.Filled.Compress, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+private fun HeaderButton(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = color)
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
 
 /**
- * O lado direito do cartão de um vídeo: o tamanho (e o de antes, se ele foi comprimido) e **Comprimir**, que abre as opções.
- * Enquanto ele espera ou é comprimido, o progresso; aí o toque cancela.
+ * Por cima da prévia de um vídeo: um selo pequeno com o tamanho, e a prévia inteira abre as opções da compressão. Comprimido, o
+ * selo leva um ✓ e o tamanho novo (o de antes está no menu); se falhou, fica na cor de erro. Enquanto o vídeo espera ou é
+ * comprimido, a prévia escurece com o progresso, e o toque cancela.
  */
 @Composable
-internal fun VideoCompressionPane(file: OutgoingFile, state: CompressionState?, actions: CompressionActions, minHeight: Dp) {
+internal fun VideoCompressionOverlay(file: OutgoingFile, state: CompressionState?, actions: CompressionActions, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val busy = state is CompressionState.Waiting || state is CompressionState.Running
-    val enabled = busy || !actions.inCall
     val label = stringResource(if (busy) Res.string.attach_compress_cancel else Res.string.attach_compress)
-    Box {
-        Column(
-            Modifier
-                .width(148.dp)
-                .heightIn(min = minHeight)
-                .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { if (busy) actions.cancel(file) else open = true }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        ) {
-            when (state) {
-                is CompressionState.Waiting -> BusyLine(stringResource(Res.string.attach_compress_waiting), label)
-                is CompressionState.Running -> {
-                    BusyLine(stringResource(Res.string.attach_compress_running, state.percent()), label)
-                    LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
-                }
-                is CompressionState.Failed -> {
-                    PaneText(state.failure.text(), MaterialTheme.colorScheme.error, maxLines = 2)
-                    CompressLabel(enabled)
-                }
-                null -> {
-                    PaneText(sizes(file), MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (enabled) CompressLabel(true) else PaneText(stringResource(Res.string.attach_compress_in_call), MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val status = when (state) {
+        is CompressionState.Waiting -> stringResource(Res.string.attach_compress_waiting)
+        is CompressionState.Running -> stringResource(Res.string.attach_compress_running, state.percent())
+        is CompressionState.Failed -> state.failure.text()
+        null -> null
+    }
+    Box(
+        modifier
+            .clickable(role = Role.Button, onClickLabel = label) { if (busy) actions.cancel(file) else open = true }
+            .semantics { if (status != null) stateDescription = status },
+    ) {
+        if (busy) {
+            Box(Modifier.matchParentSize().background(PreviewScrim))
+            if (state is CompressionState.Running) {
+                CircularProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.align(Alignment.Center).size(26.dp),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                    strokeWidth = 2.5.dp,
+                )
             }
+            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
+        }
+        val badge = Modifier.align(Alignment.BottomStart).padding(3.dp)
+        val size = formatBytes(file.size ?: 0L)
+        when (state) {
+            is CompressionState.Waiting -> SizeBadge(stringResource(Res.string.attach_compress_waiting), icon = null, badge)
+            is CompressionState.Running -> SizeBadge("${state.percent()}%", icon = null, badge)
+            is CompressionState.Failed -> SizeBadge(size, Icons.Filled.ErrorOutline, badge, error = true)
+            null -> SizeBadge(size, if (file.original != null) Icons.Filled.Check else Icons.Filled.Compress, badge)
         }
         PapoAnchoredCard(expanded = open && !busy, onDismissRequest = { open = false }) {
-            val source = file.source
-            // Enquanto a duração não é lida, e se ela não puder ser, vale só o tamanho: a compressão diz se não couber.
-            val info by produceState<VideoInfo?>(null, source) { value = source.video?.probe() }
-            CompressionMenu(
-                title = stringResource(Res.string.attach_compress_title),
-                note = null,
-                refusal = { target ->
-                    val known = info
-                    when {
-                        !file.shrinksTo(target) -> stringResource(Res.string.attach_compress_smaller)
-                        known != null && planCompression(known, target) == null -> stringResource(Res.string.attach_compress_too_long)
-                        else -> null
-                    }
-                },
-                restore = file.original?.let { original ->
-                    {
-                        MenuRow(stringResource(Res.string.attach_compress_restore, formatBytes(original.size ?: 0L)), refusal = null) {
-                            open = false
-                            actions.restore(file)
-                        }
-                    }
-                },
-                onPick = { target ->
-                    open = false
-                    actions.compress(listOf(file), target)
-                },
-            )
+            VideoCompressionMenu(file, state, actions, close = { open = false })
         }
     }
 }
 
+/** O selo sobre a prévia: letras miúdas, para "115.5 MB" caber na largura dela. */
 @Composable
-private fun sizes(file: OutgoingFile): String {
-    val size = formatBytes(file.size ?: 0L)
-    val before = file.original?.size ?: return size
-    return stringResource(Res.string.attach_compress_sizes, formatBytes(before), size)
+private fun SizeBadge(text: String, icon: ImageVector?, modifier: Modifier, error: Boolean = false) {
+    val background = if (error) MaterialTheme.colorScheme.error else PreviewScrim
+    val color = if (error) MaterialTheme.colorScheme.onError else Color.White
+    Row(
+        modifier.clip(RoundedCornerShape(6.dp)).background(background).padding(horizontal = 4.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(10.dp), tint = color)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 0.sp),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** As opções de um vídeo. Numa chamada elas ficam desligadas, mas ainda dá para voltar ao original. */
+@Composable
+private fun VideoCompressionMenu(file: OutgoingFile, state: CompressionState?, actions: CompressionActions, close: () -> Unit) {
+    val source = file.source
+    // Enquanto a duração não é lida, e se ela não puder ser, vale só o tamanho: a compressão diz se não couber.
+    val info by produceState<VideoInfo?>(null, source) { value = source.video?.probe() }
+    val failure = (state as? CompressionState.Failed)?.failure
+    CompressionMenu(
+        title = stringResource(Res.string.attach_compress_title),
+        note = when {
+            actions.inCall -> stringResource(Res.string.attach_compress_in_call)
+            failure != null -> failure.text()
+            else -> file.original?.size?.let { before ->
+                stringResource(Res.string.attach_compress_sizes, formatBytes(before), formatBytes(file.size ?: 0L))
+            }
+        },
+        refusal = { target ->
+            val known = info
+            when {
+                !file.shrinksTo(target) -> stringResource(Res.string.attach_compress_smaller)
+                known != null && planCompression(known, target) == null -> stringResource(Res.string.attach_compress_too_long)
+                actions.inCall -> "" // o motivo já está acima das opções
+                else -> null
+            }
+        },
+        restore = file.original?.let { original ->
+            {
+                MenuRow(stringResource(Res.string.attach_compress_restore, formatBytes(original.size ?: 0L)), refusal = null) {
+                    close()
+                    actions.restore(file)
+                }
+            }
+        },
+        onPick = { target ->
+            close()
+            actions.compress(listOf(file), target)
+        },
+    )
 }
 
 @Composable
@@ -235,35 +284,6 @@ private fun CompressionFailure.text(): String = stringResource(
         CompressionFailure.NoMemory -> Res.string.attach_compress_failed_memory
     },
 )
-
-@Composable
-private fun PaneText(text: String, color: Color, maxLines: Int = 1) =
-    Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-
-@Composable
-private fun CompressLabel(enabled: Boolean) {
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Compress, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(Res.string.attach_compress), style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun BusyLine(text: String, cancelLabel: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(Icons.Filled.Close, contentDescription = cancelLabel, modifier = Modifier.size(16.dp))
-    }
-}
 
 /** Os tamanhos, um por linha. [refusal] diz por que um deles não vale, e a linha fica desligada com o motivo ao lado. */
 @Composable

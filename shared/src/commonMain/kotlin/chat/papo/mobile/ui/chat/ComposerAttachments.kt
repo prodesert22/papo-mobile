@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -258,8 +257,8 @@ private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
 
 /**
  * Os arquivos escolhidos e ainda não enviados, numa fileira que rola: prévia de 72 dp para foto e vídeo, nome e tamanho
- * para o resto. Tocar na prévia de uma imagem chama [onOpen], que a mostra inteira. Um vídeo tem ao lado da prévia o que
- * [compression] faz com ele, e acima da fileira fica o que vale para todos ([CompressionHeader]); [compressions] diz em que
+ * para o resto. Tocar na prévia de uma imagem chama [onOpen], que a mostra inteira. A de um vídeo traz um selo com o tamanho e
+ * abre o que [compression] faz com ele, e acima da fileira fica o que vale para todos ([CompressionHeader]); [compressions] diz em que
  * ponto está cada um.
  */
 @Composable
@@ -319,10 +318,8 @@ private fun PictureCard(
     val previewPx = with(LocalDensity.current) { PREVIEW_SIZE.roundToPx() }
     val image by rememberPreview(file.source, previewPx)
     val hasLocation by produceState(false, file) { value = withContext(Dispatchers.Default) { file.carriesLocation() } }
-    // Com letras grandes, o texto do vídeo passa da altura da prévia: o cartão cresce com ele.
-    val height = if (file.compressible) Modifier.heightIn(min = PREVIEW_SIZE) else Modifier.height(PREVIEW_SIZE)
-    Row(height.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), verticalAlignment = Alignment.CenterVertically) {
-        // O ✕ está dentro da caixa e recebe o toque antes dela; só a imagem tem o que mostrar inteiro (o vídeo segue como está).
+    Row(Modifier.height(PREVIEW_SIZE).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        // O ✕ está dentro da caixa e recebe o toque antes dela: tocar no resto mostra a imagem inteira ou abre a compressão do vídeo.
         val openLabel = stringResource(Res.string.attach_preview_open)
         val open = if (file.isImage()) Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen) else Modifier
         Box(Modifier.size(PREVIEW_SIZE).then(open)) {
@@ -338,9 +335,9 @@ private fun PictureCard(
                 )
             }
             if (file.isGif()) GifBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
+            if (file.compressible) VideoCompressionOverlay(file, compressionState, compression, Modifier.matchParentSize())
             RemoveButton(onRemove, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
-        if (file.compressible) VideoCompressionPane(file, compressionState, compression, minHeight = PREVIEW_SIZE)
         if (hasLocation) {
             Column(Modifier.width(112.dp).fillMaxHeight().padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
@@ -380,7 +377,7 @@ private fun GifBadge(modifier: Modifier) {
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         color = Color.White,
-        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(SCRIM).padding(horizontal = 4.dp, vertical = 1.dp),
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(PreviewScrim).padding(horizontal = 4.dp, vertical = 1.dp),
     )
 }
 
@@ -389,14 +386,15 @@ private fun GifBadge(modifier: Modifier) {
 private fun RemoveButton(onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(Res.string.chat_remove_attachment)
     Box(
-        modifier.size(28.dp).clip(CircleShape).background(SCRIM).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        modifier.size(28.dp).clip(CircleShape).background(PreviewScrim).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Filled.Close, contentDescription = label, modifier = Modifier.size(16.dp), tint = Color.White)
     }
 }
 
-private val SCRIM = Color.Black.copy(alpha = 0.55f)
+/** O fundo do que fica por cima de uma prévia, que pode ter qualquer cor. */
+internal val PreviewScrim = Color.Black.copy(alpha = 0.55f)
 
 /** A prévia de [file] em [px]; esta função é a dona da imagem e a fecha ao trocar ou sair da composição. */
 @Composable
