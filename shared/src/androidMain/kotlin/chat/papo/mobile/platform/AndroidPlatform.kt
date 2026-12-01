@@ -91,6 +91,7 @@ fun createAndroidGraph(
             pushTokens = pushTokens,
             notificationPrivacy = notificationPrivacy,
             libraryDefinitions = { readRawText(app, libraryDefinitionsRes) },
+            installedNotes = { readAssetText(app, INSTALLED_NOTES_ASSET) },
             voiceRecorder = AndroidVoiceRecorder(app, requests, activities),
             voiceClipPlayers = androidVoiceClipPlayerFactory(app),
             realtimeLog = LogcatDiagnosticLog(REALTIME_LOG_TAG),
@@ -150,6 +151,16 @@ private fun readRawText(app: Context, @RawRes id: Int): String? = try {
     app.resources.openRawResource(id).use { it.readBytes().decodeToString() }
 } catch (_: Resources.NotFoundException) {
     null
+} catch (_: IOException) {
+    null
+}
+
+/** As notas da versão instalada, que o `androidApp/build.gradle.kts` (BundleUpdateNotes) copia de `update-notes/`. */
+private const val INSTALLED_NOTES_ASSET = "update-notes.json"
+
+/** O texto do asset [name]; null se ele não existe (a versão não tem notas) ou não pôde ser lido. */
+private fun readAssetText(app: Context, name: String): String? = try {
+    app.assets.open(name).use { it.readBytes().decodeToString() }
 } catch (_: IOException) {
     null
 }

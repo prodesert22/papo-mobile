@@ -30,7 +30,7 @@ class SettingsEntriesTest {
     @Test
     fun aAbaDoAplicativoTemTodosOsItensQuandoOSistemaAbreAsConfiguracoes() {
         assertEquals(
-            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.AndroidNotifications, AppEntry.DeviceData, AppEntry.UpdateCheck, AppEntry.About),
+            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.AndroidNotifications, AppEntry.DeviceData, AppEntry.Updates, AppEntry.About),
             appEntries(systemSettings = true),
         )
     }
@@ -38,7 +38,7 @@ class SettingsEntriesTest {
     @Test
     fun aAbaDoAplicativoNaoTemNotificacoesDoAndroidSemSuporteDaPlataforma() {
         assertEquals(
-            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.DeviceData, AppEntry.UpdateCheck, AppEntry.About),
+            listOf(AppEntry.Appearance, AppEntry.Security, AppEntry.DeviceData, AppEntry.Updates, AppEntry.About),
             appEntries(systemSettings = false),
         )
     }
@@ -52,7 +52,7 @@ class SettingsEntriesTest {
                 AppEntry.AndroidNotifications,
                 AppEntry.BackgroundNotifications,
                 AppEntry.DeviceData,
-                AppEntry.UpdateCheck,
+                AppEntry.Updates,
                 AppEntry.About,
             ),
             appEntries(systemSettings = true, backgroundNotifications = true),

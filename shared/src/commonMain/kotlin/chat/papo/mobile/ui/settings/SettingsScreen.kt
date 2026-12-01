@@ -48,6 +48,7 @@ import chat.papo.mobile.AppSession
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.about_update_available
 import chat.papo.mobile.resources.account_blocked_users
 import chat.papo.mobile.resources.account_change_password
 import chat.papo.mobile.resources.account_devices
@@ -84,8 +85,9 @@ import chat.papo.mobile.resources.settings_server_theme_summary
 import chat.papo.mobile.resources.settings_server_title
 import chat.papo.mobile.resources.settings_storage
 import chat.papo.mobile.resources.settings_storage_summary
-import chat.papo.mobile.resources.settings_update_check
-import chat.papo.mobile.resources.settings_update_check_body
+import chat.papo.mobile.resources.settings_updates
+import chat.papo.mobile.resources.settings_updates_off
+import chat.papo.mobile.resources.settings_updates_summary
 import chat.papo.mobile.resources.settings_version
 import chat.papo.mobile.ui.components.AccountAvatar
 import chat.papo.mobile.ui.admin.rememberAdminAreas
@@ -93,6 +95,7 @@ import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.appearance.themeSummary
 import chat.papo.mobile.ui.theme.ThemeSpec
 import chat.papo.mobile.update.UpdateCheck
+import chat.papo.mobile.update.UpdateState
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.compose.resources.stringResource
 
@@ -108,6 +111,7 @@ class SettingsNavigation(
     val security: () -> Unit,
     val backgroundNotifications: () -> Unit,
     val deviceData: () -> Unit,
+    val updates: () -> Unit,
     val about: () -> Unit,
     val editProfile: (accountId: String) -> Unit,
     val accountLocal: (accountId: String) -> Unit,
@@ -132,7 +136,7 @@ fun SettingsScreen(
     appVersion: String,
     /** O tema do app, para o resumo do item Aparência. */
     appTheme: ThemeSpec,
-    /** O aviso de nova versão, de que a aba do app mostra a opção. */
+    /** O aviso de nova versão, para o resumo do item Atualizações. */
     updates: UpdateCheck,
     /** As notificações em segundo plano, de que a aba do app mostra o item; nulo onde a plataforma não as tem. */
     background: BackgroundNotifications?,
@@ -201,13 +205,11 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
                     stringResource(Res.string.settings_storage_summary),
                     nav.deviceData,
                 )
-                AppEntry.UpdateCheck -> SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_update_check),
-                    body = stringResource(Res.string.settings_update_check_body),
-                    checked = updateState.enabled,
-                    enabled = true,
-                    onChange = updates::setEnabled,
-                    icon = Icons.Filled.SystemUpdate,
+                AppEntry.Updates -> SettingsItem(
+                    Icons.Filled.SystemUpdate,
+                    stringResource(Res.string.settings_updates),
+                    updatesSummary(updateState),
+                    nav.updates,
                 )
                 AppEntry.About -> SettingsItem(
                     Icons.Filled.Info,
@@ -217,6 +219,17 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
                 )
             }
         }
+    }
+}
+
+/** O resumo do item Atualizações: a versão nova, se há uma a avisar; senão, o que a tela tem. */
+@Composable
+private fun updatesSummary(state: UpdateState): String {
+    val update = state.update
+    return when {
+        !state.enabled -> stringResource(Res.string.settings_updates_off)
+        update != null -> stringResource(Res.string.about_update_available, update.version)
+        else -> stringResource(Res.string.settings_updates_summary)
     }
 }
 

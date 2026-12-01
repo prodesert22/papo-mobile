@@ -170,7 +170,7 @@ class AppUpdaterTest {
 
         assertTrue(state.open)
         assertEquals(UpdateStage.Offered, state.stage)
-        assertEquals(listOf("Novidade"), state.offer?.notesIn("pt"))
+        assertEquals(listOf("Novidade"), state.offer?.notes?.inLanguage("pt"))
         assertEquals(listOf("$BASE/update.json", "$BASE/update.json.sig"), requests.map { it.url.toString() })
         for (request in requests) {
             assertEquals("Papo-Mobile", request.headers[HttpHeaders.UserAgent])
@@ -455,6 +455,7 @@ class AppUpdaterTest {
         enabled = false
         ui {
             prepare(VERSION)
+            fetch(VERSION)
             open(VERSION)
         }
         assertFalse(state.open)
@@ -489,6 +490,41 @@ class AppUpdaterTest {
         assertFalse(state.open)
         open()
         assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun aTelaBuscaAsNotasSemAbrirOPopupESoUmaVez() = test {
+        ui {
+            fetch(VERSION)
+            // O popup que ia abrir sozinho e a tela pedem juntos: é uma busca só.
+            prepare(VERSION)
+            fetch(VERSION)
+        }
+        awaitStage(UpdateStage.Offered)
+        assertFalse(state.open)
+        ui { fetch(VERSION) }
+        assertEquals(2, requests.size)
+        assertEquals(0, apkRequests())
+
+        // "Atualizar" na tela abre o popup já baixando.
+        ui {
+            open(VERSION)
+            start()
+        }
+        assertTrue(state.open)
+        awaitStage(UpdateStage.Confirming)
+        assertEquals(1, apkRequests())
+    }
+
+    @Test
+    fun voltarATelaTentaDeNovoABuscaQueFalhou() = test {
+        replies["$BASE/update.json"] = { throw IOException("sem rede") }
+        ui { fetch(VERSION) }
+        awaitStage(UpdateStage.Failed(UpdateProblem.Network))
+        replies.clear()
+        ui { fetch(VERSION) }
+        awaitStage(UpdateStage.Offered)
+        assertFalse(state.open)
     }
 
     @Test

@@ -8,15 +8,25 @@ import kotlinx.serialization.json.Json
 /** O APK da versão nova para este aparelho: [url] é montado pelo app, e [size] e [sha256] (hex minúsculo) vêm do manifesto assinado. */
 data class UpdateApk(val url: String, val size: Long, val sha256: String)
 
-/** Uma versão nova que o app pode instalar: os dados dela já foram conferidos (assinatura, pacote e versão). */
-data class UpdateOffer(val version: String, val apk: UpdateApk, private val notes: Map<String, List<String>>) {
+/** As notas curtas de uma versão, por idioma: o conteúdo de um arquivo de `update-notes/`. */
+data class UpdateNotes(private val byLanguage: Map<String, List<String>>) {
     /** As notas em [language] (`pt`, `en`, `es`); sem elas, em português, o idioma padrão do app. São texto puro (regra 6). */
-    fun notesIn(language: String): List<String> = notes[language] ?: notes[DEFAULT_LANGUAGE].orEmpty()
+    fun inLanguage(language: String): List<String> = byLanguage[language] ?: byLanguage[DEFAULT_LANGUAGE].orEmpty()
 
-    private companion object {
-        const val DEFAULT_LANGUAGE = "pt"
+    companion object {
+        private const val DEFAULT_LANGUAGE = "pt"
+
+        /** As notas de [json], o arquivo que a compilação pôs no app; null se não há nada legível nele. */
+        fun parse(json: String): UpdateNotes? = try {
+            UpdateNotes(Wire.decodeFromString<Map<String, List<String>>>(json)).takeIf { it.inLanguage(DEFAULT_LANGUAGE).isNotEmpty() }
+        } catch (_: IllegalArgumentException) { // a SerializationException é uma delas
+            null
+        }
     }
 }
+
+/** Uma versão nova que o app pode instalar: os dados dela já foram conferidos (assinatura, pacote e versão). */
+data class UpdateOffer(val version: String, val apk: UpdateApk, val notes: UpdateNotes)
 
 /**
  * Lê o `update.json` de [version], que o `tools/release.py` escreve. Só se chama depois de a assinatura dele conferir; ainda
@@ -44,7 +54,7 @@ internal fun parseUpdateManifest(
     val apk = manifest.apks.getValue(abi)
     val validApk = apk.size in 1..MAX_APK_BYTES && apk.sha256.length == SHA256_HEX && apk.sha256.all { it in '0'..'9' || it in 'a'..'f' }
     if (!validApk) throw UpdateException(UpdateProblem.Untrusted)
-    return UpdateOffer(version, UpdateApk(updateFileUrl(version, "papo-mobile-$version-$abi.apk"), apk.size, apk.sha256), manifest.notes)
+    return UpdateOffer(version, UpdateApk(updateFileUrl(version, "papo-mobile-$version-$abi.apk"), apk.size, apk.sha256), UpdateNotes(manifest.notes))
 }
 
 /** O endereço de um arquivo da release de [version], que já está no formato de versão (nada de fora entra no caminho). */

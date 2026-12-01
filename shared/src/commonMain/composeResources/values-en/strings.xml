@@ -868,7 +868,7 @@
     <string name="about_update_checking">Checking…</string>
     <string name="about_update_check_now">Check now</string>
     <string name="about_update_source">The check and the update use GitHub and send nothing from your account.</string>
-    <string name="about_update_off">The new version notice is off, in App settings.</string>
+    <string name="about_update_off">The new version notice is off, in Updates, in the app settings.</string>
     <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
     <string name="update_notes_language">en</string>
     <string name="update_title">New version %1$s</string>
@@ -893,6 +893,18 @@
     <string name="update_problem_developer">Android blocked the installation because it could not verify who develops the app. Nothing was installed.</string>
     <string name="update_problem_incompatible">This version is not compatible with this device.</string>
     <string name="update_problem_rejected">Android refused the update. Nothing was installed.</string>
+    <!-- A tela Atualizações das configurações do app. -->
+    <string name="settings_updates">Updates</string>
+    <string name="settings_updates_summary">Notices and what's new in each version</string>
+    <string name="settings_updates_off">Notices are off</string>
+    <string name="updates_reminder_title">Remind me to update</string>
+    <string name="updates_reminder_body">When the popup and the strip show again, until you update. A newer version is always announced as soon as the app finds it.</string>
+    <string name="updates_reminder_open">Every time I open the app</string>
+    <string name="updates_reminder_day">Once a day</string>
+    <string name="updates_reminder_week">Once a week</string>
+    <string name="updates_reminder_version">Once per version</string>
+    <string name="updates_installed_title">What's new in version %1$s</string>
+    <string name="updates_installed_none">This version has no notes.</string>
 
     <!-- 0.11.0 · informações do servidor -->
     <string name="server_info_section">About the server</string>

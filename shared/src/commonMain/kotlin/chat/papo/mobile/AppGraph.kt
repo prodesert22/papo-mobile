@@ -101,6 +101,7 @@ import chat.papo.mobile.security.WebPlayerData
 import chat.papo.mobile.update.AppUpdater
 import chat.papo.mobile.update.UpdateCheck
 import chat.papo.mobile.update.UpdateInstaller
+import chat.papo.mobile.update.UpdateNotes
 import chat.papo.mobile.ui.theme.AppThemeStore
 import chat.papo.mobile.voice.CallManager
 import chat.papo.mobile.voice.CallNoticeTexts
@@ -164,6 +165,11 @@ class PlatformDeps(
      * só o chama por [AppGraph.readLibraryDefinitions].
      */
     val libraryDefinitions: () -> String? = { null },
+    /**
+     * As notas curtas da versão instalada (o arquivo dela em `update-notes/`, que a compilação põe no app); null se ela não tem.
+     * Bloqueia, como [libraryDefinitions]: o código comum só o chama por [AppGraph.readInstalledNotes].
+     */
+    val installedNotes: () -> String? = { null },
     /** O gravador de mensagens de voz; null onde a plataforma não tem um, e então o clipe não oferece gravar. Vale junto com [voiceClipPlayers]. */
     val voiceRecorder: VoiceRecorder? = null,
     /** O player da revisão de uma gravação; null junto com [voiceRecorder]. */
@@ -288,6 +294,10 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** O JSON das bibliotecas de terceiros, lido sob demanda fora da thread principal; o chamador não o guarda depois de usar. */
     suspend fun readLibraryDefinitions(): String? = withContext(platform.dispatchers.io) { platform.libraryDefinitions() }
+
+    /** As notas da versão instalada, lidas do próprio app (sem rede) e fora da thread principal; null se ela não tem. */
+    suspend fun readInstalledNotes(): UpdateNotes? =
+        withContext(platform.dispatchers.io) { platform.installedNotes()?.let(UpdateNotes::parse) }
 
     /** A permissão de notificar do sistema; null onde a plataforma não tem notificações. */
     val notificationPermission: NotificationPermission? get() = platform.notificationPermission
@@ -469,8 +479,8 @@ class AppGraph(private val platform: PlatformDeps) {
         // A pessoa pode ter mudado a permissão nas configurações do Android enquanto o app estava fora da tela.
         platform.notificationPermission?.refresh()
         platform.batteryExemption?.refresh()
-        // A primeira vez do processo é o app aberto do zero: o aviso de versão nova volta e a consulta não espera a janela de 24 h.
-        // As voltas do segundo plano seguem a janela.
+        // A primeira vez do processo é o app aberto do zero: quem escolheu ser lembrado a cada abertura volta a ver o aviso de
+        // versão nova. A consulta segue a mesma janela nos dois casos.
         if (opened) {
             updates.onForeground()
         } else {
