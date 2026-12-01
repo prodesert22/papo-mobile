@@ -164,6 +164,7 @@ import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.ReactionSummaryDto
 import chat.papo.mobile.media.AudioTrack
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.CompressionTarget
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.media.VoiceProblem
 import chat.papo.mobile.media.VoiceRecording
@@ -908,6 +909,10 @@ fun ChatScreen(
                 onPickMention = viewModel::pickMention,
                 onAddFiles = viewModel::addFiles,
                 onRemoveFile = viewModel::removeFile,
+                onCompressVideos = viewModel::compressVideos,
+                onCancelCompression = viewModel::cancelCompression,
+                onCancelCompressions = viewModel::cancelCompressions,
+                onRestoreVideo = viewModel::restoreOriginal,
                 onCameraProblem = viewModel::cameraFailed,
                 onPreviewFile = { previewing = it },
                 onCancelContext = viewModel::cancelContext,
@@ -1298,6 +1303,10 @@ private fun Composer(
     onPickMention: (username: String, userId: String) -> Unit,
     onAddFiles: (List<OutgoingFile>) -> Unit,
     onRemoveFile: (OutgoingFile) -> Unit,
+    onCompressVideos: (List<OutgoingFile>, CompressionTarget) -> Unit,
+    onCancelCompression: (OutgoingFile) -> Unit,
+    onCancelCompressions: () -> Unit,
+    onRestoreVideo: (OutgoingFile) -> Unit,
     onCameraProblem: (CameraProblem) -> Unit,
     onPreviewFile: (OutgoingFile) -> Unit,
     onCancelContext: () -> Unit,
@@ -1511,14 +1520,21 @@ private fun Composer(
                 }
             }
 
-            AttachmentTray(state.files, onRemoveFile, onPreviewFile)
+            val callActive by (voice?.callActive ?: NO_CALL).collectAsStateWithLifecycle()
+            val compression = CompressionActions(
+                inCall = callActive,
+                compress = onCompressVideos,
+                cancel = onCancelCompression,
+                cancelAll = onCancelCompressions,
+                restore = onRestoreVideo,
+            )
+            AttachmentTray(state.files, state.compressions, compression, onRemoveFile, onPreviewFile)
 
             // Com uma gravação de voz desta conversa, a barra dela toma o lugar do campo de texto.
             // Só o fato de haver gravação aqui recompõe o compositor; o tempo que corre fica dentro da barra.
             val voiceHere by remember(voice, voiceOwner) {
                 (voice?.state ?: IDLE_VOICE).map { it.owner == voiceOwner }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(false)
-            val callActive by (voice?.callActive ?: NO_CALL).collectAsStateWithLifecycle()
             val cameraInCall by LocalCameraInCall.current.collectAsStateWithLifecycle()
             if (voice != null && voiceHere) {
                 VoiceRecorderBar(voice, onSendVoice)
@@ -1583,8 +1599,9 @@ private fun Composer(
                         Icon(Icons.Filled.EmojiEmotions, contentDescription = stringResource(Res.string.chat_emoji))
                     }
                 }
-                // Um arquivo que o provedor já perdeu segura o envio até o usuário tirá-lo do compositor.
-                val canSend = !state.savingEdit && (draft.text.isNotBlank() || state.files.isNotEmpty()) && state.files.none { it.unavailable }
+                // Um arquivo que o provedor já perdeu segura o envio até o usuário tirá-lo do compositor; um vídeo, até terminar a
+                // compressão e caber no limite.
+                val canSend = !state.savingEdit && (draft.text.isNotBlank() || state.files.isNotEmpty()) && state.filesReady
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (state.savingEdit) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)

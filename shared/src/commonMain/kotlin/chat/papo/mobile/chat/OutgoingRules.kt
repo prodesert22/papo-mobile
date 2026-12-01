@@ -2,6 +2,8 @@ package chat.papo.mobile.chat
 
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.CompressionTarget
+import chat.papo.mobile.media.compressible
 
 // Limites do `POST /messages`. Estão no código do backend (`handlers/messages.go`, `services/attachments.go` e
 // `middleware/bodylimit.go`) e não na OpenAPI: o app confere antes de enfileirar e ainda traduz o 400/413 do servidor.
@@ -48,11 +50,22 @@ sealed interface AttachmentProblem {
  * O primeiro limite que [files], como uma mensagem só, não respeita; null se todos são respeitados. Arquivo
  * sem tamanho conhecido não pesa na conta: quem decide por ele é o servidor, e o app traduz a recusa.
  */
-fun checkLimits(files: List<OutgoingFile>): AttachmentProblem? {
+fun checkLimits(files: List<OutgoingFile>): AttachmentProblem? = checkLimits(files) { it.size ?: 0L }
+
+/**
+ * Como [checkLimits], para o que entra no compositor: um vídeo que dá para comprimir pesa só o menor tamanho que a compressão
+ * oferece, para poder entrar acima do limite e ser comprimido ali. O envio continua esperando o [checkLimits].
+ */
+fun checkAddition(files: List<OutgoingFile>): AttachmentProblem? = checkLimits(files) {
+    val size = it.size ?: 0L
+    if (it.compressible) minOf(size, CompressionTarget.entries.first().bytes) else size
+}
+
+private fun checkLimits(files: List<OutgoingFile>, weight: (OutgoingFile) -> Long): AttachmentProblem? {
     if (files.size > MAX_ATTACHMENTS) return AttachmentProblem.TooMany
-    files.firstOrNull { (it.size ?: 0L) > MAX_ATTACHMENT_BYTES }?.let { return AttachmentProblem.FileTooLarge(it.name) }
+    files.firstOrNull { weight(it) > MAX_ATTACHMENT_BYTES }?.let { return AttachmentProblem.FileTooLarge(it.name) }
     // Cada um tem até 100 MiB e são no máximo dez: a soma cabe num Long.
-    if (files.sumOf { it.size ?: 0L } > MAX_ATTACHMENTS_TOTAL_BYTES) return AttachmentProblem.TotalTooLarge
+    if (files.sumOf(weight) > MAX_ATTACHMENTS_TOTAL_BYTES) return AttachmentProblem.TotalTooLarge
     return null
 }
 

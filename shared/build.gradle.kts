@@ -89,6 +89,9 @@ kotlin {
             implementation(libs.androidx.vectordrawable.animated)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.ui.compose)
+            implementation(libs.media3.transformer)
+            implementation(libs.media3.effect)
+            implementation(libs.media3.muxer)
             // O módulo declara o motor Ktor Android como `api`, mas o código dele só usa o
             // `HttpClient` que recebe: o motor é o OkHttp do PapoClient. Sem a exclusão o Gradle
             // traria o ktor-client-android 3.5.1 ao lado do ktor-client-core 3.6.1. Uma dependência

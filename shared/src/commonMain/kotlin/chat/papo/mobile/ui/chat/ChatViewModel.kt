@@ -17,6 +17,7 @@ import chat.papo.mobile.chat.Located
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.PendingMessage
 import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.checkAddition
 import chat.papo.mobile.chat.checkLimits
 import chat.papo.mobile.chat.conversationAccess
 import chat.papo.mobile.chat.encodeMentions
@@ -28,13 +29,23 @@ import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.CameraProblem
+import chat.papo.mobile.media.CompressionState
+import chat.papo.mobile.media.CompressionTarget
+import chat.papo.mobile.media.VideoCompressionException
 import chat.papo.mobile.media.VoiceRecording
+import chat.papo.mobile.media.compressedTo
+import chat.papo.mobile.media.shrinksTo
+import chat.papo.mobile.media.source
 import chat.papo.mobile.media.toOutgoingFile
 import chat.papo.mobile.ui.components.UiError
 import chat.papo.mobile.ui.components.toUiError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +72,8 @@ data class ChatUiState(
     val replyTo: Message? = null,
     val editing: Message? = null,
     val files: List<OutgoingFile> = emptyList(),
+    /** Os vídeos de [files] na fila da compressão, sendo comprimidos ou que falharam; os outros não aparecem aqui. */
+    val compressions: Map<OutgoingFile, CompressionState> = emptyMap(),
     /** Por que o último lote de arquivos escolhidos não entrou por inteiro; some quando o usuário fecha o aviso ou escolhe de novo. */
     val attachProblem: AttachmentProblem? = null,
     /** Salvando a edição de uma mensagem (editar segue síncrono; enviar não trava o compositor). */
@@ -91,7 +104,16 @@ data class ChatUiState(
     val missingReplies: Set<String> = emptySet(),
     /** Id da original que a procura não alcançou no limite de páginas: a tela oferece continuar de onde parou. */
     val replyNotReached: String? = null,
-)
+) {
+    /** Há vídeo na fila da compressão ou sendo comprimido. */
+    val compressing: Boolean get() = compressions.values.any { it !is CompressionState.Failed }
+
+    /**
+     * Os arquivos podem sair: todos ainda existem, nenhum vídeo está sendo comprimido e juntos respeitam os limites (um vídeo
+     * que dá para comprimir entra no compositor acima deles, ver [checkAddition]).
+     */
+    val filesReady: Boolean get() = files.none { it.unavailable } && !compressing && checkLimits(files) == null
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
@@ -356,13 +378,92 @@ class ChatViewModel(
         var problem: AttachmentProblem? = null
         for (file in picked) {
             val candidate = accepted + file
-            val refused = checkLimits(candidate)
+            val refused = checkAddition(candidate)
             if (refused == null) accepted = candidate else if (problem == null) problem = refused
         }
         state.copy(files = accepted, attachProblem = problem)
     }
 
-    fun removeFile(file: OutgoingFile) = _state.update { it.copy(files = it.files - file) }
+    fun removeFile(file: OutgoingFile) {
+        cancelCompression(file)
+        if (file !in _state.value.files) return
+        _state.update { it.copy(files = it.files - file) }
+        file.release()
+    }
+
+    private val compressionJobs = HashMap<OutgoingFile, Job>()
+
+    /**
+     * Comprime para [target] cada vídeo de [files] que é maior que ele; os outros ficam como estão, e os que já estão na fila
+     * também. Um de cada vez, a partir do arquivo escolhido (e não do já comprimido): o resultado toma o lugar do vídeo no
+     * compositor. Se falha, o vídeo fica como estava, com o motivo em [ChatUiState.compressions].
+     */
+    fun compressVideos(files: List<OutgoingFile>, target: CompressionTarget) {
+        for (file in files) {
+            val video = file.source.video
+            if (video == null || !file.shrinksTo(target) || file in compressionJobs || file !in _state.value.files) continue
+            _state.update { it.copy(compressions = it.compressions + (file to CompressionState.Waiting)) }
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val result = video.compress(target) { progress -> showProgress(file, progress) }
+                    // Sem suspender entre receber o resultado e guardá-lo: ele sempre tem um dono.
+                    compressionJobs.remove(file)
+                    replaceFile(file, file.source.compressedTo(result))
+                } catch (e: VideoCompressionException) {
+                    // Cancelada no instante em que falhou: o vídeo pode já estar em outra compressão, que não é desta.
+                    currentCoroutineContext().ensureActive()
+                    compressionJobs.remove(file)
+                    _state.update { it.copy(compressions = it.compressions + (file to CompressionState.Failed(e.failure))) }
+                }
+            }
+            compressionJobs[file] = job
+            job.start()
+        }
+    }
+
+    /** Tira [file] da fila da compressão ou para a dele; o vídeo fica como estava. */
+    fun cancelCompression(file: OutgoingFile) {
+        compressionJobs.remove(file)?.cancel()
+        _state.update { it.copy(compressions = it.compressions - file) }
+    }
+
+    /** Para todas as compressões desta conversa; o que já foi comprimido fica. */
+    fun cancelCompressions() = compressionJobs.keys.toList().forEach(::cancelCompression)
+
+    /** Volta ao vídeo como foi escolhido, no lugar do comprimido. */
+    fun restoreOriginal(file: OutgoingFile) {
+        val original = file.original ?: return
+        cancelCompression(file)
+        replaceFile(file, original)
+    }
+
+    /** Troca [old] por [new] na mesma posição. O [old] comprimido solta a memória dele; o escolhido não guarda nada. */
+    private fun replaceFile(old: OutgoingFile, new: OutgoingFile) {
+        if (old !in _state.value.files) {
+            new.release()
+            return
+        }
+        _state.update { s -> s.copy(files = s.files.map { if (it === old) new else it }, compressions = s.compressions - old) }
+        old.release()
+    }
+
+    /** Chega da thread da compressão: só vale enquanto o vídeo ainda está na fila dela. */
+    private fun showProgress(file: OutgoingFile, progress: Float) = _state.update {
+        val current = it.compressions[file]
+        if (current == null || current is CompressionState.Failed) {
+            it
+        } else {
+            it.copy(compressions = it.compressions + (file to CompressionState.Running(progress)))
+        }
+    }
+
+    /** O compositor deixa de ter arquivos que não foram mandados: para as compressões e solta a memória deles. */
+    private fun discardFiles() {
+        cancelCompressions()
+        val files = _state.value.files
+        _state.update { it.copy(files = emptyList(), compressions = emptyMap()) }
+        files.forEach { it.release() }
+    }
 
     /** A câmera não entregou a foto ([problem]): o aviso da conversa diz por quê, e o que já estava anexado fica. */
     fun cameraFailed(problem: CameraProblem) = _state.update { it.copy(attachProblem = AttachmentProblem.Camera(problem)) }
@@ -397,7 +498,8 @@ class ChatViewModel(
         if (stashed == null) stashed = StashedDraft(draft.text, _state.value.replyTo)
         val shown = renderMentions(message.content) { chat.users.value[it]?.username }
         replaceDraft(shown)
-        _state.update { it.copy(editing = message, replyTo = null, files = emptyList()) }
+        discardFiles()
+        _state.update { it.copy(editing = message, replyTo = null) }
     }
 
     fun cancelContext() {
@@ -584,8 +686,9 @@ class ChatViewModel(
         val s = _state.value
         val text = draft.text
         if (s.savingEdit || (text.isBlank() && s.files.isEmpty())) return
-        // Arquivo que o provedor já perdeu não vai: o usuário o tira antes, e o que escreveu fica onde está.
-        if (s.files.any { it.unavailable }) return
+        // Arquivo que o provedor já perdeu não vai (o usuário o tira antes), nem vídeo acima do limite ou no meio da compressão.
+        // O que foi escrito fica onde está.
+        if (!s.filesReady) return
         // Sem permissão de envio só se edita: o servidor deixa o autor editar a própria mensagem sem olhar o envio.
         if (s.editing == null && !access.value.send) return
         val content = encodeMentions(text, pickedMentions, chat.users.value.values)
@@ -610,7 +713,8 @@ class ChatViewModel(
         val s = _state.value
         chat.enqueue(channelId, content, s.replyTo?.id, s.files, embeds)
         pickedMentions.clear()
-        _state.update { it.copy(replyTo = null, files = emptyList(), attachProblem = null, error = null) }
+        // Daqui em diante a memória dos arquivos é da fila de envio.
+        _state.update { it.copy(replyTo = null, files = emptyList(), compressions = emptyMap(), attachProblem = null, error = null) }
         replaceDraft("")
         session.drafts.save(channelId, null)
         session.drafts.flush()
@@ -623,7 +727,7 @@ class ChatViewModel(
      */
     fun sendEmbed(form: EmbedForm): Boolean {
         val s = _state.value
-        if (s.editing != null || !access.value.send || s.files.any { it.unavailable }) return false
+        if (s.editing != null || !access.value.send || !s.filesReady) return false
         val embed = form.toOutgoing(s.files.mapTo(HashSet()) { it.name }, s.files) ?: return false
         if (embed.files.isNotEmpty() && !access.value.attach) return false
         enqueueComposer(encodeMentions(draft.text, pickedMentions, chat.users.value.values), listOf(embed))
@@ -663,6 +767,7 @@ class ChatViewModel(
         chat.clearViewing(channelId)
         chat.conversationClosed(channelId)
         voice?.discard(voiceOwner)
+        discardFiles()
     }
 
     private fun launch(block: suspend () -> Unit) {

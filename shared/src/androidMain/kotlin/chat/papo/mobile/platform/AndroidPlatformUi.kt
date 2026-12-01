@@ -248,6 +248,7 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         }
         val type = mime ?: "application/octet-stream"
         val name = nameFor(displayName, type)
+        val video = type.startsWith("video/", ignoreCase = true) && !unavailable
         return OutgoingFile(
             name = name,
             mimeType = type,
@@ -255,6 +256,7 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
             open = { openStream(uri, name) },
             preview = { maxPx -> thumbnail(uri, maxPx) },
             unavailable = unavailable,
+            video = if (video) AndroidCompressibleVideo(app, uri) else null,
         )
     }
 

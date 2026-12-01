@@ -153,6 +153,20 @@ release notes in [releases/](../releases/) describe each version's changes.
   rotated (a picture taken upright is stored lying down, with a note to turn
   it) is rewritten upright when it is attached, so every app and the server's
   preview show it the right way; a photo over 20 MB is sent as it is.
+- Compress the attached videos before sending, one by one with **Comprimir**
+  next to the preview or all at once with **Comprimir todos** (with two videos
+  or more): pick 8, 10, 20, 50 or 100 MB, and each video ends up no larger than
+  that. A size the video is already within is turned off (in **Comprimir
+  todos**, one that all of them are within), and so is one the video is too
+  long for. A video over 100 MB, or videos that go over 105 MB together, can be
+  attached and compressed there; the message only goes out once everything is
+  within the limits. Videos are compressed one at a time, with progress and a
+  cancel button, and the card shows the size before and after. You can pick
+  another size, always starting from the original video, or go back to it. The
+  result is an MP4 (H.264 and AAC) of up to 1080p, with a lower resolution or 30
+  frames per second when the size calls for it, without the original's
+  location, and is kept only in memory until it is sent, never in the phone's
+  storage.
 - Send an embed from the clip menu with **Embed**: a screen with every part of
   a card (title and its link, description, site name, colour, author with link
   and icon, up to 25 fields side by side or not, image or thumbnail from a
@@ -550,6 +564,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   it): other formats, and location written elsewhere in the file (XMP, maker
   notes, iPhone `mdta` keys), go as they are.
   Items from the keyboard are limited to 20 MB each.
+- Compression covers videos picked from the gallery or the files, or recorded
+  from the clip; the ones that come from the keyboard or are pasted, and the
+  ones whose size the phone does not tell, do not offer it. It stops when you
+  leave the conversation for another one or the app closes or locks, does not
+  start during a voice call, and may fail with a format the phone cannot
+  decode. An HDR video loses its HDR. The compressed videos waiting to be sent
+  take at most 210 MB of memory in all: past that, you have to send or remove
+  one first.
 - Messages with files waiting to be sent, and files attached to a draft, are
   lost when the app locks or closes; only text messages are kept.
 - A voice message cannot be recorded during a voice call, and leaving the app

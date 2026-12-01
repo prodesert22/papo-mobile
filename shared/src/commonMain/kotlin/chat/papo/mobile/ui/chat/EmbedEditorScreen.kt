@@ -186,7 +186,7 @@ fun EmbedEditorScreen(session: AccountSession, chat: ChatViewModel, editor: Embe
     }
     val issues = remember(form, composer.files) { form.validate(composer.files) }
     val problems = remember(issues) { issues.groupBy({ it.spot }, { it.problem }) }
-    val canSend = issues.isEmpty() && access.send && composer.editing == null
+    val canSend = issues.isEmpty() && access.send && composer.editing == null && composer.filesReady
 
     val dirty = form != EmbedForm()
     var confirmDiscard by remember { mutableStateOf(false) }

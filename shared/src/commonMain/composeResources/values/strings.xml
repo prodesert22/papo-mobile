@@ -1352,4 +1352,27 @@
     <string name="profile_banner_loading">Carregando o banner</string>
     <string name="msg_save_video">Baixar vídeo</string>
     <string name="msg_share_video">Compartilhar vídeo</string>
+
+    <!-- compressão de vídeo nos anexos -->
+    <string name="attach_compress">Comprimir</string>
+    <string name="attach_compress_all">Comprimir todos</string>
+    <string name="attach_compress_all_title">Comprimir todos os vídeos</string>
+    <string name="attach_compress_all_note">O tamanho vale para cada vídeo. Os que já são menores ficam como estão.</string>
+    <string name="attach_compress_all_smaller">já são menores</string>
+    <string name="attach_compress_title">Comprimir para até</string>
+    <string name="attach_compress_option">%1$d MB</string>
+    <string name="attach_compress_smaller">já é menor</string>
+    <string name="attach_compress_too_long">longo demais</string>
+    <string name="attach_compress_restore">Original (%1$s)</string>
+    <string name="attach_compress_sizes">%1$s → %2$s</string>
+    <string name="attach_compress_waiting">Na fila</string>
+    <string name="attach_compress_running">Comprimindo: %1$d%</string>
+    <string name="attach_compress_cancel">Cancelar a compressão</string>
+    <string name="attach_compress_cancel_all">Cancelar todas</string>
+    <string name="attach_compress_in_call">Compressão indisponível em chamada</string>
+    <string name="attach_compress_failed">Não deu para comprimir.</string>
+    <string name="attach_compress_failed_fit">Longo demais para esse tamanho.</string>
+    <string name="attach_compress_failed_memory">Sem memória: envie ou tire outro vídeo.</string>
+    <string name="attach_compress_needed_file">“%1$s” passa de %2$s MB. Comprima ou tire o vídeo para enviar.</string>
+    <string name="attach_compress_needed_total">Os arquivos passam de %1$s MB juntos. Comprima os vídeos ou tire algum arquivo para enviar.</string>
 </resources>
