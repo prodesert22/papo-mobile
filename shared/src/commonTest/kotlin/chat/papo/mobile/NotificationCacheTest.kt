@@ -693,8 +693,8 @@ class NotificationCacheTest {
         val detail = assertNotNull(cache.detailOf(push(conversa, "bia", "bia: oi"), CACHE_TEXTS))
 
         assertEquals(ConversationKind.Dm, detail.kind)
-        assertEquals("Bia", detail.heading)
-        assertEquals("CYBER DIVERGENTES", detail.subText)
+        assertEquals("CYBER DIVERGENTES", detail.heading)
+        assertNull(detail.subText)
         assertEquals(NotificationIcon.Image(NotificationAvatar(fotoDaBia)), detail.largeIcon)
         assertEquals("Bia", detail.line.author)
         assertEquals("u:$bia", detail.line.authorKey)

@@ -6,15 +6,15 @@ import chat.papo.mobile.security.NotificationContent
 data class NotificationHeading(val title: String, val subText: String?)
 
 /**
- * Como a notificação se apresenta, à moda do Discord: num canal o título é `Servidor #canal` e o texto pequeno só leva o
- * `@usuário` quando há mais de uma conta no aparelho; numa conversa direta o título é o nome da pessoa e o texto pequeno
- * leva o servidor (e o `@usuário`, pela mesma regra). [name] é o nome do canal (sem o `#`) ou da pessoa.
+ * Como a notificação se apresenta, em três linhas: o título ao lado da hora, quem escreveu e a mensagem. Num canal o título é
+ * `Servidor #canal`; numa conversa direta é o servidor, porque o nome da pessoa já é o de quem escreveu. O texto pequeno só leva
+ * o `@usuário`, quando há mais de uma conta no aparelho. [name] é o nome do canal (sem o `#`) ou da pessoa.
  */
 fun notificationHeading(kind: ConversationKind, name: String, account: NotificationAccountInfo): NotificationHeading {
     val user = if (account.multipleAccounts) "@${account.username}" else null
     return when (kind) {
         ConversationKind.Channel -> NotificationHeading("${account.serverName} #$name", user)
-        ConversationKind.Dm -> NotificationHeading(name, listOfNotNull(account.serverName, user).joinToString(" · "))
+        ConversationKind.Dm -> NotificationHeading(account.serverName, user)
     }
 }
 

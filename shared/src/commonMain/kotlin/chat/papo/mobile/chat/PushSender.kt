@@ -69,12 +69,13 @@ data class PushConversation(
 )
 
 /**
- * O push refeito com o que uma sessão sabe, no padrão das notificações que o app monta: o título da conversa ([heading]:
- * `Servidor #canal`, ou o nome da pessoa), o ícone grande (foto do servidor, ou da pessoa numa conversa direta) e a linha
+ * O push refeito com o que se sabe da conversa na conta [accountId], no padrão das notificações que o app monta: o título da
+ * conversa ([heading]: `Servidor #canal`, ou o servidor numa conversa direta), o ícone grande (foto do servidor, ou da pessoa numa conversa direta) e a linha
  * de quem escreveu, com nome e foto. Só vive na memória e vai para a notificação; o que fica guardado para um push sem sessão é
  * só o que o [NotificationCache] guarda, cifrado (regra 8, com a exceção dele).
  */
 data class PushDetail(
+    val accountId: String,
     val kind: ConversationKind,
     val heading: String,
     val subText: String?,
@@ -122,6 +123,7 @@ fun pushDetailOf(
         else -> notificationText(push.text.text, emptyList(), emptyList(), userName, texts)
     }
     return PushDetail(
+        accountId = conversation.accountId,
         kind = kind,
         heading = heading.title,
         subText = heading.subText,

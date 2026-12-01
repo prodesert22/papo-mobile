@@ -349,6 +349,8 @@ class AppGraph(private val platform: PlatformDeps) {
             MediaCache.deleteDirectory(platform.mediaDirectory)
             // Também a chave mestra invalidada: o cache das notificações não depende dela, mas tem nomes e fotos das contas.
             notificationCache?.wipeNow() ?: platform.notificationCacheStore?.delete()
+            // E os atalhos das conversas, que o sistema guarda fora do app.
+            platform.notifier?.forgetConversations()
         },
         scope = scope,
         openSession = ::openSession,
@@ -412,6 +414,12 @@ class AppGraph(private val platform: PlatformDeps) {
         notificationCache?.let { cache ->
             scope.launch {
                 platform.notificationPrivacy.content.collect { if (it.genericAlways) cache.wipe() }
+            }
+        }
+        // Os atalhos das conversas também, e a cada abertura: um que tenha sido publicado no instante da troca não fica.
+        platform.notifier?.let { notifier ->
+            scope.launch {
+                platform.notificationPrivacy.content.collect { if (it.genericAlways) notifier.forgetConversations() }
             }
         }
         background?.let { notifications ->

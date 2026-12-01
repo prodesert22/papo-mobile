@@ -412,11 +412,13 @@ class PushSenderTest {
     }
 
     @Test
-    fun naConversaDiretaOTituloEANomeDaPessoaEOServidorVaiNoTextoPequeno() {
+    fun naConversaDiretaOTituloEOServidorEAPessoaVaiNaLinha() {
         val detail = detail(conversaComBia, row(author = bia), names = mapOf(bia to "Bia"))
 
-        assertEquals("Bia", detail.heading)
-        assertEquals("CYBER DIVERGENTES", detail.subText)
+        assertEquals("CYBER DIVERGENTES", detail.heading)
+        assertNull(detail.subText)
+        assertEquals("Bia", detail.line.author)
+        assertEquals(conversaComBia.accountId, detail.accountId)
         assertEquals(ConversationKind.Dm, detail.kind)
     }
 

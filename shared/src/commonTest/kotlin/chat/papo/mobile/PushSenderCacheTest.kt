@@ -51,6 +51,7 @@ class PushSenderCacheTest {
     private val canalDoServidor = PushConversation("conta-a", ConversationKind.Channel, "geral", null, info)
 
     private val doCache = PushDetail(
+        accountId = "conta-a",
         kind = ConversationKind.Channel,
         heading = "do cache",
         subText = null,

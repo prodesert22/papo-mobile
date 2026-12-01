@@ -1362,26 +1362,27 @@ class NotificationDispatcherTest {
     }
 
     @Test
-    fun conversaDiretaTemONomeDaPessoaNoTituloEOServidorNoTextoPequeno() = runTest {
+    fun conversaDiretaTemOServidorNoTituloEAPessoaComoQuemEscreveu() = runTest {
         val f = fixture()
 
         f.send(message("m1", channel = "d1"))
         runCurrent()
 
         val post = f.notifier.posts.single()
-        assertEquals("Ana", post.heading)
-        assertEquals("Servidor", post.subText)
+        assertEquals("Servidor", post.heading)
+        assertNull(post.subText)
+        assertEquals("Ana", post.messages.single().author)
     }
 
     @Test
-    fun conversaDiretaComMaisDeUmaContaJuntaServidorEUsuarioNoTextoPequeno() = runTest {
+    fun conversaDiretaComMaisDeUmaContaTemOUsuarioNoTextoPequeno() = runTest {
         val f = fixture()
         f.account = f.account.copy(multipleAccounts = true)
 
         f.send(message("m1", channel = "d1"))
         runCurrent()
 
-        assertEquals("Servidor · @eu", f.notifier.posts.single().subText)
+        assertEquals("@eu", f.notifier.posts.single().subText)
     }
 
     @Test
