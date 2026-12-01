@@ -71,11 +71,42 @@ class InlineVideosTest {
     }
 
     @Test
-    fun fecharATelaCheiaVoltaACapaSemDevolverOPlayerAoCartao() {
+    fun fecharATelaCheiaSemCartaoDeOrigemSoFecha() {
         val videos = InlineVideos().playInline("attachment:a1").openFullscreen("attachment:a1", 9_000).closeFullscreen()
 
         assertNull(videos.inline)
         assertNull(videos.fullscreen)
+    }
+
+    @Test
+    fun fecharATelaCheiaDevolveOVideoAoCartaoNoMesmoPontoEEstado() {
+        val card = cardKey("m1", "attachment:a1")
+        val open = InlineVideos().playInline(card).openFullscreen("attachment:a1", 9_000, fromCard = card)
+        open.fullscreen!!.positionMs = 21_000
+        open.fullscreen.paused = true
+
+        val closed = open.closeFullscreen()
+
+        assertNull(closed.fullscreen)
+        assertEquals(card, closed.inline?.key)
+        assertEquals(21_000L, closed.inline?.positionMs)
+        assertEquals(true, closed.inline?.paused)
+    }
+
+    @Test
+    fun oYouTubeNaoVoltaAoCartaoAoFecharATelaCheia() {
+        val card = cardKey("m1", "youtube:aB3dE5gH7jK")
+        val closed = InlineVideos().openFullscreen("youtube:aB3dE5gH7jK", 9_000, fromCard = card).closeFullscreen()
+
+        assertNull(closed.inline)
+        assertNull(closed.fullscreen)
+    }
+
+    @Test
+    fun fecharSemTelaCheiaNaoMudaNada() {
+        val playing = InlineVideos().playInline("attachment:a1")
+
+        assertSame(playing, playing.closeFullscreen())
     }
 
     @Test
@@ -133,6 +164,25 @@ class InlineVideosTest {
         assertEquals(7_000L, restored.inline?.positionMs)
         assertEquals("embed:e1", restored.fullscreen?.key)
         assertEquals(12_000L, restored.fullscreen?.positionMs)
+    }
+
+    @Test
+    fun oCartaoDeOrigemEAPausaVoltamDepoisDeGirar() {
+        val saved = InlineVideos(fullscreen = PlayingVideo("attachment:a1", 12_000, returnTo = "m1/attachment:a1", paused = true))
+
+        val restored = InlineVideos.Saver.restore(assertNotNull(save(saved)))
+
+        assertEquals("m1/attachment:a1", restored?.fullscreen?.returnTo)
+        assertEquals(true, restored?.fullscreen?.paused)
+    }
+
+    @Test
+    fun umEstadoSalvoAntesDoCartaoDeOrigemAindaVolta() {
+        val restored = InlineVideos.Saver.restore(listOf(null, listOf("attachment:a1", 12_000L)))
+
+        assertEquals("attachment:a1", restored?.fullscreen?.key)
+        assertNull(restored?.fullscreen?.returnTo)
+        assertEquals(false, restored?.fullscreen?.paused)
     }
 
     @Test

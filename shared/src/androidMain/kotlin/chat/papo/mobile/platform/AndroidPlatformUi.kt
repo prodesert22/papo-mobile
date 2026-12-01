@@ -55,12 +55,16 @@ import chat.papo.mobile.ui.components.PlatformUi
 import chat.papo.mobile.ui.components.VideoPlayerState
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import kotlin.time.Duration.Companion.seconds
+
+/** O pedaço que a gravação em fluxo em Downloads lê e grava de cada vez. */
+private const val DOWNLOAD_CHUNK = 64 * 1024
 
 class AndroidPlatformUi(context: Context) : PlatformUi {
     private val app = context.applicationContext
@@ -203,11 +207,12 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         client: PapoClient,
         media: PlayableMedia,
         startAtMs: Long,
+        startPaused: Boolean,
         modifier: Modifier,
         state: VideoPlayerState,
         onPosition: (Long) -> Unit,
         onFailure: (PlaybackFailure) -> Unit,
-    ) = AndroidVideoPlayer(client, media, startAtMs, modifier, state, onPosition, onFailure)
+    ) = AndroidVideoPlayer(client, media, startAtMs, startPaused, modifier, state, onPosition, onFailure)
 
     @Composable
     override fun HideSystemBars() = HideSystemBarsInDialog()
@@ -290,6 +295,44 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
             false
         }
     }
+
+    override suspend fun saveToDownloads(name: String, mimeType: String, source: ByteReadChannel, onCopied: (Long) -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                // Pendente enquanto grava: outro app não vê um arquivo pela metade.
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
+            var complete = false
+            try {
+                val out = resolver.openOutputStream(uri) ?: return@withContext false
+                out.use {
+                    val buffer = ByteArray(DOWNLOAD_CHUNK)
+                    var copied = 0L
+                    while (true) {
+                        val read = source.readAvailable(buffer, 0, buffer.size)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        it.write(buffer, 0, read)
+                        copied += read
+                        onCopied(copied)
+                    }
+                }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                complete = true
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            } finally {
+                // Falhou ou foi cancelado: o pedaço gravado sai, sem deixar um arquivo pela metade em Downloads.
+                if (!complete) runCatching { resolver.delete(uri, null, null) }
+            }
+        }
 
     override suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = images.decode(bytes, maxPx, animate)
 

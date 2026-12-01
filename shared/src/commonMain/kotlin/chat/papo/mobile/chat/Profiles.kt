@@ -89,8 +89,9 @@ fun profileStamp(user: User?, presence: Presence?) = ProfileStamp(presence, user
  * Quem pede junto, pelo mesmo usuário, divide um único pedido, que pertence ao [scope] da sessão e não a quem pediu
  * primeiro. Cada conta tem o seu [ProfileCache]: nada é compartilhado entre contas.
  *
- * O avatar que vem no perfil vai para o cache de mídia cifrado, com o nome que o avatar das mensagens usa, e a
- * imagem não é pedida de novo. Se o app não conhece o usuário, não há versão e nome certo, e o avatar fica de fora.
+ * O avatar que vem no perfil vai para [onAvatar], com a versão que o app conhecia na leitura; sem outro destino, ele vai para o
+ * cache de mídia cifrado com o nome que o avatar das mensagens usa, e a imagem não é pedida de novo. Se o app não conhece o
+ * usuário, não há versão e nome certo, e o avatar fica de fora. Um perfil sem `avatar_blob` não diz nada do avatar.
  */
 class ProfileCache(
     private val api: ChatApi,
@@ -101,6 +102,9 @@ class ProfileCache(
     private val stampOf: (String) -> ProfileStamp,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val validFor: Duration = VALID_FOR,
+    private val onAvatar: suspend (userId: String, version: Long, bytes: ByteArray) -> Unit = { userId, version, bytes ->
+        media.put(avatarMediaName(userId, version), bytes)
+    },
 ) {
     private class Entry(val profile: UserProfile, val stamp: ProfileStamp, val readAt: TimeMark)
 
@@ -153,7 +157,7 @@ class ProfileCache(
         val version = stamp.avatarVersion ?: return
         if (blob.isNullOrBlank()) return
         val bytes = withContext(background) { runCatching { Base64.decode(blob) }.getOrNull() } ?: return
-        media.put(avatarMediaName(userId, version), bytes)
+        onAvatar(userId, version, bytes)
     }
 
     companion object {

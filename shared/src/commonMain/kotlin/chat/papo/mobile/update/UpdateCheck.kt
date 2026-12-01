@@ -66,8 +66,8 @@ data class UpdateState(
  * GitHub é tratado como fonte não confiável: o corpo tem teto de tamanho, a tag precisa estar no formato de versão e o
  * endereço da página só vale dentro do repositório (senão cai na página de releases dele).
  *
- * Frequência: no máximo uma consulta a cada 24 h, quando o app vem para a tela ([onForeground]), com `If-None-Match`; o app aberto do
- * zero ([onOpened]) consulta sempre e mostra de novo a faixa fechada.
+ * Frequência: no máximo uma consulta por hora, com `If-None-Match`, cada vez que o app é aberto do zero ([onOpened]) ou volta para
+ * a tela ([onForeground]); a abertura do zero também mostra de novo a faixa fechada.
  * Falha de rede, 403, 429 ou qualquer outra resposta não repete: espera a próxima janela. [checkNow] ignora a janela, e
  * ainda assim é um pedido só. Com a opção desligada nenhum pedido sai.
  *
@@ -100,18 +100,18 @@ class UpdateCheck(
     private val _state = MutableStateFlow(build(null))
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
-    /** O app veio para a tela: consulta se a última consulta tem 24 h ou mais. O [Job] termina com a consulta (ou sem ela). */
+    /** O app veio para a tela: consulta se a última consulta tem uma hora ou mais. O [Job] termina com a consulta (ou sem ela). */
     fun onForeground(): Job = scope.launch(io) { check(force = false) }
 
     /**
      * O app foi aberto do zero (o processo é novo; não é a volta do segundo plano): a faixa que a pessoa fechou volta, e a
-     * consulta sai mesmo dentro da janela de 24 h, com `If-None-Match`, então a resposta costuma ser um 304 curto. Fechar a faixa vale,
-     * assim, até a próxima abertura. Sem efeito na consulta com o aviso desligado.
+     * consulta sai se a última tem uma hora ou mais, como em [onForeground]. Fechar a faixa vale, assim, até a próxima abertura.
+     * Sem efeito na consulta com o aviso desligado.
      */
     fun onOpened(): Job {
         prefs.putString(PREF_DISMISSED, null)
         publish()
-        return scope.launch(io) { check(force = true) }
+        return scope.launch(io) { check(force = false) }
     }
 
     /** "Verificar agora": uma consulta, mesmo dentro da janela. Sem efeito com o aviso desligado ou outra consulta em curso. */
@@ -145,7 +145,7 @@ class UpdateCheck(
         try {
             // Sem versão instalada que se compare (compilação sem `versionName`) a resposta não teria uso: nem pergunta.
             if (installedVersion == null || !isEnabled() || (!force && !due())) return
-            // A janela conta a tentativa, não o sucesso: uma falha espera o próximo dia em vez de repetir a cada abertura.
+            // A janela conta a tentativa, não o sucesso: uma falha espera a próxima hora em vez de repetir a cada abertura.
             prefs.putString(PREF_CHECKED_AT, nowMillis().toString())
             _state.update { it.copy(checking = true, outcome = null) }
             val ok = try {
@@ -256,7 +256,8 @@ class UpdateCheck(
         const val PREF_DISMISSED = "update.dismissed"
         const val PREF_SEEN = "update.seen"
 
-        const val WINDOW_MILLIS = 24L * 60 * 60 * 1000
+        /** Uma consulta por hora fica longe do limite do GitHub para pedidos sem login (60 por hora por endereço). */
+        const val WINDOW_MILLIS = 60L * 60 * 1000
         const val CONNECT_TIMEOUT_MILLIS = 10_000L
         const val SOCKET_TIMEOUT_MILLIS = 10_000L
         const val REQUEST_TIMEOUT_MILLIS = 20_000L

@@ -1,6 +1,8 @@
 package chat.papo.mobile.platform
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -41,9 +43,13 @@ import chat.papo.mobile.media.PlaybackFailure
 import chat.papo.mobile.ui.components.VideoPlayerCommands
 import chat.papo.mobile.ui.components.VideoPlayerState
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /** De quanto em quanto tempo a posição vai para a tela guardá-la (girar o aparelho) enquanto o vídeo toca. */
 private const val POSITION_INTERVAL_MS = 1_000L
+
+/** Num player adotado, a diferença de ponto abaixo da qual ele segue de onde está, sem buscar (o ponto que a tela guarda anda de segundo em segundo). */
+private const val ADOPT_SEEK_TOLERANCE_MS = 1_500L
 
 /** De quanto em quanto tempo o [VideoPlayerState] recebe o ponto e o trecho baixado enquanto o vídeo toca: a barra anda sem saltos. */
 private const val STATE_INTERVAL_MS = 250L
@@ -109,13 +115,53 @@ private class VideoDiagnostics : AnalyticsListener {
     }
 }
 
+/** Quanto tempo um player sem dono espera que outra tela o adote antes de ser liberado. */
+private const val HANDOFF_GRACE_MS = 2_000L
+
 /**
- * Dono do `ExoPlayer` de uma composição: nasce quando o `remember` entra na composição e é
- * liberado ao sair dela, inclusive se a composição for abandonada antes de aplicada (regra 7).
+ * Os players em uso, para um vídeo passar de uma tela a outra sem baixar de novo: o cartão que abre a tela cheia (ou o
+ * visualizador de várias mídias) entrega o player que já tem o trecho baixado e o ponto. O buffer fica só na memória do
+ * player, como antes; nada vai para o disco (regra 8).
+ *
+ * Um player vale para o par (conta, mídia): o [PapoClient] é o da conta dona do vídeo (regra 4), comparado por identidade.
+ * Cada tela que o usa é um dono; o cartão e a tela cheia podem se sobrepor por um quadro, e o player passa sem parar. Sem
+ * dono, ele pausa na hora (o cartão rolou para fora, a tela fechou) e espera [HANDOFF_GRACE_MS] por quem o adote; senão é
+ * liberado, e continua havendo um player por vez (o servidor limita os pedidos, e o relay tem poucas vagas). Tudo na thread
+ * principal, onde a composição roda.
  */
 @OptIn(UnstableApi::class)
-private class PlayerHolder(context: Context, client: PapoClient) : RememberObserver {
-    val player: ExoPlayer = ExoPlayer.Builder(
+private object PlayerHandoff {
+    private class Entry(val client: PapoClient, val key: String, val player: ExoPlayer) {
+        var owners = 0
+        var pendingRelease: Runnable? = null
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val entries = mutableListOf<Entry>()
+
+    fun acquire(context: Context, client: PapoClient, key: String): ExoPlayer {
+        val entry = entries.firstOrNull { it.client === client && it.key == key }
+            ?: Entry(client, key, newPlayer(context, client)).also(entries::add)
+        entry.pendingRelease?.let(main::removeCallbacks)
+        entry.pendingRelease = null
+        entry.owners++
+        return entry.player
+    }
+
+    fun release(player: ExoPlayer) {
+        val entry = entries.firstOrNull { it.player === player } ?: return
+        entry.owners--
+        if (entry.owners > 0) return
+        player.pause()
+        val release = Runnable {
+            entries.remove(entry)
+            entry.player.release()
+        }
+        entry.pendingRelease = release
+        main.postDelayed(release, HANDOFF_GRACE_MS)
+    }
+
+    private fun newPlayer(context: Context, client: PapoClient): ExoPlayer = ExoPlayer.Builder(
         context.applicationContext,
         DefaultMediaSourceFactory(papoDataSourceFactory(client)).setLoadErrorHandlingPolicy(PapoLoadErrorPolicy),
     )
@@ -127,12 +173,29 @@ private class PlayerHolder(context: Context, client: PapoClient) : RememberObser
         )
         .setHandleAudioBecomingNoisy(true)
         .build()
+}
+
+/**
+ * Um dono do `ExoPlayer` de [key] ([PlayerHandoff]): pega o player quando o `remember` entra na composição e o devolve
+ * ao sair dela, inclusive se a composição for abandonada antes de aplicada (regra 7). Quem o libera de fato é o
+ * [PlayerHandoff], quando ninguém mais o quer.
+ */
+@OptIn(UnstableApi::class)
+private class PlayerHolder(context: Context, client: PapoClient, key: String) : RememberObserver {
+    val player: ExoPlayer = PlayerHandoff.acquire(context, client, key)
+    private var returned = false
 
     override fun onRemembered() = Unit
 
-    override fun onForgotten() = player.release()
+    override fun onForgotten() = giveBack()
 
-    override fun onAbandoned() = player.release()
+    override fun onAbandoned() = giveBack()
+
+    private fun giveBack() {
+        if (returned) return
+        returned = true
+        PlayerHandoff.release(player)
+    }
 }
 
 /**
@@ -170,6 +233,7 @@ internal fun AndroidVideoPlayer(
     client: PapoClient,
     media: PlayableMedia,
     startAtMs: Long,
+    startPaused: Boolean,
     modifier: Modifier,
     state: VideoPlayerState,
     onPosition: (Long) -> Unit,
@@ -179,7 +243,7 @@ internal fun AndroidVideoPlayer(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnPosition by rememberUpdatedState(onPosition)
     val currentOnFailure by rememberUpdatedState(onFailure)
-    val player = remember(client, media.key) { PlayerHolder(context, client) }.player
+    val player = remember(client, media.key) { PlayerHolder(context, client, media.key) }.player
 
     DisposableEffect(player, state) {
         fun reportPosition() {
@@ -233,8 +297,15 @@ internal fun AndroidVideoPlayer(
         player.addListener(listener)
         val diagnostics = if (Log.isLoggable(VIDEO_LOG_TAG, Log.DEBUG)) VideoDiagnostics() else null
         diagnostics?.let(player::addAnalyticsListener)
-        player.setMediaItem(MediaItem.fromUri(media.url), startAtMs.coerceAtLeast(0L))
-        player.playWhenReady = true
+        // Um player adotado de outra tela ([PlayerHandoff]) já tem este vídeo aberto, com o trecho baixado: continua dali, e só
+        // busca se o ponto pedido for outro (uma busca dentro do trecho baixado não pede nada ao servidor). Os outros abrem o vídeo.
+        val start = startAtMs.coerceAtLeast(0L)
+        if (player.currentMediaItem?.localConfiguration?.uri?.toString() == media.url && player.playbackState != Player.STATE_IDLE) {
+            if (abs(player.currentPosition - start) > ADOPT_SEEK_TOLERANCE_MS) player.seekTo(start)
+        } else {
+            player.setMediaItem(MediaItem.fromUri(media.url), start)
+        }
+        player.playWhenReady = !startPaused
         state.publish(player)
 
         // O vídeo só carrega com a tela visível. Ao sair, pausa e para de baixar: em segundo plano o

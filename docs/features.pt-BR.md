@@ -101,9 +101,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   de canais, que dá para fechar (ela volta na próxima vez que você abre o app do
   zero), uma linha em "Sobre o Papo Mobile" com o botão
   "Verificar agora" e um ponto no ícone de configurações. Para saber, ele
-  pergunta ao GitHub qual é a última release do projeto toda vez que você abre
-  o app do zero (e não quando ele volta do segundo plano, que pergunta no máximo
-  uma vez por dia); esse pedido mostra o endereço do seu celular ao
+  pergunta ao GitHub qual é a última release do projeto quando você abre o app
+  ou ele volta do segundo plano, no máximo uma vez por hora; esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas. "Avisar de novas versões", nas
   configurações do app, desliga o aviso, e aí nenhum pedido é feito. O app abre
   a página da release no navegador; não baixa nem instala nada.
@@ -227,8 +226,10 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.
 - Vídeos, anexados ou de links, tocam na própria mensagem com um toque no botão
   de play, sem controles, e um toque no vídeo tocando abre a tela cheia do mesmo
-  ponto; a tela cheia tem controles próprios do app, com saltos de 10 segundos e
-  busca. Tocam enquanto baixam e os cartões mostram uma capa. Links do YouTube
+  ponto, aproveitando o que o cartão já baixou, e fechar a tela cheia devolve o
+  vídeo ao cartão, tocando ou pausado como estava; a tela cheia tem controles
+  próprios do app, com saltos de 10 segundos e busca. Tocam enquanto baixam (só
+  na memória) e os cartões mostram uma capa. Links do YouTube
   tocam dentro do app do mesmo jeito, e nada é pedido ao YouTube antes do toque
   no play.
 - Áudios anexados, inclusive gravações de voz feitas no web, tocam na própria
@@ -251,6 +252,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conversa direta, para abrir o perfil: banner, avatar, presença, recado, cargos,
   descrição e a data em que a pessoa entrou. Do perfil dá para abrir uma conversa
   direta com ela ou copiar o `@usuário`.
+- As fotos de perfil mudam assim que alguém troca a sua, com o app conectado. Uma
+  troca feita com o app fechado ou sem conexão aparece na próxima vez que a foto
+  for mostrada depois de a última conferência dela ter uma hora: cada foto é
+  pedida ao servidor no máximo uma vez por hora, e a foto que está na tela fica até a
+  nova chegar. Abrir o perfil de alguém também confere a foto dessa pessoa, mesmo
+  dentro da hora.
 - Lista de membros do canal: o botão no topo de um canal abre um painel que
   entra pela borda direita, com quem pode ler aquele canal, agrupado por
   presença, e busca por nome. Um canal aberto a todos lista o servidor inteiro;
@@ -527,8 +534,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   vídeo** e o **Compartilhar vídeo** estão no menu de quando você segura a
   mensagem e na barra de cima do player em tela cheia. Áudios se
   salvam com **Baixar**. Vídeos de links não entram no visualizador: tocam no
-  cartão ou em tela cheia. Salvar ou compartilhar um vídeo o lê inteiro para a
-  memória, então um arquivo muito grande pode falhar. O cartão de um vídeo
+  cartão ou em tela cheia. No visualizador, enquanto um arquivo baixa para ser
+  salvo ou compartilhado, o botão vira um anel que enche e a barra de cima
+  mostra quanto já chegou ("12,3 MB de 33,1 MB"). Numa conversa, o **Baixar** de
+  um arquivo ou áudio e o **Baixar vídeo** ou **Compartilhar vídeo** do menu da
+  mensagem mostram um popup flutuante com o nome do arquivo, uma barra de quanto
+  já chegou e **Cancelar**; cancelar não deixa nada em Downloads. Salvar grava
+  direto em Downloads conforme o arquivo chega, então arquivos grandes também se
+  salvam; compartilhar um vídeo ainda o lê inteiro para a memória, então um muito
+  grande pode falhar. O cartão de um vídeo
   segue a proporção do quadro da capa, então um vídeo sem tamanho vindo do
   servidor não mostra mais barras dos lados.
 - Uma foto da **Câmera** acima de 20 MB é recusada (use "Foto ou vídeo" para

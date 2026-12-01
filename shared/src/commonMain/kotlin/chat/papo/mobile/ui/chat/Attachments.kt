@@ -69,6 +69,7 @@ import chat.papo.mobile.ui.components.formatBytes
 import chat.papo.mobile.ui.components.rememberMediaPainter
 import chat.papo.mobile.ui.components.rememberedPainter
 import chat.papo.mobile.ui.media.VideoHost
+import chat.papo.mobile.ui.media.LocalChatTransfers
 import chat.papo.mobile.ui.media.rememberAttachmentDownload
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
@@ -276,7 +277,8 @@ private fun GifBadge(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun FileAttachment(session: AccountSession, attachment: AttachmentDto) {
-    val download = rememberAttachmentDownload(session, attachment)
+    // Na conversa, o progresso e o cancelar ficam no popup dela; o cartão só mostra que baixa.
+    val download = rememberAttachmentDownload(session, attachment, LocalChatTransfers.current)
     Row(
         Modifier
             .widthIn(max = 320.dp)

@@ -102,9 +102,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   the channel list that you can close (it comes back the next time you open
   the app from scratch), a line in "Sobre o Papo Mobile" with a
   "Verificar agora" button, and a dot on the settings icon. To know, it asks
-  GitHub for the project's latest release every time you open the app from
-  scratch (not when it comes back from the background, which asks at most once
-  a day); that request shows your phone's address to GitHub and carries
+  GitHub for the project's latest release when you open the app or it comes
+  back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
   nothing about your accounts. "Avisar de novas versões", in the app settings,
   turns it off, and then no request is made. The app opens the release page in
   the browser; it does not download or install anything.
@@ -226,9 +225,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   GIFs. Attached GIFs move in the list.
 - Videos, attached or from a link, play in the message with a tap on the play
   button, without controls, and a tap on the playing video opens it full screen
-  from the same point; full screen has the app's own controls, with 10-second
-  jumps and seeking. They play while they download and their cards show a
-  cover. YouTube links play inside the app the same way, and nothing is
+  from the same point, keeping what the card already downloaded, and closing
+  full screen gives the video back to the card, playing or paused as it was;
+  full screen has the app's own controls, with 10-second jumps and seeking. They play while
+  they download (kept only in memory) and their cards show a cover. YouTube links play inside the app the same way, and nothing is
   requested from YouTube before you tap play.
 - Audio attachments, voice recordings from the web included, play in the
   message with seeking and 1x, 1.5x and 2x speed, and a bar at the top keeps the
@@ -250,6 +250,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   conversation, to open their profile: banner, avatar, presence, status, roles,
   description and the date they joined. From the profile you can open a direct
   conversation with them or copy their `@username`.
+- Profile pictures change as soon as someone replaces theirs while the app is
+  connected. A change made while the app was closed or offline shows up the
+  next time that picture appears after its last check is an hour old: each
+  picture is asked of the server at most once an hour, and a picture on screen
+  stays until the new one arrives. Opening someone's profile also checks their
+  picture, even within the hour.
 - A member list for the channel: the button at the top of a channel opens a panel
   from the right edge with the people who can read that channel, grouped by
   presence, and a search by name. A channel open to everyone lists the whole
@@ -527,10 +533,17 @@ release notes in [releases/](../releases/) describe each version's changes.
   name or **Baixar** line; the video's **Baixar vídeo** and **Compartilhar
   vídeo** are in the menu you get by holding the message, and in the full-screen
   player's top bar. Audio is saved with **Baixar**. Videos from links are
-  not in the viewer: they play in their card or full screen. Saving or sharing a
-  video reads it whole into memory, so a very large one may fail. A video card
-  takes the proportion of the video's cover frame, so a video with no size from
-  the server no longer shows side bars.
+  not in the viewer: they play in their card or full screen. In the viewer,
+  while a file downloads to be saved or shared, its button turns into a ring
+  that fills up and the top bar shows how much arrived ("12.3 MB of 33.1 MB").
+  In a conversation, **Baixar** on a file or audio and **Baixar vídeo** or
+  **Compartilhar vídeo** in the message menu show a floating popup with the
+  file name, a bar of how much arrived and **Cancelar**; cancelling leaves
+  nothing in Downloads. Saving goes straight to Downloads as the file arrives,
+  so large files are saved too; sharing a video still reads it whole into
+  memory, so a very large one may fail. A video card takes the proportion of
+  the video's cover frame, so a video with no size from the server no longer
+  shows side bars.
 - A photo from **Câmera** over 20 MB is refused (use "Foto ou vídeo" for it).
   The location is removed from JPEG photos (the GPS data of the EXIF) and from
   MP4 and MOV videos (the `©xyz` and `loci` boxes of the `moov`, up to 16 MB of

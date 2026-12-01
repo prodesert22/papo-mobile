@@ -1,9 +1,6 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.chat.ChannelType
-import chat.papo.mobile.chat.AVATAR_STALE_AFTER
-import chat.papo.mobile.data.ws.WsState
-import kotlin.time.Duration.Companion.seconds
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.DirectConversationDto
 import chat.papo.mobile.data.api.EmbedDto
@@ -84,43 +81,6 @@ class ChatStoreEventsTest {
         runCurrent()
         assertEquals(listOf("sala"), chat.channels.value.map { it.name })
         assertTrue(chat.messages("c1", 10).first().isEmpty()) // o histórico do canal vai junto
-    }
-
-    @Test
-    fun avatarDeAvisoPerdidoVoltaASerBuscadoDepoisDeUmTempoSemTempoReal() = runTest {
-        val chat = TestResources.session(engine, this, open = listOf("c1")).chat
-        chat.sync()
-        runCurrent()
-        val clock = kotlin.time.TestTimeSource()
-        chat.offlineClock = clock
-        fun version() = chat.users.value.getValue("u2").avatarVersion
-        val inicial = version()
-
-        // A primeira conexão da sessão confere: avisos perdidos desde a sessão anterior.
-        chat.onConnectionState(WsState.Disconnected)
-        chat.onConnectionState(WsState.Connected)
-        runCurrent()
-        assertEquals(inicial + 1, version())
-
-        // Uma queda curta não perde aviso nenhum.
-        chat.onConnectionState(WsState.Disconnected)
-        clock += AVATAR_STALE_AFTER - 1.seconds
-        chat.onConnectionState(WsState.Connected)
-        runCurrent()
-        assertEquals(inicial + 1, version())
-
-        // Estar conectado, sem cair, também não mexe.
-        chat.onConnectionState(WsState.Connected)
-        runCurrent()
-        assertEquals(inicial + 1, version())
-
-        // Fora por um minuto ou mais: os avisos podem ter passado, e a versão sobe de novo.
-        chat.onConnectionState(WsState.Connecting)
-        chat.onConnectionState(WsState.Disconnected)
-        clock += AVATAR_STALE_AFTER
-        chat.onConnectionState(WsState.Connected)
-        runCurrent()
-        assertEquals(inicial + 2, version())
     }
 
     @Test

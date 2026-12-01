@@ -85,7 +85,9 @@ internal fun VideoBox(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.video_open_fullscreen)) { host.openFullscreen(mediaKey) },
+                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.video_open_fullscreen)) {
+                        host.openFullscreen(mediaKey, fromCard = cardKey)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 failure?.let { FailureHint(it, embed) }
@@ -144,6 +146,7 @@ private fun InlineVideoPlayer(
             client = session.client,
             media = media,
             startAtMs = video.positionMs,
+            startPaused = video.paused,
             modifier = Modifier.fillMaxSize(),
             state = player,
             onPosition = { video.positionMs = it },
@@ -158,9 +161,18 @@ private fun InlineVideoPlayer(
             Modifier
                 .fillMaxSize()
                 .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.video_open_fullscreen)) {
-                    host.openFullscreen(media.key, player.resumePositionMs)
+                    host.openFullscreen(media.key, player.resumePositionMs, fromCard = video.key)
                 },
         )
+        // Pausado na tela cheia, ou terminado, o vídeo volta ao cartão parado: o ▶ continua dali, sem baixar de novo.
+        if (!player.playWhenReady || player.ended) {
+            Box(Modifier.align(Alignment.Center)) {
+                PlayBadge {
+                    video.paused = false
+                    player.togglePlay()
+                }
+            }
+        }
     }
 }
 
