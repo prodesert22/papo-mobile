@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.SystemClock
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -58,6 +59,18 @@ class UpdateInstallerTest {
 
     private fun exists(id: Int) = system.mySessions.any { it.sessionId == id }
 
+    /**
+     * Espera a sessão [id], já descartada, sair da lista do sistema. O descarte vale na hora, mas o sistema só a tira da lista
+     * depois, noutra thread (medido no Android 16: até 87 ms); uma que não sai em [GONE_LIMIT_MS] é um descarte que não aconteceu.
+     */
+    private fun awaitGone(id: Int) {
+        val limit = SystemClock.elapsedRealtime() + GONE_LIMIT_MS
+        while (exists(id)) {
+            assertTrue(SystemClock.elapsedRealtime() < limit, "a sessão descartada continua no sistema")
+            SystemClock.sleep(10)
+        }
+    }
+
     @Test
     fun soConfiaNaChaveQueAssinouOAppInstalado() {
         val data = "papo".encodeToByteArray()
@@ -90,7 +103,7 @@ class UpdateInstallerTest {
         assertEquals(MessageDigest.getInstance("SHA-256").digest(data).toHex(), session.finish().toHex())
 
         session.abandon()
-        assertFalse(exists(session.id), "descartada, a sessão some do sistema")
+        awaitGone(session.id)
         assertTrue(prefs.map.isEmpty())
         // Descartar de novo não falha, e depois disso não há o que entregar ao sistema.
         session.abandon()
@@ -105,7 +118,7 @@ class UpdateInstallerTest {
 
         // O processo morreu aqui: outro instalador, sobre as mesmas preferências, abre a próxima.
         val next = AndroidUpdateInstaller(context, prefs, ActivityHolder()).openSession(1000).also { opened += it.id }
-        assertFalse(exists(left.id))
+        awaitGone(left.id)
         assertTrue(exists(next.id))
         next.abandon()
     }
@@ -136,6 +149,7 @@ class UpdateInstallerTest {
     }
 
     private companion object {
+        const val GONE_LIMIT_MS = 5_000L
         const val SIGNATURE =
             "PQKUGYPe3jsR5H3JU7Tc43l3BicE598UC6e/mzsqxox78OwmVBfFWDxLyLHOH/d4mLIud56TCD/EwnLpbvSSgh97lw3tpdp/mc418zlXsbJ5ijE8WL6R" +
                 "WowUMFXvEt4KZ00VXwg+88F3kXF/bm6zPPHgbV8D0mDPL1D+ii6aw5ObZ4LmP9Ip3NkSXb7YWfsHmChRU6CKXUkIxas4U5gbl+zk4EOnryoY0NWo" +

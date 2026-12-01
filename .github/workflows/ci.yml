@@ -24,8 +24,48 @@ concurrency:
   group: ci-${{ inputs.ref || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # A change that only touches documentation (Markdown files and docs/) skips the jobs below; "Full CI" still reports.
+  # The filter is here, and not in `paths-ignore`, because a workflow that does not run leaves "Full CI" without a result.
+  changes:
+    name: Check what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.changes.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - id: changes
+        name: Look for changes outside the documentation
+        env:
+          # A release passes `ref` and keeps the event that started it, so it is told apart by `ref`.
+          EVENT: ${{ inputs.ref && 'release' || github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            # A pull request tests its merge commit, whose first parent is the target branch.
+            pull_request) base='HEAD^1' ;;
+            push) base="$BEFORE" ;;
+            # Releases and manual runs always test everything.
+            *) base='' ;;
+          esac
+          docs_only=false
+          # Without a commit to compare with, or without any change, everything runs. A renamed file counts under both names.
+          if [ -n "$base" ] && git rev-parse --quiet --verify "$base^{commit}" > /dev/null; then
+            if ! git diff --quiet "$base" HEAD && git diff --quiet "$base" HEAD -- . ':(exclude)docs/' ':(exclude)*.md'; then
+              docs_only=true
+            fi
+          fi
+          echo "Only documentation changed: $docs_only"
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+
   quality:
     name: Release script and workflows
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -45,6 +85,8 @@ jobs:
 
   unit:
     name: Unit tests, lint and build
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -83,6 +125,8 @@ jobs:
 
   device:
     name: Emulator tests
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -128,16 +172,27 @@ jobs:
   required:
     name: Full CI
     if: always()
-    needs: [quality, unit, device]
+    needs: [changes, quality, unit, device]
     runs-on: ubuntu-24.04
     steps:
       - name: Check the results
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
+          RESULTS: ${{ needs.quality.result }} ${{ needs.unit.result }} ${{ needs.device.result }}
         run: |
+          if [ "$CHANGES" != success ]; then
+            echo "::error::Could not check what changed: $CHANGES"
+            exit 1
+          fi
+          # The other jobs may only be skipped when just the documentation changed.
+          expected=success
+          if [ "$DOCS_ONLY" = true ]; then
+            expected=skipped
+          fi
           for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::Not every job passed: $RESULTS"
+            if [ "$result" != "$expected" ]; then
+              echo "::error::Expected every job to be $expected: $RESULTS"
               exit 1
             fi
           done
