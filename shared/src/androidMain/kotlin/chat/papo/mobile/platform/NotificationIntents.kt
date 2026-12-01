@@ -246,13 +246,22 @@ object NotificationIntents {
         val launcher = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component ?: return null
         val account = action.accountId
             ?: return pushLauncher(launcher, action.conversationId, (action as? NotificationAction.MarkRead)?.target?.messageId, sentAt(action))
-        val address = Uri.Builder().scheme(SCHEME_ACCOUNT).authority(account).appendPath(action.conversationId).build()
+        return openConversation(context, account, action.conversationId)
+    }
+
+    /**
+     * Abre o app na conversa [conversationId] da conta [accountId], sem apontar mensagem: o intent do atalho da conversa, que o
+     * sistema guarda. Só leva os ids; como os outros, passa pelo bloqueio e por [parse]. Sem o lançador, null.
+     */
+    fun openConversation(context: Context, accountId: String, conversationId: String): Intent? {
+        val launcher = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component ?: return null
+        val address = Uri.Builder().scheme(SCHEME_ACCOUNT).authority(accountId).appendPath(conversationId).build()
         return Intent(ACTION_OPEN)
             .setComponent(launcher)
             .setData(address)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_ACCOUNT, account)
-            .putExtra(EXTRA_CONVERSATION, action.conversationId)
+            .putExtra(EXTRA_ACCOUNT, accountId)
+            .putExtra(EXTRA_CONVERSATION, conversationId)
     }
 
     /** A hora de envio do FCM, de volta do instante aproximado que a ação de um push guarda (que a soma de uma folga, ver [NotificationOpen.fromPush]). */

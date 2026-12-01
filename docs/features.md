@@ -357,45 +357,48 @@ release notes in [releases/](../releases/) describe each version's changes.
   other Papo clients. Turn off "Sincronizar com o servidor" for a channel or for
   the whole server to keep a different level on this phone.
 - System notifications in the Android notification shade, one per conversation
-  and grouped by account, following those settings. A channel's notification is
-  titled with the server and the channel and carries the server's picture; a
-  direct conversation carries the person's. "Marcar como lida" marks the
+  and grouped by account, following those settings. Android shows them as
+  conversations: the title next to the time, who wrote and the message, with the
+  conversation's picture. A channel's notification is titled with the server and
+  the channel and carries the server's picture; a direct conversation's is
+  titled with the server and carries the person's. How many lines a collapsed
+  notification shows is up to the phone's system. For this, Android keeps the
+  title and picture of the conversations that notified outside the app's
+  encryption, never the messages; they do not show when you hold the app icon,
+  and are erased with the account, when the local data is erased and when the
+  notification content is always hidden. "Marcar como lida" marks the
   conversation read and removes the notification, and "Responder" sends a
   message from the notification itself, when you may write in that channel and
-  the notification content is not hidden. Both ask for the phone to be
-  unlocked. With the app lock on and the app locked, the two buttons stay and
-  ask for your fingerprint before acting; the app does not open and locks
-  again afterwards. A push shown with the app closed or in the background has
-  the same two buttons, and the messages of a conversation pile up as lines of
-  one notification. When the app can reach the account without you (it is
-  open, or the app lock is off), it then turns the push, without ringing
-  again, into the same notification it builds itself: "Servidor #canal" as the
-  title, the server's picture, and the name and picture of who wrote each
-  line, for people and webhooks. With the app lock on and the app locked it
-  cannot read the account, so it uses a small encrypted cache of what
-  notifications showed before (server and channel names, display names and
-  pictures of up to 40 recent authors), which opens without the fingerprint:
-  the push gets the same look for anyone who already appeared in a
-  notification, and keeps the server's text (user name and message) with an
-  initial for anyone else. Hiding the notification content turns the cache
-  off and erases it. A message without text says what it brings ("📷 Foto",
-  "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
+  the notification content is not hidden. Both ask for the phone to be unlocked.
+  With the app lock on and the app locked, the two buttons stay and ask for your
+  fingerprint before acting; the app does not open and locks again afterwards. A
+  push shown with the app closed or in the background has the same two buttons,
+  and the messages of a conversation pile up as lines of one notification. When
+  the app can reach the account without you (it is open, or the app lock is
+  off), it then turns the push, without ringing again, into the same
+  notification it builds itself: "Servidor #canal" as the title, the server's
+  picture, and the name and picture of who wrote each line, for people and
+  webhooks. With the app lock on and the app locked it cannot read the account,
+  so it uses a small encrypted cache of what notifications showed before (server
+  and channel names, display names and pictures of up to 40 recent authors),
+  which opens without the fingerprint: the push gets the same look for anyone
+  who already appeared in a notification, and keeps the server's text (user name
+  and message) with an initial for anyone else. Hiding the notification content
+  turns the cache off and erases it. A message without text says what it brings
+  ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
   embed's title), and a photo, GIF or video without text shows its picture in
   the notification, kept only in the app's memory and not shown once the app
   locks; sensitive attachments never show it. A push without text that the app
-  cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping
-  a notification opens the message, after the unlock when the app lock is on.
-  Each
-  account has its own
-  Android notification channels (mentions and replies, direct messages,
-  messages), where you can change the sound and vibration. All three put a
-  badge on the app icon; whether it is a dot or a number is the phone's setting,
-  and with numbers a conversation adds its mentions, or one when it has none (a
-  message without a mention only notifies with the level set to all).
-  Each message shows
-  its author's picture, or the webhook's, when the app gets it within about two
-  seconds; otherwise the notification shows the initial and does not wait. A
-  picture on another site is never fetched.
+  cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping a
+  notification opens the message, after the unlock when the app lock is on. Each
+  account has its own Android notification channels (mentions and replies,
+  direct messages, messages), where you can change the sound and vibration. All
+  three put a badge on the app icon; whether it is a dot or a number is the
+  phone's setting, and with numbers a conversation adds its mentions, or one
+  when it has none (a message without a mention only notifies with the level set
+  to all). Each message shows its author's picture, or the webhook's, when the
+  app gets it within about two seconds; otherwise the notification shows the
+  initial and does not wait. A picture on another site is never fetched.
 - "Notificações em segundo plano", in the app settings, off by default: keeps
   the connection to your servers open while the app is off the screen, so
   messages notify without depending on push. It is for a server without push,
@@ -471,6 +474,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   or mentions) arrive only while the app is open. With the app closed or in the
   background only the server's push arrives, and only if the server has it
   turned on.
+- The title and picture Android keeps of a conversation that notified stay
+  there after you dismiss the notification, also when the channel is gone or
+  you lose access to it, until the system replaces them with others or they
+  are erased. They leave the ones shown when you hold the app icon right after
+  the notification; if the system takes long to keep them, they stay there. A
+  push that arrives without the app knowing its conversation, and with no
+  other notification of it, has no title.
 - The app icon badge exists only while there are notifications in the shade:
   Android has no other way to badge the icon. The server's push carries no
   mention count, so in the background each push adds one, and reading on

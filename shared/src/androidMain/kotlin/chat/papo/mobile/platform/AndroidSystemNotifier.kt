@@ -79,6 +79,8 @@ const val PUSH_CHANNEL_ID = "papo.push"
  * pessoa escolhe para o aparelho inteiro se ele é um ponto ou um número. Com o número (o padrão da Samsung), as menções
  * entram pelo `setNumber`; uma conversa sem menção também conta, porque o lançador conta ao menos um por notificação.
  * Cada conversa tem uma notificação (`MessagingStyle`) e as de uma conta se agrupam sob um resumo, que não entra no selo.
+ * Ela aponta o atalho da conversa ([ConversationShortcuts]), e é por ele que o sistema a mostra como conversa, fechada em três
+ * linhas: o título ao lado da hora, quem escreveu e a mensagem. Sem o atalho, o sistema junta o autor e o texto numa linha só.
  *
  * Tudo se chama pela conta e pela conversa: a etiqueta de cada notificação é `papo.<conta>/c:<conversa>`, então nada de
  * uma conta cancela ou troca o de outra (regra 4), nem de duas contas do mesmo servidor. O som e a vibração ficam nas
@@ -106,6 +108,7 @@ class AndroidSystemNotifier(
 ) : SystemNotifier {
     private val app = context.applicationContext
     private val manager = NotificationManagerCompat.from(app)
+    private val shortcuts = ConversationShortcuts(app)
 
     /** O rótulo e o idioma com que os canais de cada conta foram criados; o grupo só é recriado se algum muda. */
     private val labels = ConcurrentHashMap<String, String>()
@@ -151,7 +154,8 @@ class AndroidSystemNotifier(
             val known = earlier?.let { lineIds(it.notification.extras) }.orEmpty().toSet()
             val update = if (hasNewMessage(notification.messages.map { it.messageId }, known)) notification else notification.copy(alert = false)
             val lines = if (visible.genericAlways) emptyList() else linesOf(update, people, earlier, pushes)
-            manager.notify(tag, NOTIFICATION_ID, conversation(update, channel, people, largeIcon, visible, lines))
+            val shortcut = publishShortcut(update.accountId, update.conversationId, update.heading, largeIcon, visible)
+            manager.notify(tag, NOTIFICATION_ID, conversation(update, channel, people, largeIcon, visible, lines, shortcut))
             // As imagens das linhas que a notificação já não mostra saem da memória.
             NotificationImages.store.retain(tag, lines.filter { it.message.dataUri != null }.map { it.id })
             postSummaryIfAbsent(notification, visible)
@@ -159,6 +163,22 @@ class AndroidSystemNotifier(
             // As linhas dela que o app ainda não tem já entraram em [lines].
             cancelPushes(notification.accountId, notification.conversationId)
         }
+        shortcuts.hideFromLauncher(notification.accountId, notification.conversationId)
+    }
+
+    /**
+     * Publica o atalho da conversa e devolve o id dele, para a notificação o apontar; antes dela, porque o sistema só o procura
+     * quando ela chega. Nulo com o conteúdo escondido (lido outra vez: a escolha pode ter mudado desde [visible]) ou se o sistema
+     * não o aceitou.
+     */
+    private suspend fun publishShortcut(
+        accountId: String,
+        conversationId: String,
+        label: String,
+        icon: Bitmap?,
+        visible: NotificationContent,
+    ): String? = withContext(Dispatchers.Default) {
+        if (visible.genericAlways || content().genericAlways) null else shortcuts.publish(accountId, conversationId, label, icon)
     }
 
     /**
@@ -282,7 +302,9 @@ class AndroidSystemNotifier(
         val history = historyOf(activePush(push))
         val lines = mergeLine(history.lines, withKnownSender(history.lines, pushLine(push)))
         val me = Person.Builder().setName(getString(Res.string.notif_you)).setKey(SELF_KEY).build()
-        manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, alert = true))
+        // Sem sessão o push não sabe o nome da conversa, mas o atalho dela, de uma notificação anterior, sabe.
+        val shortcut = withContext(Dispatchers.Default) { shortcuts.ofConversation(push.channelId) }
+        manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, history.header, shortcut, alert = true))
     }
 
     /**
@@ -397,7 +419,7 @@ class AndroidSystemNotifier(
 
     /**
      * Refaz o push que está na barra com o que uma sessão sabe da conversa ([PushDetail]), sem tocar de novo: o título (`Servidor
-     * #canal`, ou a pessoa), o ícone grande, e a linha deste push com o nome e a foto de quem escreveu. As outras linhas ficam
+     * #canal`, ou o servidor numa conversa direta), o ícone grande, e a linha deste push com o nome e a foto de quem escreveu. As outras linhas ficam
      * como estão. Parte da própria notificação (como [restoreConversation]): se ela já saiu, ou a linha mais nova já não é a
      * deste push, não há o que trocar, e nada é mostrado de novo. A escolha de privacidade é lida outra vez, porque pode ter
      * mudado desde o push; escondida, a notificação não ganha nome nem foto, e a versão pública da tela de bloqueio nunca os tem.
@@ -429,18 +451,19 @@ class AndroidSystemNotifier(
                 push.tag, push.messageId, detail.line.image,
             )
             val lines = mergeLine(history.lines, ShownLine(push.messageId, message))
-            val channel =detail.kind == ConversationKind.Channel
             val header = PushHeader(
                 title = detail.heading,
-                conversationTitle = detail.heading.takeIf { channel },
-                group = channel,
+                conversationTitle = detail.heading,
+                group = true,
                 subText = detail.subText,
                 largeIcon = largeIcon?.let { android.graphics.drawable.Icon.createWithBitmap(it) },
             )
             val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
-            manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, alert = false))
+            val shortcut = publishShortcut(detail.accountId, push.channelId, detail.heading, largeIcon, visible)
+            manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, shortcut, alert = false))
             NotificationImages.store.retain(push.tag, lines.filter { it.message.dataUri != null }.map { it.id })
         }
+        shortcuts.hideFromLauncher(detail.accountId, push.channelId)
     }
 
     /**
@@ -525,7 +548,7 @@ class AndroidSystemNotifier(
     /**
      * A notificação de push da conversa com [lines] (a mais nova é a do [push], e é a que "Marcar como lida" e o toque
      * alcançam). Sem [header] o título é o de quem escreveu a mais nova e a conversa é tratada como de grupo, para o sistema
-     * mostrar o nome de cada linha. [alert] toca; sem ele a troca é silenciosa.
+     * mostrar o nome de cada linha. [shortcut] é o atalho da conversa, se há. [alert] toca; sem ele a troca é silenciosa.
      */
     private suspend fun pushNotification(
         push: PushNotification,
@@ -534,6 +557,7 @@ class AndroidSystemNotifier(
         lines: List<ShownLine>,
         me: Person,
         header: PushHeader?,
+        shortcut: String?,
         alert: Boolean,
     ): android.app.Notification {
         val style = NotificationCompat.MessagingStyle(me).setGroupConversation(header?.group ?: true)
@@ -544,6 +568,7 @@ class AndroidSystemNotifier(
             .setContentTitle(header?.title ?: last.person?.name)
             .setContentText(last.text)
             .setStyle(style)
+            .setShortcutId(shortcut)
             .setWhen(last.timestamp)
             .setShowWhen(true)
             .setOnlyAlertOnce(!alert)
@@ -632,7 +657,10 @@ class AndroidSystemNotifier(
         cancelAccount(accountId)
         manager.deleteNotificationChannelGroup(groupId(accountId))
         labels.remove(accountId)
+        shortcuts.forgetAccount(accountId)
     }
+
+    override fun forgetConversations() = shortcuts.forgetAll()
 
     /**
      * Quem escreveu cada linha, uma `Person` por autor: com a chave dele (o Android junta as linhas de quem tem a mesma
@@ -669,13 +697,14 @@ class AndroidSystemNotifier(
         largeIcon: Bitmap?,
         visible: NotificationContent,
         lines: List<ShownLine>,
+        shortcut: String?,
     ): android.app.Notification {
         val now = System.currentTimeMillis()
         if (visible.genericAlways) return genericConversation(n, channel, now)
         // O "eu" do estilo é quem aparece nas respostas dadas pela notificação ("Você"); as outras mensagens são de outras pessoas.
         val me = people.getValue(SELF_KEY)
-        val style = NotificationCompat.MessagingStyle(me)
-        if (n.kind == ConversationKind.Channel) style.setConversationTitle(n.heading).setGroupConversation(true)
+        // De grupo também numa conversa direta: assim o nome de quem escreveu tem a linha dele, abaixo do título.
+        val style = NotificationCompat.MessagingStyle(me).setConversationTitle(n.heading).setGroupConversation(true)
         for (line in lines) style.addMessage(line.message)
         val last = lines.last().message
         val spec = n.actionSpec()
@@ -684,6 +713,7 @@ class AndroidSystemNotifier(
             .setSmallIcon(smallIcon)
             .setLargeIcon(largeIcon)
             .setStyle(style)
+            .setShortcutId(shortcut)
             .setContentTitle(n.heading)
             .setContentText(last.text)
             .setSubText(n.subText)

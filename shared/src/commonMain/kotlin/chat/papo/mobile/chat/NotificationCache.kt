@@ -417,8 +417,8 @@ class NotificationCache(
 }
 
 /**
- * O push refeito com o que o cache sabe ([CachedPush]), no mesmo padrão de [pushDetailOf]: título `Servidor #canal` (ou o nome da
- * pessoa), ícone grande (servidor, ou a foto da pessoa numa conversa direta) e a linha de quem escreveu, com o nome de exibição e a
+ * O push refeito com o que o cache sabe ([CachedPush]), no mesmo padrão de [pushDetailOf]: título `Servidor #canal` (ou o servidor,
+ * numa conversa direta), ícone grande (servidor, ou a foto da pessoa numa conversa direta) e a linha de quem escreveu, com o nome de exibição e a
  * foto quando o título do push aponta uma pessoa só. Sem ela, o autor é o nome do título, como o push chegou, sem foto. O texto é o
  * que o servidor mandou, limpo ([notificationPreview]): sem os nomes da conta não há como desfazer menções.
  */
@@ -436,6 +436,7 @@ fun pushDetailFromCache(push: PushNotification, found: CachedPush, texts: Notifi
     val key = found.authorKey ?: conversation.peerId?.let { "u:$it" }
     val heading = notificationHeading(kind, conversation.name, info)
     return PushDetail(
+        accountId = found.accountId,
         kind = kind,
         heading = heading.title,
         subText = heading.subText,

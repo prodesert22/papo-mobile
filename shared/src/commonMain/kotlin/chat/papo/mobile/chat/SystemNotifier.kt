@@ -93,9 +93,9 @@ data class ConversationNotification(
     /** Menções não lidas da conversa (em conversa direta, as mensagens não lidas). Com 1 ou mais, a notificação conta no selo. */
     val mentionCount: Int,
     val target: NotificationTarget,
-    /** O título da conversa: `Servidor #canal`, ou o nome da pessoa numa conversa direta (ver [notificationHeading]). */
+    /** O título da conversa: `Servidor #canal`, ou o servidor numa conversa direta (ver [notificationHeading]). */
     val heading: String,
-    /** O texto pequeno: o servidor (conversa direta) e/ou o `@usuário` (só com mais de uma conta); nulo se não há. */
+    /** O texto pequeno: o `@usuário` (só com mais de uma conta); nulo se não há. */
     val subText: String?,
     /** O ícone grande da versão recolhida: o do servidor num canal, a foto da pessoa numa conversa direta. */
     val largeIcon: NotificationIcon,
@@ -188,8 +188,14 @@ interface SystemNotifier {
     /** Tira todas as notificações da conta [accountId]; os canais dela continuam. */
     fun cancelAccount(accountId: String)
 
-    /** A conta saiu do app: tira as notificações dela e apaga o grupo e os canais que ela tinha no sistema. */
+    /** A conta saiu do app: tira as notificações dela e apaga o grupo, os canais e os atalhos de conversa que ela tinha no sistema. */
     fun removeAccount(accountId: String)
+
+    /**
+     * Apaga os atalhos de conversa de todas as contas, que o sistema guarda fora da cifra do app para mostrar as notificações como
+     * conversas: ao esconder sempre o conteúdo das notificações e ao apagar os dados locais. Não lança.
+     */
+    fun forgetConversations() {}
 }
 
 /**

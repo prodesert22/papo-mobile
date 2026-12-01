@@ -58,14 +58,14 @@ class NotificationActionsTest {
 
     @Test
     fun conversaDiretaTemONomeDaPessoaNoTituloEOServidorNoTextoPequeno() {
-        assertEquals(NotificationHeading("Ana", "Papo"), notificationHeading(ConversationKind.Dm, "Ana", server))
+        assertEquals(NotificationHeading("Papo", null), notificationHeading(ConversationKind.Dm, "Ana", server))
     }
 
     @Test
     fun conversaDiretaComMaisDeUmaContaJuntaServidorEUsuarioNoTextoPequeno() {
         val heading = notificationHeading(ConversationKind.Dm, "Ana", server.copy(multipleAccounts = true))
 
-        assertEquals(NotificationHeading("Ana", "Papo · @eu"), heading)
+        assertEquals(NotificationHeading("Papo", "@eu"), heading)
     }
 
     // Ícone grande

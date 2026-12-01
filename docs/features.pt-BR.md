@@ -359,43 +359,47 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   clientes do Papo. Desligue "Sincronizar com o servidor" num canal ou no
   servidor inteiro para manter um nível diferente neste celular.
 - Notificações do sistema na barra do Android, uma por conversa e agrupadas por
-  conta, seguindo essas configurações. A notificação de um canal tem o servidor
-  e o canal no título e leva a imagem do servidor; a de uma conversa direta leva
-  a da pessoa. "Marcar como lida" marca a conversa como lida e tira a
-  notificação, e "Responder" envia uma mensagem pela própria notificação, quando
-  você pode escrever naquele canal e o conteúdo das notificações não está
-  oculto. As duas pedem o celular desbloqueado. Com o bloqueio do app ligado e o
-  app bloqueado, os dois botões continuam e pedem a sua digital antes de agir;
-  o app não abre e volta a ficar bloqueado depois. O push mostrado com o app
-  fechado ou em segundo plano tem os mesmos dois botões, e as mensagens de uma
-  conversa se juntam em linhas de uma notificação só. Quando o app alcança a
-  conta sem você (está aberto, ou o bloqueio do app está desligado), ele
-  depois transforma o push, sem tocar de novo, na mesma notificação que ele
-  monta: título "Servidor #canal", a foto do servidor e o nome e a foto de quem
-  escreveu cada linha, para pessoas e webhooks. Com o bloqueio do app ligado e
-  o app bloqueado ele não consegue ler a conta, então usa um pequeno cache
-  cifrado do que as notificações já mostraram (nomes do servidor e dos canais,
-  nomes de exibição e fotos de até 40 autores recentes), que abre sem a
-  digital: o push ganha o mesmo visual para quem já apareceu numa notificação,
-  e fica com o texto do servidor (nome de usuário e mensagem) e uma inicial
-  para os demais. Ocultar o conteúdo das notificações desliga e apaga o cache.
-  Uma mensagem sem texto diz o que ela traz ("📷 Foto", "🎥 Vídeo", "🎤
-  Mensagem de voz", "📄 nome do arquivo", "📷 3 fotos" ou o título do embed), e
-  uma foto, GIF ou vídeo sem texto mostra a imagem na notificação, guardada só
-  na memória do app e não mostrada depois que o app trava; anexos sensíveis
-  nunca a mostram. Um push sem texto que o app não consegue resolver (app
-  travado) diz "Enviou um anexo ou embed". Tocar numa notificação abre a
-  mensagem, depois
-  do desbloqueio quando o bloqueio do app está ligado. Cada conta tem os próprios
-  canais de notificação do Android (menções e respostas, mensagens diretas,
-  mensagens), onde dá para mudar o som e a vibração. Os três põem selo no ícone
-  do app; se ele é um ponto ou um número é configuração do aparelho, e com número
-  cada conversa soma as menções dela, ou um quando não tem menção (mensagem sem
-  menção só notifica com o nível em todas). Cada mensagem
-  mostra a foto
-  do autor, ou a do webhook, quando o app a obtém em cerca de dois segundos; senão
-  a notificação mostra a inicial e não espera. Uma foto de outro site nunca é
-  buscada.
+  conta, seguindo essas configurações. O Android as mostra como conversas: o
+  título ao lado da hora, quem escreveu e a mensagem, com a imagem da conversa.
+  A notificação de um canal tem o servidor e o canal no título e leva a imagem
+  do servidor; a de uma conversa direta tem o servidor no título e leva a foto
+  da pessoa. Quantas linhas aparecem com a notificação fechada é escolha do
+  sistema do aparelho. Para isso o Android guarda, fora da criptografia do app,
+  o título e a imagem das conversas que notificaram, nunca as mensagens; eles
+  não aparecem ao segurar o ícone do app e são apagados com a conta, ao apagar
+  os dados locais e ao ocultar sempre o conteúdo das notificações. "Marcar como
+  lida" marca a conversa como lida e tira a notificação, e "Responder" envia uma
+  mensagem pela própria notificação, quando você pode escrever naquele canal e o
+  conteúdo das notificações não está oculto. As duas pedem o celular
+  desbloqueado. Com o bloqueio do app ligado e o app bloqueado, os dois botões
+  continuam e pedem a sua digital antes de agir; o app não abre e volta a ficar
+  bloqueado depois. O push mostrado com o app fechado ou em segundo plano tem os
+  mesmos dois botões, e as mensagens de uma conversa se juntam em linhas de uma
+  notificação só. Quando o app alcança a conta sem você (está aberto, ou o
+  bloqueio do app está desligado), ele depois transforma o push, sem tocar de
+  novo, na mesma notificação que ele monta: título "Servidor #canal", a foto do
+  servidor e o nome e a foto de quem escreveu cada linha, para pessoas e
+  webhooks. Com o bloqueio do app ligado e o app bloqueado ele não consegue ler
+  a conta, então usa um pequeno cache cifrado do que as notificações já
+  mostraram (nomes do servidor e dos canais, nomes de exibição e fotos de até 40
+  autores recentes), que abre sem a digital: o push ganha o mesmo visual para
+  quem já apareceu numa notificação, e fica com o texto do servidor (nome de
+  usuário e mensagem) e uma inicial para os demais. Ocultar o conteúdo das
+  notificações desliga e apaga o cache. Uma mensagem sem texto diz o que ela
+  traz ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 nome do arquivo", "📷 3
+  fotos" ou o título do embed), e uma foto, GIF ou vídeo sem texto mostra a
+  imagem na notificação, guardada só na memória do app e não mostrada depois que
+  o app trava; anexos sensíveis nunca a mostram. Um push sem texto que o app não
+  consegue resolver (app travado) diz "Enviou um anexo ou embed". Tocar numa
+  notificação abre a mensagem, depois do desbloqueio quando o bloqueio do app
+  está ligado. Cada conta tem os próprios canais de notificação do Android
+  (menções e respostas, mensagens diretas, mensagens), onde dá para mudar o som
+  e a vibração. Os três põem selo no ícone do app; se ele é um ponto ou um
+  número é configuração do aparelho, e com número cada conversa soma as menções
+  dela, ou um quando não tem menção (mensagem sem menção só notifica com o nível
+  em todas). Cada mensagem mostra a foto do autor, ou a do webhook, quando o app
+  a obtém em cerca de dois segundos; senão a notificação mostra a inicial e não
+  espera. Uma foto de outro site nunca é buscada.
 - "Notificações em segundo plano", nas configurações do app, desligada por
   padrão: mantém a conexão com os seus servidores aberta com o app fora da
   tela, para as mensagens avisarem sem depender de push. Serve para um servidor
@@ -472,6 +476,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   suprimir `@everyone` ou menções) só chegam com o app aberto. Com o app
   fechado ou em segundo plano chega só o push do servidor, e só se o servidor o
   tiver ligado.
+- O título e a imagem que o Android guarda de uma conversa que notificou ficam
+  nele depois que você dispensa a notificação, também quando o canal deixa de
+  existir ou você perde o acesso a ele, até o sistema os trocar por outros ou
+  eles serem apagados. Eles saem dos que aparecem ao segurar o ícone do app
+  logo depois da notificação; se o sistema demora a guardá-los, ficam ali. Um
+  push que chega sem o app saber de que conversa é, e sem outra notificação
+  dela, não tem o título.
 - O selo no ícone do app só existe enquanto há notificações na barra: o Android
   não tem outro jeito de pôr selo no ícone. O push do servidor não traz a
   contagem de menções, então em segundo plano cada push soma um, e ler em outro
