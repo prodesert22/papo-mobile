@@ -212,9 +212,25 @@
     <string name="settings_lock_timeout_immediately">En el acto</string>
     <string name="settings_lock_timeout_1m">Después de 1 minuto</string>
     <string name="settings_lock_timeout_5m">Después de 5 minutos</string>
-    <string name="settings_storage">Datos en este dispositivo</string>
+    <string name="settings_storage">Almacenamiento y datos</string>
     <string name="settings_version">Papo Mobile %1$s</string>
     <string name="settings_storage_body">Las cuentas, las sesiones y los mensajes se guardan en bases de datos cifradas. La clave está en el chip de seguridad del dispositivo y no sale de él.</string>
+    <string name="storage_auto_title">Descarga automática de multimedia</string>
+    <string name="storage_auto_body">Elige qué descargan solas las conversaciones en cada red. Lo demás muestra su tamaño y se descarga cuando lo tocas. Los audios, los vídeos y los archivos solo se descargan cuando los tocas, y lo que ya está en el dispositivo se muestra en cualquier red. Una Wi-Fi marcada como de uso medido cuenta como datos móviles.</string>
+    <string name="storage_auto_mobile">Con datos móviles</string>
+    <string name="storage_auto_wifi">Con Wi-Fi</string>
+    <string name="storage_auto_roaming">En roaming</string>
+    <string name="storage_auto_photos">Fotos y GIF</string>
+    <string name="storage_auto_videos">Portadas de vídeos</string>
+    <string name="storage_auto_links">Vistas previas de enlaces</string>
+    <string name="storage_auto_none">Ninguno</string>
+    <string name="storage_auto_all">Todos los archivos</string>
+    <string name="storage_auto_now">Red actual: %1$s</string>
+    <string name="storage_network_mobile">datos móviles</string>
+    <string name="storage_network_wifi">Wi-Fi</string>
+    <string name="storage_network_roaming">roaming</string>
+    <string name="storage_device_title">Datos en este dispositivo</string>
+    <string name="media_tap_to_download">Toca para descargar</string>
 
     <!-- Canais e conversas -->
     <string name="channels_direct">Mensajes directos</string>
@@ -696,7 +712,7 @@
     <string name="settings_android_notifications">Notificaciones de Android</string>
     <string name="settings_android_notifications_summary">Sonido, vibración y canales en el sistema</string>
     <string name="settings_privacy_summary">Bloqueo, capturas de pantalla y notificaciones</string>
-    <string name="settings_storage_summary">Cómo guarda Papo tus datos</string>
+    <string name="settings_storage_summary">Descarga automática de multimedia y datos guardados</string>
     <string name="settings_about">Acerca de Papo Mobile</string>
     <string name="settings_profile">Perfil</string>
     <string name="settings_account_local_summary">Apodo y color en la lista de servidores</string>

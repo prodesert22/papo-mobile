@@ -62,6 +62,21 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   Eles são apagados quando o player fecha e quando o app trava; algumas bases
   vazias com o nome do YouTube ficam até a próxima vez que o app abrir.
 
+## Armazenamento e dados
+
+- Escolha o que as conversas baixam sozinhas em cada rede, como no WhatsApp, em
+  **Armazenamento e dados** (nas configurações do app): **Com dados móveis**,
+  **Com Wi-Fi** e **Em roaming**, cada uma com fotos e GIFs, capas de vídeos e
+  prévias de links. Por padrão o Wi-Fi baixa tudo, os dados móveis baixam fotos
+  e prévias de links, e o roaming não baixa nada. Um Wi-Fi que o Android marca
+  como limitado (o roteador de um celular, por exemplo) conta como dados móveis,
+  e sem rede vale a escolha dos dados móveis. A tela mostra em que rede o
+  celular está agora.
+- O que não baixa sozinho mostra o quadro com um botão de baixar e, nos anexos,
+  o tamanho do arquivo; um toque baixa ali mesmo. Um vídeo sem capa mostra o
+  tamanho, e o botão de tocar ainda o toca. O que já está no celular aparece em
+  qualquer rede, e passar para uma rede que permite baixa o resto sozinho.
+
 ## Aparência
 
 - Um tema para o app inteiro: seguir o sistema, claro, escuro ou OLED, com
@@ -633,6 +648,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Mensagens com arquivos que esperam para sair e arquivos anexados a um
   rascunho se perdem quando o app trava ou fecha; só as mensagens de texto
   ficam guardadas.
+- As escolhas do download automático de mídia valem para o que as conversas
+  mostram. Avatares, ícones de servidor e emojis do servidor sempre baixam, o
+  visualizador em tela cheia baixa o que você abre nele (e as imagens para as
+  quais você desliza), e as notificações de mensagens sem texto ainda mostram a
+  miniatura da foto. Áudios, vídeos e arquivos já só baixavam com um toque.
 - Os arquivos compartilhados de outro app são lidos desse app no envio, e só
   enquanto o Papo fica aberto: fechá-lo com Voltar antes de saírem, ou o
   sistema fechá-lo, perde o acesso, e é preciso compartilhar o arquivo de novo.

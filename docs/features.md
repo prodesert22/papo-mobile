@@ -64,6 +64,22 @@ release notes in [releases/](../releases/) describe each version's changes.
   They are deleted when the player closes and when the app locks; a few empty
   databases named after YouTube stay until the app is next opened.
 
+## Storage and data
+
+- Choose what conversations download by themselves on each network, as in
+  WhatsApp, in **Armazenamento e dados** (the app settings): **Com dados
+  móveis**, **Com Wi-Fi** and **Em roaming**, each with photos and GIFs, video
+  covers and link previews. By default Wi-Fi downloads everything, mobile data
+  downloads photos and link previews, and roaming downloads nothing. A Wi-Fi
+  that Android marks as metered (a phone's hotspot, for example) counts as
+  mobile data, and with no network the mobile data choice applies. The screen
+  shows which network the phone is on now.
+- What does not download by itself shows its frame with a download button and,
+  for attachments, the file size; a tap downloads it in place. A video without
+  its cover shows its size, and its play button still plays it. What is already
+  on the phone shows on any network, and switching to a network that allows it
+  downloads the rest by itself.
+
 ## Appearance
 
 - A theme for the whole app: follow the system, light, dark or OLED, with a
@@ -630,6 +646,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   one first.
 - Messages with files waiting to be sent, and files attached to a draft, are
   lost when the app locks or closes; only text messages are kept.
+- The media auto-download choices cover what conversations show. Avatars, server
+  icons and the server's emoji always download, the full-screen viewer downloads
+  what you open in it (and the images you swipe to), and notifications of
+  messages without text still show the photo's thumbnail. Audio, videos and
+  files already downloaded only on a tap.
 - Files shared from another app are read from that app when the message is
   sent, and only while Papo stays open: closing it with Back before they go
   out, or the system closing it, loses the access, and the file has to be

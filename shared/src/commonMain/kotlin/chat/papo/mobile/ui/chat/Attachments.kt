@@ -1,5 +1,9 @@
 package chat.papo.mobile.ui.chat
 
+import chat.papo.mobile.media.AutoMedia
+import chat.papo.mobile.ui.components.AutoDownloadPlaceholder
+import chat.papo.mobile.ui.components.rememberAutoDownloadGate
+import chat.papo.mobile.ui.components.rememberCached
 import chat.papo.mobile.ui.components.rememberPainterLoad
 import chat.papo.mobile.ui.components.PainterLoad
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,7 +149,12 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val ratio = aspectOrNull(attachment.thumbnailWidth, attachment.thumbnailHeight) ?: (4f / 3f)
     val name = attachmentThumbKey(attachment.id)
-    val thumbnailLoad = if (revealed) {
+    // Sem o download automático de fotos na rede de agora, só vem o que já está no aparelho, até o toque.
+    val gate = rememberAutoDownloadGate(AutoMedia.Photos, attachment.id)
+    val thumbnailCached = rememberCached(session, name.takeUnless { gate.open })
+    val fetchesThumbnail = gate.open || thumbnailCached == true
+    val blocked = revealed && !fetchesThumbnail && thumbnailCached == false
+    val thumbnailLoad = if (revealed && fetchesThumbnail) {
         rememberPainterLoad(session, name, THUMBNAIL_PX, animate = true) {
             session.guardGone(messageId, attachment.id) { session.api.attachmentThumbnail(attachment.id) }
         }.value
@@ -160,7 +169,9 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
     // Miniatura parada de um GIF (o servidor desiste da animada quando o GIF é grande): a lista anima o original, o mesmo
     // que o visualizador abre, e mostra a miniatura enquanto ele chega.
     // Enquanto a miniatura não chegou (nulo) ainda não se sabe: nada é buscado.
-    val original = if (listUsesOriginalGif(attachment, thumbnailMayAnimate ?: true)) {
+    val wantsOriginal = listUsesOriginalGif(attachment, thumbnailMayAnimate ?: true)
+    val originalCached = rememberCached(session, attachmentOriginalKey(attachment.id).takeIf { wantsOriginal && !gate.open })
+    val original = if (wantsOriginal && (gate.open || originalCached == true)) {
         rememberMediaPainter(session, attachmentOriginalKey(attachment.id), THUMBNAIL_PX, animate = true) {
             session.guardGone(messageId, attachment.id) { session.api.attachment(attachment.id) }
         }.value
@@ -168,7 +179,7 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
         null
     }
     val image = original ?: thumbnail
-    val isGif = thumbnailMayAnimate == true || (thumbnail != null && attachment.mimeType.equals("image/gif", ignoreCase = true))
+    val isGif = thumbnailMayAnimate == true || ((thumbnail != null || blocked) && attachment.mimeType.equals("image/gif", ignoreCase = true))
     // A proporção vem dos metadados: a caixa já nasce do tamanho certo e a lista não pula ao carregar.
     Box(
         Modifier
@@ -177,7 +188,13 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable { if (revealed) onOpen() else revealed = true },
+            .clickable {
+                when {
+                    !revealed -> revealed = true
+                    blocked -> gate.request()
+                    else -> onOpen()
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -191,6 +208,9 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
                 )
             }
             image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            blocked -> AutoDownloadPlaceholder(attachment.sizeBytes)
+            // Conferindo se já está no aparelho: o quadro fica vazio por um instante.
+            thumbnailLoad == null && thumbnailCached == null -> Unit
             thumbnailLoad == PainterLoad.Loading -> LoadingImage()
             // Não veio: o quadro fica com o ícone, e o toque ainda abre a tela cheia, que tenta o original.
             else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,7 +240,12 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
     val sensitive = moderationView(attachment.moderationStatus) == ModerationView.Sensitive
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val platform = LocalPlatformUi.current
-    val fetches = revealed && preview == ImagePreview.Original
+    val wanted = revealed && preview == ImagePreview.Original
+    // Sem o download automático de fotos na rede de agora, só vem o original que já está no aparelho, até o toque.
+    val gate = rememberAutoDownloadGate(AutoMedia.Photos, attachment.id)
+    val cached = rememberCached(session, attachmentOriginalKey(attachment.id).takeIf { wanted && !gate.open })
+    val fetches = wanted && (gate.open || cached == true)
+    val blocked = wanted && !gate.open && cached == false
     // Grande demais para a conversa baixar: vale a miniatura que o app gerou quando o original foi aberto, relida a cada nova.
     val localMade by session.localThumbnails.made.collectAsStateWithLifecycle()
     val local = if (revealed && preview == ImagePreview.OnTap) localMade else null
@@ -262,7 +287,13 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable { if (revealed) onOpen() else revealed = true },
+            .clickable {
+                when {
+                    !revealed -> revealed = true
+                    blocked -> gate.request()
+                    else -> onOpen()
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -276,6 +307,9 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
                 )
             }
             image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            blocked -> AutoDownloadPlaceholder(attachment.sizeBytes)
+            // Conferindo se o original já está no aparelho: o quadro fica vazio por um instante.
+            wanted && !fetches && cached == null -> Unit
             // Só gira o que está vindo da rede; a imagem grande que só abre no toque fica com o ícone.
             fetches && load == OriginalLoad.Loading -> LoadingImage()
             else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)

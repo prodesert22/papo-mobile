@@ -83,6 +83,7 @@ import chat.papo.mobile.ui.chat.LocalVoiceRecording
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
+import chat.papo.mobile.ui.components.LocalAutoDownload
 import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -278,6 +279,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
         LocalNotificationPermission provides graph.notificationPermission,
         LocalAppLanguage provides graph.language,
         LocalUriHandler provides uriHandler,
+        LocalAutoDownload provides graph.autoDownload,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----
       val globalTheme by graph.theme.spec.collectAsStateWithLifecycle()
@@ -591,7 +593,7 @@ private fun Unlocked(
             }
         }
         composable<DeviceDataRoute> {
-            DeviceDataScreen(onBack = { navController.popBackStack() })
+            DeviceDataScreen(graph.autoDownload, onBack = { navController.popBackStack() })
         }
         composable<AccountLocalRoute> { entry ->
             val route = entry.toRoute<AccountLocalRoute>()
