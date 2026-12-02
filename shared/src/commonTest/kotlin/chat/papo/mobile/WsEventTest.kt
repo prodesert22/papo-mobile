@@ -71,6 +71,51 @@ class WsEventTest {
             WsEvent.parse("""{"type":"voice_audio_routes","channel_id":"v1","routes":[{"track_id":"papo-audio-0","user_id":"u2"}]}"""),
         )
         assertEquals("papo-audio-0", routes.routes.single().trackId)
+        // Servidor que ainda não manda peer_id nem revision.
+        assertNull(joined.peerId)
+        assertNull(routes.revision)
+    }
+
+    @Test
+    fun eventosDeVozComAEntradaEAsRotasNumeradas() {
+        val joined = assertIs<WsEvent.VoiceJoined>(
+            WsEvent.parse("""{"type":"voice_joined","channel_id":"v1","peer_id":"p1","video_codec":"vp8","members":[],"active_speakers":[]}"""),
+        )
+        assertEquals("p1", joined.peerId)
+        assertEquals(
+            WsEvent.VoiceAnswer("v1", "sdp", "p1"),
+            WsEvent.parse("""{"type":"voice_answer","channel_id":"v1","peer_id":"p1","sdp":"sdp"}"""),
+        )
+        assertEquals(
+            WsEvent.VoiceIceCandidate("v1", "candidate:1", "0", 0, "p1"),
+            WsEvent.parse("""{"type":"voice_ice_candidate","channel_id":"v1","peer_id":"p1","candidate":"candidate:1","sdp_mid":"0","sdp_mline_index":0}"""),
+        )
+        assertEquals(
+            WsEvent.VoiceLeft("v1", "u1", "p1"),
+            WsEvent.parse("""{"type":"voice_leave","channel_id":"v1","user_id":"u1","peer_id":"p1"}"""),
+        )
+        assertEquals(
+            WsEvent.VoiceAudioRoutes("v1", listOf(WsEvent.AudioRoute("papo-audio-0", "u2")), "p1", 12),
+            WsEvent.parse("""{"type":"voice_audio_routes","channel_id":"v1","peer_id":"p1","revision":12,"routes":[{"track_id":"papo-audio-0","user_id":"u2","kind":"audio"}]}"""),
+        )
+        assertEquals(
+            WsEvent.VoiceVideoRoutes("v1", listOf(WsEvent.VideoRoute("papo-video-0", "u2", "screen")), "p1", 13),
+            WsEvent.parse(
+                """{"type":"voice_video_routes","channel_id":"v1","peer_id":"p1","revision":13,"routes":[{"track_id":"papo-video-0","user_id":"u2","kind":"screen","rtp_route_id":3735928559}]}""",
+            ),
+        )
+        assertEquals(
+            WsEvent.VoiceVideoRoutes("v1", emptyList(), "p1", 14),
+            WsEvent.parse("""{"type":"voice_video_routes","channel_id":"v1","peer_id":"p1","revision":14,"routes":[]}"""),
+        )
+        assertEquals(
+            WsEvent.ServerError("sala de voz encerrada", "voice-room-closed", "v1"),
+            WsEvent.parse("""{"type":"error","message":"sala de voz encerrada","code":"voice-room-closed","channel_id":"v1"}"""),
+        )
+        assertEquals(
+            WsEvent.ServerError("SDP inválido", "voice-invalid-sdp", "v1", "p1"),
+            WsEvent.parse("""{"type":"error","message":"SDP inválido","code":"voice-invalid-sdp","channel_id":"v1","peer_id":"p1"}"""),
+        )
     }
 
     @Test

@@ -110,8 +110,11 @@ fun CallState.channelOf(accountId: String): String? = channelId.takeIf { this.ac
  *   tela) e o microfone; o servidor preenche as m-lines na ordem em que vieram;
  * - câmera e tela são anunciadas (`voice_camera`, `screen_share_start`) ANTES da
  *   oferta que as publica, uma por oferta;
- * - vídeo só é encaminhado após `track_subscribe`; o servidor usa o primeiro
- *   slot livre, então o cliente escolhe do mesmo jeito para saber onde vai chegar;
+ * - vídeo só é encaminhado após `track_subscribe`; o servidor diz em qual slot
+ *   cada um chega (`voice_video_routes`). Um servidor que ainda não manda esse
+ *   evento usa o primeiro slot livre, e o cliente escolhe do mesmo jeito;
+ * - cada entrada na chamada tem um `peer_id`, e o que o servidor manda só para
+ *   ela o repete: o que traz o de outra entrada é de uma chamada anterior;
  * - o peer entra mutado no servidor: sem `voice_mute false` ninguém o ouve.
  */
 /** O canal de sinalização que a chamada usa (o WebSocket da conta). */
@@ -149,6 +152,19 @@ class CallController(
     private var answer: CompletableDeferred<String>? = null
     private var joinSent = false
     private var subscriptionsReady = false
+
+    /** A entrada desta chamada no servidor, do `voice_joined`. Nulo antes dele e em servidores que não a informam. */
+    private var peerId: String? = null
+
+    /** A `revision` do último snapshot de rotas aplicado, por tipo de evento; nulo enquanto o servidor não numera. */
+    private var audioRoutesRevision: Long? = null
+    private var videoRoutesRevision: Long? = null
+
+    /** Os vídeos assinados, cada um no slot que a regra do primeiro livre lhe dá. Só muda sob [subscriptionLock]. */
+    private var subscribedVideo: Map<Int, VideoKey> = emptyMap()
+
+    /** O slot em que o servidor diz que cada vídeo chega; nulo até o primeiro `voice_video_routes`. Só muda sob [subscriptionLock]. */
+    private var routedVideo: Map<Int, VideoKey>? = null
 
     /** Uma conciliação de assinaturas por vez, e o tratamento dos erros dela, que mexem no mesmo estado. */
     private val subscriptionLock = Mutex()
@@ -489,10 +505,11 @@ class CallController(
 
     private suspend fun onEvent(event: WsEvent) {
         when (event) {
-            is WsEvent.VoiceJoined -> if (event.channelId == channelId) joined?.complete(event)
-            is WsEvent.VoiceAnswer -> if (event.channelId == channelId) answer?.complete(event.sdp)
-            is WsEvent.VoiceIceCandidate ->
-                if (event.channelId == channelId) engine.addRemoteCandidate(event.candidate, event.sdpMid, event.sdpMLineIndex)
+            is WsEvent.VoiceJoined -> if (event.channelId == channelId && joined?.complete(event) == true) peerId = event.peerId
+            is WsEvent.VoiceAnswer -> if (event.channelId == channelId && isMine(event.peerId)) answer?.complete(event.sdp)
+            is WsEvent.VoiceIceCandidate -> if (event.channelId == channelId && isMine(event.peerId)) {
+                engine.addRemoteCandidate(event.candidate, event.sdpMid, event.sdpMLineIndex)
+            }
             is WsEvent.VoiceStateUpdated -> if (event.channelId == channelId) {
                 val member = CallMember(event.userId, event.muted, event.cameraOn, event.screenSharing, event.screenAudio)
                 _state.update { it.copy(members = it.members + (event.userId to member)) }
@@ -500,25 +517,42 @@ class CallController(
             }
             is WsEvent.VoiceLeft -> if (event.channelId == channelId) {
                 if (event.userId == myUserId) {
-                    if (_state.value.phase != CallPhase.Joining) finish(CallEnd.Left)
+                    // O servidor libera a reentrada antes de avisar a saída: a de uma entrada anterior, ou de outro aparelho
+                    // da conta, pode chegar com esta chamada já no ar.
+                    if (isMine(event.peerId) && _state.value.phase != CallPhase.Joining) finish(CallEnd.Left)
                 } else {
                     _state.update { it.copy(members = it.members - event.userId, speakers = it.speakers - event.userId) }
                     reconcileSubscriptions()
                 }
             }
             is WsEvent.ActiveSpeakers -> if (event.channelId == channelId) _state.update { it.copy(speakers = event.userIds.toSet()) }
-            is WsEvent.VoiceAudioRoutes -> if (event.channelId == channelId) {
-                val routes = event.routes.associate { it.trackId to AudioRoute(it.userId, it.kind) }
-                _state.update { it.copy(audioRoutes = routes) }
-            }
+            is WsEvent.VoiceAudioRoutes ->
+                if (event.channelId == channelId && isMine(event.peerId) && isCurrent(event.revision, audioRoutesRevision)) {
+                    audioRoutesRevision = event.revision ?: audioRoutesRevision
+                    val routes = event.routes.associate { it.trackId to AudioRoute(it.userId, it.kind) }
+                    _state.update { it.copy(audioRoutes = routes) }
+                }
+            is WsEvent.VoiceVideoRoutes -> if (event.channelId == channelId && isMine(event.peerId)) applyVideoRoutes(event)
             is WsEvent.ServerError -> onServerError(event)
             else -> Unit
         }
     }
 
+    /**
+     * Se um evento com este `peer_id` é desta chamada. Sem `peer_id` (servidor que não o manda, ou evento que não o leva)
+     * vale como antes; com um, tem de ser o desta entrada, e antes do `voice_joined` nenhum é.
+     */
+    private fun isMine(eventPeerId: String?) = eventPeerId == null || eventPeerId == peerId
+
+    /** Os snapshots de rotas saem do servidor numerados e podem chegar trocados: o mais antigo que o já aplicado não vale. */
+    private fun isCurrent(revision: Long?, applied: Long?) = revision == null || applied == null || revision >= applied
+
     private suspend fun onServerError(error: WsEvent.ServerError) {
         val code = error.code ?: return
         if (!code.startsWith("voice-")) return
+        // O aviso de sala encerrada vai a todas as conexões da conta, e um erro de negociação pode ser de uma entrada anterior.
+        if (error.channelId != null && error.channelId != channelId) return
+        if (!isMine(error.peerId)) return
         val joining = _state.value.phase == CallPhase.Joining
         when (code) {
             "voice-forbidden" -> finish(CallEnd.Denied, error.message)
@@ -549,8 +583,8 @@ class CallController(
 
     /**
      * Assina câmeras e telas dos outros participantes, até onde há slots. O
-     * servidor coloca cada assinatura no primeiro slot livre; repetir a mesma
-     * regra aqui diz em qual faixa o vídeo de cada um vai chegar.
+     * slot de cada um vem do servidor ([applyVideoRoutes]); enquanto ele não
+     * disser, vale a regra do primeiro slot livre, que é a que ele usa.
      */
     private suspend fun reconcileSubscriptions() = subscriptionLock.withLock {
         if (!subscriptionsReady) return@withLock
@@ -567,7 +601,7 @@ class CallController(
         }
         // O servidor recusou e a pessoa ainda faz o mesmo: não insiste. Quando ela desliga, o aviso se apaga.
         refused.keys.retainAll { it.kind == AudioRoute.SCREEN_AUDIO || VideoKey(it.userId, it.kind) in wanted }
-        val current = _state.value.videoSlots.toMutableMap()
+        val current = subscribedVideo.toMutableMap()
         for ((slot, key) in current.toMap()) {
             if (key !in wanted) {
                 sendSubscription(Subscription(key.userId, key.kind), subscribe = false)
@@ -579,8 +613,28 @@ class CallController(
             val free = (0 until slots.video).firstOrNull { it !in current } ?: break
             if (sendSubscription(Subscription(key.userId, key.kind), subscribe = true)) current[free] = key
         }
-        _state.update { it.copy(videoSlots = current) }
+        subscribedVideo = current
+        publishVideoSlots()
     }
+
+    /**
+     * O servidor disse quem está em cada faixa receptora de vídeo (`papo-video-N` é o slot N, na ordem das m-lines da
+     * primeira oferta). A partir do primeiro aviso é ele quem vale: um vídeo assinado que ainda não tem rota não aparece
+     * em slot nenhum, em vez de num slot adivinhado. Uma faixa que não é de vídeo ou está fora dos slots fica de fora.
+     */
+    private suspend fun applyVideoRoutes(event: WsEvent.VoiceVideoRoutes) = subscriptionLock.withLock {
+        if (!isCurrent(event.revision, videoRoutesRevision)) return@withLock
+        videoRoutesRevision = event.revision ?: videoRoutesRevision
+        val routed = HashMap<Int, VideoKey>()
+        for (route in event.routes) {
+            val slot = route.trackId.takeIf { it.startsWith(VIDEO_TRACK_PREFIX) }?.removePrefix(VIDEO_TRACK_PREFIX)?.toIntOrNull()
+            if (slot != null && slot in 0 until slots.video) routed[slot] = VideoKey(route.userId, route.kind)
+        }
+        routedVideo = routed
+        publishVideoSlots()
+    }
+
+    private fun publishVideoSlots() = _state.update { it.copy(videoSlots = routedVideo ?: subscribedVideo) }
 
     /**
      * Assina o áudio das transmissões de tela de quem tem `screenAudio`, até `slots.screenAudio`. Quem já
@@ -647,7 +701,8 @@ class CallController(
         if (last.key.kind == AudioRoute.SCREEN_AUDIO) {
             publishScreenAudio(_state.value.screenAudioSubs - last.key.userId)
         } else {
-            _state.update { state -> state.copy(videoSlots = state.videoSlots.filterValues { it != VideoKey(last.key.userId, last.key.kind) }) }
+            subscribedVideo = subscribedVideo.filterValues { it != VideoKey(last.key.userId, last.key.kind) }
+            publishVideoSlots()
         }
     }
 
@@ -674,5 +729,6 @@ class CallController(
         val SUBSCRIPTION_ERROR_WINDOW = 3.seconds
         const val MAX_RECENT_SUBSCRIPTIONS = 16
         const val CODE_ROOM_FULL = "voice-room-full"
+        const val VIDEO_TRACK_PREFIX = "papo-video-"
     }
 }

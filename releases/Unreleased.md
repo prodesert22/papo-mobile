@@ -5,3 +5,12 @@
   without your session, and keeps it in the encrypted notification cache, which
   now also holds the server's address. In a direct conversation this works with
   any server.
+- A call no longer ends by itself right after you join a voice channel you had
+  just left, or had just left on another device: the server's notice that the
+  earlier call ended could arrive after the new one started, and the app took
+  it for the new call. It needs a server that tells the two apart.
+- A call no longer ends when the voice channel of a call you are in on another
+  device is closed, on a server that says which channel was closed.
+- In a call, each camera and shared screen is now shown in the place the
+  server says it is sent to, on a server that says so, instead of the place
+  the app worked out by itself.
