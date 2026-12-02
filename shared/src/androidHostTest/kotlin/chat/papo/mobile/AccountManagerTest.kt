@@ -359,6 +359,25 @@ class AccountManagerTest {
     }
 
     @Test
+    fun saidaInterrompidaAntesDeApagarOsDadosOsApagaNoReinicio() = runTest {
+        val f = Fixture(this)
+        val first = f.manager(this).also { it.load() }
+        val ana = first.begin(first.probe("papo.test")).login("ana", "Senha@123")
+        val bia = first.begin(first.probe("papo.test")).login("bia", "Senha@456")
+        first.close()
+        // O processo morreu entre marcar a linha e apagar os dados: só a marca ficou.
+        f.store.setSignedOut(bia.account.id)
+        f.deleted.clear()
+
+        f.manager(this).also { it.load() }
+        runCurrent()
+
+        // Só a conta de que se saiu: a outra continua com os dados dela.
+        assertEquals(listOf(bia.account.id), f.deleted)
+        assertTrue(ana.account.id !in f.deleted)
+    }
+
+    @Test
     fun entrarDeNovoDepoisDeSairVoltaNaMesmaLinhaComSessaoNova() = runTest {
         val f = Fixture(this)
         val manager = f.manager(this).also { it.load() }

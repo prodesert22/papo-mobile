@@ -149,6 +149,8 @@ class AccountManager(
         val stored = store.all()
         // Conta de que a pessoa saiu não tem sessão: nada dela fica no aparelho até entrar de novo.
         sessions.value = stored.filterNot { it.first.signedOut }.associate { (account, cookie) -> account.id to createSession(account, cookie) }
+        // A saída marca a linha antes de apagar os dados: se o processo morreu no meio, o que sobrou sai agora.
+        stored.filter { it.first.signedOut }.forEach { (account, _) -> forgetLocalData(account.id) }
         if (stored.none { it.first.id == _activeId.value }) select(stored.firstOrNull()?.first?.id)
         _loaded.value = true
     }
@@ -328,15 +330,20 @@ class AccountManager(
         notifications?.notifier?.removeAccount(accountId)
         withContext(NonCancellable) {
             record()
-            withContext(dispatchers.io) { deleteLocalData(accountId) }
-            // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
-            try {
-                memory?.forgetAccount(accountId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // o cache já se apaga sozinho se não abre
-            }
+            forgetLocalData(accountId)
+        }
+    }
+
+    /** Apaga o que a conta [accountId] guardou no aparelho: o banco, a mídia e o que o cache das notificações sabe dela. */
+    private suspend fun forgetLocalData(accountId: String) {
+        withContext(dispatchers.io) { deleteLocalData(accountId) }
+        // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
+        try {
+            memory?.forgetAccount(accountId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // o cache já se apaga sozinho se não abre
         }
     }
 
