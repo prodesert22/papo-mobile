@@ -1,0 +1,17 @@
+{
+  "pt": [
+    "Segure um servidor e arraste para organizar a barra de servidores na ordem que você quiser",
+    "Segure um servidor e solte para marcar tudo como lido, abrir as notificações, silenciar, sair ou apagar o servidor",
+    "Sair da conta agora mantém o servidor na barra para entrar de novo; Apagar servidor o tira da lista"
+  ],
+  "en": [
+    "Hold a server and drag it to put the server bar in the order you want",
+    "Hold a server and release it to mark everything as read, open its notifications, mute it, sign out or remove it",
+    "Signing out now keeps the server in the bar so you can sign in again; Remove server takes it off the list"
+  ],
+  "es": [
+    "Mantén pulsado un servidor y arrástralo para ordenar la barra de servidores como quieras",
+    "Mantén pulsado un servidor y suéltalo para marcar todo como leído, ver sus notificaciones, silenciarlo, salir o quitarlo",
+    "Cerrar sesión ahora deja el servidor en la barra para volver a entrar; Quitar servidor lo saca de la lista"
+  ]
+}
