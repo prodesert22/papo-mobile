@@ -319,12 +319,13 @@ private fun AccountRail(
     // A folha do servidor que se segurou: uma só, fora da lista, como as folhas de canal e de conversa.
     shown.firstOrNull { it.id == menuFor }?.let { account ->
         val accountSession = sessions[account.id]
-        // Sem sessão viva (a conta expirou ou saiu) não há o que marcar, configurar nem silenciar.
+        // Marcar como lido pede ao servidor: só com a sessão válida. As notificações e o silêncio ficam no banco da conta e valem
+        // também com a sessão expirada, como nas configurações; da conta de que a pessoa saiu não há sessão nenhuma.
         val live = accountSession?.takeIf { !account.sessionExpired }
         val toMarkRead = railBadge(live).toMarkRead
         ServerSheet(
             title = account.title,
-            prefs = live?.notificationPrefs,
+            prefs = accountSession?.notificationPrefs,
             onDismiss = { menuFor = null },
             // Só com algo não lido ou com menção: sem nada, a opção não aparece.
             onMarkRead = live?.takeIf { toMarkRead.isNotEmpty() }?.let { s ->
@@ -334,7 +335,7 @@ private fun AccountRail(
                     s.chat.markAllReadInBackground(toMarkRead) { actionError = it.toUiError() }
                 }
             },
-            onOpenNotifications = live?.let { { onNotifications(account) } },
+            onOpenNotifications = accountSession?.let { { onNotifications(account) } },
             onSignOut = if (account.signedOut) null else ({ confirm = RailConfirm(account, delete = false) }),
             onDelete = { confirm = RailConfirm(account, delete = true) },
         )
