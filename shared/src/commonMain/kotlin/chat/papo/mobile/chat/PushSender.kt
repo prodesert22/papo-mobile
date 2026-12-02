@@ -87,8 +87,9 @@ data class PushDetail(
 
 /**
  * Monta o [PushDetail] de [push]. O autor vem da linha da caixa ([row], quando há): o nome que a conta conhece
- * ([userName]) ou o do autor externo do webhook, com a foto de [avatar] (pedida por [source]). Sem a linha, numa conversa
- * direta o autor é a outra pessoa; num canal vale o nome que o servidor pôs no título do push, sem foto. O texto é o que o
+ * ([userName]) ou o do autor externo do webhook, com a foto de [avatar] (pedida por [source]). Sem a linha, vale quem o push diz
+ * que escreveu ([PushNotification.authorKey]) com o nome do título; num servidor que não o diz, numa conversa direta o autor é a
+ * outra pessoa e num canal vale o nome que o servidor pôs no título do push, sem foto. O texto é o que o
  * servidor mandou na prévia, sem o nome do autor ([PushNotification.text]), como as mensagens do app: sem marcação e com as
  * menções pelo nome. Nunca lê mais que o push e o que [conversation] já traz.
  *
@@ -112,7 +113,7 @@ fun pushDetailOf(
     val known = row?.let { it.authorId?.let(userName) ?: it.externalAuthor?.name }
     val fallback = if (row == null && kind == ConversationKind.Dm) conversation.name else push.text.author
     val author = notificationName(known, "").ifEmpty { notificationName(fallback, texts.unknownUser) }
-    val key = if (row != null) authorKeyOf(row.authorId, row.webhookId, row.externalAuthor?.name) else conversation.peerId?.let { "u:$it" }
+    val key = if (row != null) authorKeyOf(row.authorId, row.webhookId, row.externalAuthor?.name) else push.authorKey ?: conversation.peerId?.let { "u:$it" }
     val peerAvatar = avatar.takeIf { kind == ConversationKind.Dm && source == conversation.peerId?.let(AvatarSource::User) }
     val heading = notificationHeading(kind, conversation.name, conversation.info)
     val withoutText = push.text.text.isBlank()
@@ -248,7 +249,8 @@ interface PushSenderEnvironment {
  *     ligado e sem sessão o banco, o cookie e o cache de mídia da conta só abrem com a digital (regras 7 e 8) e não se lê nada
  *     deles; o push fica como chegou, ou refeito pelo [NotificationCache] (ver abaixo);
  *  2. a conta é a única do aparelho que conhece o canal (regra 4); nenhuma, ou mais de uma, e o push fica como chegou;
- *  3. a conversa é a que a conta conhece; o autor é o da linha da caixa dessa conta com `message_id` do push, e
+ *  3. a conversa é a que a conta conhece; o autor é o da linha da caixa dessa conta com `message_id` do push (sem ela, o que o
+ *     push diz, [PushNotification.authorSource]), e
  *     [avatarSourceOf] diz de onde vem a imagem, com a regra do despachante: só uma CDN da lista fixa, nunca outro endereço de terceiro. Sem a linha ou
  *     sem a imagem (falha, 429, autor sem foto) o push é refeito do mesmo jeito, só sem o que faltou.
  *
@@ -262,7 +264,8 @@ interface PushSenderEnvironment {
  * [enabled] diz se vale buscar: não vale com o conteúdo das notificações escondido nem sem permissão de notificar.
  *
  * Exceção ao passo 1, por decisão do mantenedor: sem nenhuma sessão ao alcance, [withoutSession] (o [NotificationCache], que a
- * plataforma guarda cifrado com uma chave que não exige a digital) refaz o push só com o que as notificações já mostraram antes.
+ * plataforma guarda cifrado com uma chave que não exige a digital) refaz o push com o que as notificações já mostraram antes e,
+ * se falta a imagem de quem escreveu, com a imagem pública dele, pedida sem cookie ao servidor que o cache guarda.
  * Com uma sessão ao alcance ele nunca é lido: o que a sessão sabe é sempre mais novo, e é ela que o enche ([memory]).
  */
 class PushSenderResolver(
@@ -322,7 +325,12 @@ class PushSenderResolver(
         val conversation = account.conversationOf(push.channelId) ?: return null
         // O que o push diz vem de fora: a linha tem de ser da mesma conversa.
         val row = optional { account.rowOf(push) }?.takeIf { it.channelId == push.channelId }
-        val source = if (row != null) avatarSourceOf(row.authorId, row.webhookId, row.externalAuthor?.avatarUrl) else conversation.peerId?.let(AvatarSource::User)
+        // Sem a linha, quem escreveu é o que o push diz (um servidor que o manda) ou, numa conversa direta, a outra pessoa.
+        val source = if (row != null) {
+            avatarSourceOf(row.authorId, row.webhookId, row.externalAuthor?.avatarUrl)
+        } else {
+            push.authorSource ?: conversation.peerId?.takeIf { push.authorKey == null }?.let(AvatarSource::User)
+        }
         val avatar = source?.let { optional { account.avatar(it) } }?.let(::NotificationAvatar)
         // Só um push sem texto precisa saber o que a mensagem tem: com texto, o texto do push já é a linha.
         val parts = if (push.text.text.isBlank()) optional { account.partsOf(push) } else null
@@ -341,7 +349,7 @@ class PushSenderResolver(
         val memory = memory ?: return
         val key = detail.line.authorKey?.takeIf { push.title.isNotBlank() }
         val update = NotificationCacheUpdate(
-            server = CachedServerInput(conversation.info.serverName, conversation.info.username, conversation.info.serverIcon?.image),
+            server = CachedServerInput(conversation.info.serverName, conversation.info.username, conversation.info.serverIcon?.image, conversation.info.serverUrl),
             conversations = mapOf(push.channelId to CachedConversationInput(conversation.kind, conversation.name, conversation.peerId)),
             authors = listOfNotNull(key?.let { CachedAuthorInput(it, push.title, detail.line.author, detail.line.avatar?.image) }),
         )

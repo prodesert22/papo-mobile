@@ -579,7 +579,7 @@ class NotificationDispatcher(
     private fun remember(conversationId: String, conversation: Conversation, lines: List<NotificationLine>, info: NotificationAccountInfo) {
         val memory = memory ?: return
         val update = NotificationCacheUpdate(
-            server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image),
+            server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image, info.serverUrl),
             conversations = mapOf(conversationId to CachedConversationInput(conversation.kind, conversation.title, conversation.peerId)),
             authors = lines.mapNotNull(::cachedAuthorOf).distinctBy { it.key },
         )

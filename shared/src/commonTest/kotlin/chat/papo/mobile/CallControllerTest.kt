@@ -49,18 +49,25 @@ class CallControllerTest {
         var failSubscribe = false
         var answerJoin = true
 
+        /** A entrada que o servidor dá à chamada; nulo imita um servidor que ainda não manda `peer_id`. */
+        var peerId: String? = null
+
         override suspend fun send(command: WsCommand): Boolean {
             sent += command
             when (command) {
                 is WsCommand.VoiceJoin -> if (answerJoin) events.emit(
-                    WsEvent.VoiceJoined(command.channelId, listOf(WsEvent.VoiceMember("eu"), WsEvent.VoiceMember("bia", muted = false))),
+                    WsEvent.VoiceJoined(
+                        command.channelId,
+                        listOf(WsEvent.VoiceMember("eu"), WsEvent.VoiceMember("bia", muted = false)),
+                        peerId = peerId,
+                    ),
                 )
                 is WsCommand.VoiceOffer -> when {
                     rejectNextOffer -> {
                         rejectNextOffer = false
                         events.emit(WsEvent.ServerError("SDP inválido", "voice-invalid-sdp"))
                     }
-                    answerOffers -> events.emit(WsEvent.VoiceAnswer(command.channelId, "answer-for-" + command.sdp))
+                    answerOffers -> events.emit(WsEvent.VoiceAnswer(command.channelId, "answer-for-" + command.sdp, peerId))
                 }
                 else -> Unit
             }
@@ -719,6 +726,214 @@ class CallControllerTest {
         f.signal.events.emit(WsEvent.VoiceAudioRoutes("v1", emptyList()))
         runCurrent()
         assertTrue(f.call.state.value.audioRoutes.isEmpty())
+    }
+
+    // Entradas na chamada (peer_id) e rotas numeradas
+
+    private suspend fun TestScope.connectedAs(peerId: String): Fixture {
+        val f = Fixture(this)
+        f.signal.peerId = peerId
+        f.call.start()
+        advanceTimeBy(1.seconds)
+        f.signal.sent.clear()
+        return f
+    }
+
+    @Test
+    fun saidaDeUmaEntradaAnteriorNaoEncerraAChamada() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.VoiceLeft("v1", "eu", "p1"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallPhase.Connected, f.call.state.value.phase)
+        assertFalse(f.engine.closed)
+
+        f.signal.events.emit(WsEvent.VoiceLeft("v1", "eu", "p2"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallEnd.Left, f.call.state.value.end)
+        assertTrue(f.engine.closed)
+    }
+
+    @Test
+    fun semPeerIdAPropriaSaidaEncerraAChamada() = runTest {
+        // Servidor que não manda peer_id: a saída do próprio usuário vale como sempre valeu.
+        val f = connected()
+        f.signal.events.emit(WsEvent.VoiceLeft("v1", "eu"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallEnd.Left, f.call.state.value.end)
+    }
+
+    @Test
+    fun saidaDeOutraPessoaNaoDependeDaEntradaDela() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.VoiceLeft("v1", "bia", "p9"))
+        runCurrent()
+        assertFalse("bia" in f.call.state.value.members)
+        assertEquals(CallPhase.Connected, f.call.state.value.phase)
+    }
+
+    @Test
+    fun respostaECandidatoDeOutraEntradaSaoIgnorados() = runTest {
+        val f = Fixture(this)
+        f.signal.peerId = "p2"
+        f.signal.answerOffers = false
+        f.call.start()
+        runCurrent()
+        assertTrue("offer-1" in f.engine.log)
+
+        f.signal.events.emit(WsEvent.VoiceAnswer("v1", "resposta-velha", "p1"))
+        f.signal.events.emit(WsEvent.VoiceIceCandidate("v1", "cand-velho", peerId = "p1"))
+        runCurrent()
+        assertFalse(f.engine.log.any { it == "answer:resposta-velha" || it == "remote-cand:cand-velho" })
+
+        f.signal.events.emit(WsEvent.VoiceIceCandidate("v1", "cand-novo", peerId = "p2"))
+        f.signal.events.emit(WsEvent.VoiceAnswer("v1", "resposta-nova", "p2"))
+        runCurrent()
+        assertTrue("remote-cand:cand-novo" in f.engine.log)
+        assertTrue("answer:resposta-nova" in f.engine.log)
+    }
+
+    @Test
+    fun eventoComPeerIdAntesDeEntrarNaoEDestaChamada() = runTest {
+        // A entrada ainda não foi confirmada: um evento que já traz peer_id só pode ser de uma chamada anterior.
+        val f = Fixture(this)
+        f.signal.answerJoin = false
+        f.call.start()
+        runCurrent()
+        f.signal.events.emit(WsEvent.VoiceIceCandidate("v1", "cand-velho", peerId = "p1"))
+        f.signal.events.emit(WsEvent.VoiceLeft("v1", "eu", "p1"))
+        runCurrent()
+        assertEquals(CallPhase.Joining, f.call.state.value.phase)
+        assertFalse("remote-cand:cand-velho" in f.engine.log)
+    }
+
+    @Test
+    fun salaEncerradaDeOutroCanalNaoEncerraEstaChamada() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.ServerError("sala de voz encerrada", "voice-room-closed", channelId = "outro"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallPhase.Connected, f.call.state.value.phase)
+
+        f.signal.events.emit(WsEvent.ServerError("sala de voz encerrada", "voice-room-closed", channelId = "v1"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallEnd.RoomClosed, f.call.state.value.end)
+    }
+
+    @Test
+    fun salaEncerradaSemCanalEncerraAChamada() = runTest {
+        val f = connected()
+        f.signal.events.emit(WsEvent.ServerError("sala de voz encerrada", "voice-room-closed"))
+        advanceTimeBy(1.seconds)
+        assertEquals(CallEnd.RoomClosed, f.call.state.value.end)
+    }
+
+    @Test
+    fun erroDeNegociacaoDeOutraEntradaNaoApareceNestaChamada() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.ServerError("SDP inválido", "voice-invalid-sdp", "v1", "p1"))
+        runCurrent()
+        assertEquals(null, f.call.state.value.errorDetail)
+
+        f.signal.events.emit(WsEvent.ServerError("SDP inválido", "voice-invalid-sdp", "v1", "p2"))
+        runCurrent()
+        assertEquals("SDP inválido", f.call.state.value.errorDetail)
+    }
+
+    private fun videoRoutes(revision: Long?, vararg routes: Triple<String, String, String>, peerId: String? = "p2", channelId: String = "v1") =
+        WsEvent.VoiceVideoRoutes(channelId, routes.map { (track, user, kind) -> WsEvent.VideoRoute(track, user, kind) }, peerId, revision)
+
+    @Test
+    fun rotasDeVideoDoServidorDizemOSlotDeCadaUm() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.VoiceStateUpdated("v1", "bia", muted = false, cameraOn = true))
+        runCurrent()
+        f.signal.events.emit(WsEvent.VoiceStateUpdated("v1", "caio", muted = false, screenSharing = true))
+        runCurrent()
+        // Até o servidor dizer, vale o primeiro slot livre.
+        assertEquals(mapOf(0 to VideoKey("bia", "video"), 1 to VideoKey("caio", "screen")), f.call.state.value.videoSlots)
+
+        f.signal.events.emit(videoRoutes(4, Triple("papo-video-1", "bia", "video"), Triple("papo-video-0", "caio", "screen")))
+        runCurrent()
+        assertEquals(mapOf(1 to VideoKey("bia", "video"), 0 to VideoKey("caio", "screen")), f.call.state.value.videoSlots)
+
+        // Um vídeo assinado depois não ganha slot adivinhado: espera a rota.
+        f.signal.sent.clear()
+        f.signal.events.emit(WsEvent.VoiceStateUpdated("v1", "dani", muted = false, cameraOn = true))
+        runCurrent()
+        assertEquals<List<WsCommand>>(listOf(WsCommand.TrackSubscribe("v1", "dani", "video")), f.signal.sent)
+        assertEquals(mapOf(1 to VideoKey("bia", "video"), 0 to VideoKey("caio", "screen")), f.call.state.value.videoSlots)
+
+        f.signal.events.emit(
+            videoRoutes(6, Triple("papo-video-1", "bia", "video"), Triple("papo-video-0", "caio", "screen"), Triple("papo-video-2", "dani", "video")),
+        )
+        runCurrent()
+        assertEquals(VideoKey("dani", "video"), f.call.state.value.videoSlots[2])
+
+        // Um snapshot vazio tira todos.
+        f.signal.events.emit(videoRoutes(7))
+        runCurrent()
+        assertTrue(f.call.state.value.videoSlots.isEmpty())
+    }
+
+    @Test
+    fun rotasDeVideoAtrasadasDeOutraEntradaOuDeOutroCanalNaoValem() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(videoRoutes(5, Triple("papo-video-0", "bia", "video")))
+        runCurrent()
+        val slots = mapOf(0 to VideoKey("bia", "video"))
+        assertEquals(slots, f.call.state.value.videoSlots)
+
+        f.signal.events.emit(videoRoutes(4, Triple("papo-video-3", "bia", "video")))
+        f.signal.events.emit(videoRoutes(9, Triple("papo-video-3", "bia", "video"), peerId = "p1"))
+        f.signal.events.emit(videoRoutes(9, Triple("papo-video-3", "bia", "video"), channelId = "outro"))
+        runCurrent()
+        assertEquals(slots, f.call.state.value.videoSlots)
+    }
+
+    @Test
+    fun rotaDeVideoComFaixaEstranhaFicaDeFora() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(
+            videoRoutes(
+                1,
+                Triple("papo-audio-0", "bia", "video"),
+                Triple("papo-video-99", "caio", "video"),
+                Triple("papo-video-x", "dani", "video"),
+                Triple("papo-video--1", "edu", "video"),
+                Triple("papo-video-2", "fabi", "screen"),
+            ),
+        )
+        runCurrent()
+        assertEquals(mapOf(2 to VideoKey("fabi", "screen")), f.call.state.value.videoSlots)
+    }
+
+    @Test
+    fun rotasDeVideoSemNumeracaoValemNaOrdemEmQueChegam() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(videoRoutes(null, Triple("papo-video-0", "bia", "video")))
+        f.signal.events.emit(videoRoutes(null, Triple("papo-video-1", "bia", "video")))
+        runCurrent()
+        assertEquals(mapOf(1 to VideoKey("bia", "video")), f.call.state.value.videoSlots)
+    }
+
+    @Test
+    fun rotasDeAudioAtrasadasOuDeOutraEntradaNaoValem() = runTest {
+        val f = connectedAs("p2")
+        f.signal.events.emit(WsEvent.VoiceAudioRoutes("v1", listOf(WsEvent.AudioRoute("papo-audio-0", "bia")), "p2", 7))
+        runCurrent()
+        val routes = mapOf("papo-audio-0" to AudioRoute("bia", "audio"))
+        assertEquals(routes, f.call.state.value.audioRoutes)
+
+        f.signal.events.emit(WsEvent.VoiceAudioRoutes("v1", listOf(WsEvent.AudioRoute("papo-audio-1", "caio")), "p2", 6))
+        f.signal.events.emit(WsEvent.VoiceAudioRoutes("v1", listOf(WsEvent.AudioRoute("papo-audio-1", "caio")), "p1", 8))
+        runCurrent()
+        assertEquals(routes, f.call.state.value.audioRoutes)
+
+        // A numeração é uma só para áudio e vídeo, mas a comparação é por tipo: o áudio 8 vale depois de um vídeo 9.
+        f.signal.events.emit(videoRoutes(9, Triple("papo-video-0", "bia", "video")))
+        f.signal.events.emit(WsEvent.VoiceAudioRoutes("v1", emptyList(), "p2", 8))
+        runCurrent()
+        assertTrue(f.call.state.value.audioRoutes.isEmpty())
+        assertEquals(mapOf(0 to VideoKey("bia", "video")), f.call.state.value.videoSlots)
     }
 
     // Volume por pessoa
