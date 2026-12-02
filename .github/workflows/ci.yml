@@ -24,7 +24,9 @@ concurrency:
   group: ci-${{ inputs.ref || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # A change that only touches documentation (Markdown files and docs/) skips the jobs below; "Full CI" still reports.
+  # A change that only touches documentation (Markdown files and docs/) or the update popup notes (update-notes/) skips
+  # the jobs below; "Full CI" still reports. No build or test of a pull request reads the real notes: the release checks
+  # them, and a release always runs everything.
   # The filter is here, and not in `paths-ignore`, because a workflow that does not run leaves "Full CI" without a result.
   changes:
     name: Check what changed
@@ -38,7 +40,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
       - id: changes
-        name: Look for changes outside the documentation
+        name: Look for changes outside the documentation and the update notes
         env:
           # A release passes `ref` and keeps the event that started it, so it is told apart by `ref`.
           EVENT: ${{ inputs.ref && 'release' || github.event_name }}
@@ -55,11 +57,11 @@ jobs:
           docs_only=false
           # Without a commit to compare with, or without any change, everything runs. A renamed file counts under both names.
           if [ -n "$base" ] && git rev-parse --quiet --verify "$base^{commit}" > /dev/null; then
-            if ! git diff --quiet "$base" HEAD && git diff --quiet "$base" HEAD -- . ':(exclude)docs/' ':(exclude)*.md'; then
+            if ! git diff --quiet "$base" HEAD && git diff --quiet "$base" HEAD -- . ':(exclude)docs/' ':(exclude)*.md' ':(exclude)update-notes/'; then
               docs_only=true
             fi
           fi
-          echo "Only documentation changed: $docs_only"
+          echo "Only documentation or update notes changed: $docs_only"
           echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
 
   quality:
@@ -185,7 +187,7 @@ jobs:
             echo "::error::Could not check what changed: $CHANGES"
             exit 1
           fi
-          # The other jobs may only be skipped when just the documentation changed.
+          # The other jobs may only be skipped when just the documentation or the update notes changed.
           expected=success
           if [ "$DOCS_ONLY" = true ]; then
             expected=skipped
