@@ -1,3 +1,10 @@
+- Papo now shows up in Android's Share sheet: photos, videos, documents, music,
+  links (a Spotify song, for example) and text from any app can be shared to a
+  conversation. After the app lock, "Enviar para" lists the conversations of
+  every account grouped by server, with its channels and direct messages, a
+  search by server, channel or person and a filter per server. The files and
+  the text go to the composer of the conversation you pick, for you to review
+  and send.
 - With the app lock on and the app locked, a push now shows the picture of who
   wrote it also the first time that person or webhook notifies, on servers that
   say in the push who wrote (`author_id`, or `webhook_id` and

@@ -184,6 +184,16 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   (a foto tirada em pé fica gravada deitada, com uma nota para girar) é
   regravada em pé ao ser anexada, para todos os apps e a prévia do servidor a
   mostrarem do jeito certo; uma foto acima de 20 MB vai como está.
+- Compartilhe com o Papo a partir de outros apps, pelo botão **Compartilhar** do
+  Android: fotos, vídeos, documentos, músicas, links (uma música do Spotify, por
+  exemplo) e texto. O Papo abre **Enviar para**, depois do bloqueio do app, com
+  as conversas de todas as contas separadas por servidor: os canais e as
+  mensagens diretas de cada um, uma busca por servidor, canal ou pessoa e um
+  filtro por servidor quando há mais de um. Ficam de fora os canais onde você
+  não pode enviar, ou não pode anexar quando o compartilhamento tem arquivos. Os
+  arquivos e o texto vão para o compositor da conversa, depois do que já estava
+  escrito, e nada é enviado até você tocar em enviar; valem os mesmos limites
+  dos anexos.
 - Comprima os vídeos anexados antes de enviar, um por um tocando na prévia (que
   mostra o tamanho num selo) ou todos de uma vez com **Comprimir todos** (com
   dois vídeos ou mais): escolha 8, 10, 20, 50 ou 100 MB, e cada vídeo fica com
@@ -623,6 +633,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Mensagens com arquivos que esperam para sair e arquivos anexados a um
   rascunho se perdem quando o app trava ou fecha; só as mensagens de texto
   ficam guardadas.
+- Os arquivos compartilhados de outro app são lidos desse app no envio, e só
+  enquanto o Papo fica aberto: fechá-lo com Voltar antes de saírem, ou o
+  sistema fechá-lo, perde o acesso, e é preciso compartilhar o arquivo de novo.
+  Um compartilhamento cuja conversa ainda não foi escolhida se perde quando o
+  app fecha. A folha de compartilhar mostra só o Papo, não as conversas dele
+  (sem atalhos de compartilhamento direto).
 - Não dá para gravar uma mensagem de voz durante uma chamada de voz, e sair do
   app para a gravação: ela fica guardada para você ouvir e enviar quando voltar.
   Ela é descartada quando você sai da conversa ou o app trava. A permissão do

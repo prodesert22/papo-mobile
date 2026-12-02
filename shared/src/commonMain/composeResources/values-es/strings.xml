@@ -432,6 +432,13 @@
     <string name="switcher_mention">Mención sin leer</string>
     <string name="switcher_unread">Mensajes sin leer</string>
     <string name="switcher_unread_count">Sin leer: %1$d</string>
+    <string name="share_title">Enviar a</string>
+    <string name="share_search_hint">Servidor, canal o persona</string>
+    <string name="share_all_servers">Todos</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d archivo</item>
+        <item quantity="other">%1$d archivos</item>
+    </plurals>
 
     <!-- Chamadas -->
     <string name="call_joining">Entrando en la llamada…</string>

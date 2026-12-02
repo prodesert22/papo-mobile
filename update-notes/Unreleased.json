@@ -1,13 +1,16 @@
 {
   "pt": [
+    "Compartilhe fotos, vídeos, documentos, links e textos de outros apps com o Papo e escolha o servidor e a conversa",
     "Com o app bloqueado, as notificações mostram a foto de quem escreveu já na primeira mensagem, inclusive de webhooks",
     "Em servidores atualizados, a chamada não termina mais sozinha quando você sai e entra de novo logo em seguida"
   ],
   "en": [
+    "Share photos, videos, documents, links and text from other apps to Papo and pick the server and conversation",
     "With the app locked, notifications show the picture of who wrote already on the first message, webhooks included",
     "On updated servers, a call no longer ends by itself when you leave and join again right away"
   ],
   "es": [
+    "Comparte fotos, vídeos, documentos, enlaces y textos de otras apps con Papo y elige el servidor y la conversación",
     "Con la app bloqueada, las notificaciones muestran la foto de quien escribió ya en el primer mensaje, incluidos los webhooks",
     "En servidores actualizados, la llamada ya no termina sola cuando sales y vuelves a entrar enseguida"
   ]

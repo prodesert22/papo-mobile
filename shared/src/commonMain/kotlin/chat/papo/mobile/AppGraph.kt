@@ -27,6 +27,7 @@ import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermission
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.ShareRequests
 import chat.papo.mobile.chat.PermissionSnapshot
 import chat.papo.mobile.chat.PushAuthorAvatars
 import chat.papo.mobile.chat.PushNotification
@@ -318,6 +319,9 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** O que tocar numa notificação pede à tela: abrir uma conversa de uma conta. */
     val notificationOpens = NotificationOpenRequests()
+
+    /** O que outros aplicativos compartilham com o Papo, à espera de a pessoa escolher a conversa. */
+    val shares = ShareRequests()
 
     /**
      * O aviso de nova versão: um cliente HTTP próprio para o GitHub, fora das contas. Este grafo é o dono e o fecha em [close].
