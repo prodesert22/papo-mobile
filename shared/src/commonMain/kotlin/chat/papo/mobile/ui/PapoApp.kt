@@ -56,6 +56,7 @@ import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.OpenConversation
 import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.ShareRequests
 import chat.papo.mobile.chat.readableChannels
 import chat.papo.mobile.media.AudioTrack
 import chat.papo.mobile.resources.Res
@@ -104,6 +105,8 @@ import chat.papo.mobile.ui.profile.ProfileScreen
 import chat.papo.mobile.ui.profile.ProfileViewModel
 import chat.papo.mobile.ui.search.SearchScreen
 import chat.papo.mobile.ui.search.SearchViewModel
+import chat.papo.mobile.ui.share.ShareTargetScreen
+import chat.papo.mobile.ui.share.ShareTargetViewModel
 import chat.papo.mobile.ui.notifications.AccountNotificationsScreen
 import chat.papo.mobile.ui.notifications.InboxScreen
 import chat.papo.mobile.ui.notifications.InboxViewModel
@@ -252,6 +255,10 @@ private data class EditProfileRoute(val accountId: String)
 @Serializable
 private data class SwitcherRoute(val accountId: String? = null, val channelId: String? = null)
 
+/** Para onde vai o que outro aplicativo compartilhou com o Papo ([chat.papo.mobile.chat.ShareRequests.pending]). */
+@Serializable
+private data object ShareRoute
+
 /** A conversa do áudio [track], aberta na mensagem dele. */
 private fun parkedChatOf(track: AudioTrack) = ParkedChat(track.channelId, MessageTarget(track.messageId, track.messageAtIso))
 
@@ -359,6 +366,7 @@ private fun Unlocked(
         panel.open(accountId, chat)
     }
     OpenFromNotification(notificationOpens, accounts, session.accounts::pushTargetAccount, openChat)
+    ShowShareTargets(graph.shares, hasAccounts = accounts.isNotEmpty(), navController)
     OpenTopChatOnStart(session, panel, navController, openChat)
     ReopenChatOnReturn(session, panel, navController, openChat)
     // Só com uma conta: sem ela ainda não há do que avisar, e a primeira tela é a de entrar no servidor.
@@ -450,7 +458,7 @@ private fun Unlocked(
                     },
                     chat = { chat, active ->
                         if (selected != null && selectedSession != null) {
-                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat)
+                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares)
                         }
                     },
                 )
@@ -755,6 +763,54 @@ private fun Unlocked(
                 onOpen = { target -> openChat(target.accountId, ParkedChat(target.channelId)) },
             )
         }
+        composable<ShareRoute> {
+            val pending by graph.shares.pending.collectAsStateWithLifecycle()
+            val share = pending
+            if (share == null) {
+                // Atendido ou trocado por nada: a tela sai (só ela, se ainda estiver na pilha).
+                LaunchedEffect(Unit) { navController.popBackStack(ShareRoute, inclusive = true) }
+            } else {
+                // Com arquivos, os canais onde o anexo foi negado ficam de fora: a chave separa os dois casos.
+                val vm = viewModel(key = "share/${share.hasFiles}") { ShareTargetViewModel(session.accounts, share.hasFiles) }
+                ShareTargetScreen(
+                    viewModel = vm,
+                    accounts = accounts,
+                    share = share,
+                    onCancel = {
+                        graph.shares.discard(share)
+                        navController.popBackStack(ShareRoute, inclusive = true)
+                    },
+                    onPick = { target ->
+                        graph.shares.deliver(share, target.accountId, target.channelId)
+                        openChat(target.accountId, ParkedChat(target.channelId))
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Mostra a escolha de destino quando outro aplicativo compartilha algo com o Papo, por cima da tela que estiver aberta. O
+ * pedido espera aqui até o app estar destravado e haver uma conta (sem conta a tela é a de entrar num servidor).
+ *
+ * Enquanto ele não for atendido nem descartado, a escolha volta sempre que outra coisa a tira da pilha: a abertura automática
+ * da conversa ao abrir ou destravar o app (que pode decidir no mesmo quadro em que a escolha abriu) e o toque numa notificação
+ * voltam a pilha à tela principal. Por isso a pilha é observada, e não só o estado da composição, que pode nem ver a escolha
+ * entrar e sair.
+ */
+@Composable
+private fun ShowShareTargets(shares: ShareRequests, hasAccounts: Boolean, navController: NavHostController) {
+    val pending by shares.pending.collectAsStateWithLifecycle()
+    val share = pending ?: return
+    if (!hasAccounts) return
+    LaunchedEffect(share) {
+        // A pilha só muda depois de o grafo existir; quem atende ou desiste tira o pedido antes de sair da tela.
+        navController.currentBackStackEntryFlow.collect { entry ->
+            if (shares.pending.value === share && !entry.destination.hasRoute<ShareRoute>()) {
+                navController.navigate(ShareRoute) { launchSingleTop = true }
+            }
+        }
     }
 }
 
@@ -904,6 +960,7 @@ private fun ParkedChatContent(
     panel: ConversationPanelState,
     navController: NavHostController,
     openChat: (accountId: String, chat: ParkedChat) -> Unit,
+    shares: ShareRequests,
 ) {
     val storeKey = ParkedChatStores.keyOf(accountId, chat, accountSession)
     key(storeKey) {
@@ -916,6 +973,11 @@ private fun ParkedChatContent(
             if (again == null || again.accountId != accountId || again.chat != chat) return@LaunchedEffect
             chat.target?.let(vm::showMessage)
             panel.consumeRepeat(again)
+        }
+        // O que outro aplicativo compartilhou para esta conversa vai para o compositor dela; só esta conversa o pega.
+        val delivered by shares.delivered.collectAsStateWithLifecycle()
+        LaunchedEffect(delivered) {
+            if (delivered != null) shares.take(accountId, chat.channelId)?.let(vm::receiveShare)
         }
         val openProfile = { userId: String ->
             navController.navigate(ProfileRoute(accountId, userId)) { launchSingleTop = true }

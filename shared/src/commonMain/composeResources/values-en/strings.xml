@@ -432,6 +432,13 @@
     <string name="switcher_mention">Unread mention</string>
     <string name="switcher_unread">Unread messages</string>
     <string name="switcher_unread_count">Unread: %1$d</string>
+    <string name="share_title">Send to</string>
+    <string name="share_search_hint">Server, channel or person</string>
+    <string name="share_all_servers">All</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 
     <!-- Chamadas -->
     <string name="call_joining">Joining the call…</string>

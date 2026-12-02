@@ -13,6 +13,7 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.Draft
 import chat.papo.mobile.chat.EmbedForm
 import chat.papo.mobile.chat.EmojiPickerModel
+import chat.papo.mobile.chat.IncomingShare
 import chat.papo.mobile.chat.Located
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.PendingMessage
@@ -384,6 +385,30 @@ class ChatViewModel(
         state.copy(files = accepted, attachProblem = problem)
     }
 
+    /**
+     * Põe no compositor o que outro aplicativo compartilhou para esta conversa: os arquivos, com os limites de [addFiles], e o
+     * texto, depois do que já estava escrito (numa linha nova). Nada é enviado: a pessoa revisa e toca em enviar. Espera o
+     * rascunho guardado voltar ao campo, para não ser apagado por ele; uma edição em andamento termina antes, como se a pessoa a
+     * tivesse cancelado, e o rascunho de antes dela volta. Os arquivos são descritos fora da thread principal.
+     */
+    fun receiveShare(share: IncomingShare) {
+        viewModelScope.launch {
+            draftRestored.join()
+            val files = if (share.hasFiles) share.files() else emptyList()
+            if (_state.value.editing != null) finishEdit()
+            if (files.isNotEmpty()) addFiles(files)
+            share.text?.let(::appendToDraft)
+        }
+    }
+
+    /** Acrescenta [text] ao fim do compositor, numa linha nova se já havia texto, e guarda o rascunho. Não é digitação: não avisa. */
+    private fun appendToDraft(text: String) {
+        val current = draft.text.trimEnd()
+        replaceDraft(if (current.isEmpty()) text else "$current\n$text")
+        textChanged = true
+        saveDraft()
+    }
+
     fun removeFile(file: OutgoingFile) {
         cancelCompression(file)
         if (file !in _state.value.files) return
@@ -610,9 +635,8 @@ class ChatViewModel(
 
     private class StashedDraft(val text: String, val replyTo: Message?)
 
-    init {
-        viewModelScope.launch { restoreDraft() }
-    }
+    /** A leitura do rascunho guardado; o que chega de fora ao compositor espera por ela para não ser apagado por ela. */
+    private val draftRestored = viewModelScope.launch { restoreDraft() }
 
     /** O compositor foi mudado por quem não é o teclado (emoji, menção escolhida): põe [value] nele e guarda o rascunho. */
     fun onDraftChange(value: TextFieldValue) {

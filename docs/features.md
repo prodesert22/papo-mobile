@@ -185,6 +185,15 @@ release notes in [releases/](../releases/) describe each version's changes.
   rotated (a picture taken upright is stored lying down, with a note to turn
   it) is rewritten upright when it is attached, so every app and the server's
   preview show it the right way; a photo over 20 MB is sent as it is.
+- Share to Papo from other apps with Android's **Share** button: photos,
+  videos, documents, music, links (a Spotify song, for example) and text. Papo
+  opens **Enviar para**, after the app lock, with the conversations of every
+  account grouped by server: its channels and its direct messages, a search by
+  server, channel or person, and a filter per server when there is more than
+  one. Channels where you cannot send, or cannot attach files when the share
+  has files, are left out. The files and the text go to the conversation's
+  composer, after what was already written, and nothing is sent until you tap
+  send; the same limits of attaching apply.
 - Compress the attached videos before sending, one by one by tapping the preview
   (a badge on it shows the size) or all at once with **Comprimir todos** (with
   two videos or more): pick 8, 10, 20, 50 or 100 MB, and each video ends up no
@@ -616,6 +625,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   one first.
 - Messages with files waiting to be sent, and files attached to a draft, are
   lost when the app locks or closes; only text messages are kept.
+- Files shared from another app are read from that app when the message is
+  sent, and only while Papo stays open: closing it with Back before they go
+  out, or the system closing it, loses the access, and the file has to be
+  shared again. A share whose conversation was not picked yet is lost when the
+  app closes. The share sheet shows Papo only, not its conversations (no direct
+  share targets).
 - A voice message cannot be recorded during a voice call, and leaving the app
   stops the recording: it is kept to listen to and send when you come back. It
   is discarded when you leave the conversation or the app locks. The microphone

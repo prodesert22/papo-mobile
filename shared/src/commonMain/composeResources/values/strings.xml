@@ -433,6 +433,13 @@
     <string name="switcher_mention">Menção não lida</string>
     <string name="switcher_unread">Mensagens não lidas</string>
     <string name="switcher_unread_count">Não lidas: %1$d</string>
+    <string name="share_title">Enviar para</string>
+    <string name="share_search_hint">Servidor, canal ou pessoa</string>
+    <string name="share_all_servers">Todos</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d arquivo</item>
+        <item quantity="other">%1$d arquivos</item>
+    </plurals>
 
     <!-- Chamadas -->
     <string name="call_joining">Entrando na chamada…</string>
