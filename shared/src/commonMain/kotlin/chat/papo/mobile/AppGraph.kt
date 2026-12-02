@@ -28,6 +28,7 @@ import chat.papo.mobile.chat.NotificationPermission
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.PushAuthorAvatars
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.PushSenderAccounts
@@ -349,6 +350,12 @@ class AppGraph(private val platform: PlatformDeps) {
      */
     private val externalAvatars = ExternalAvatarClient(platform.httpEngine)
 
+    /**
+     * A imagem pública de quem escreveu um push com o app bloqueado, sem sessão: pelo [externalAvatars], sem cookie, no ritmo de
+     * cada servidor e sem repetir por um tempo a busca que não trouxe nada (ver [PushAuthorAvatars]).
+     */
+    private val pushAuthorAvatars = PushAuthorAvatars(externalAvatars::fetchServerAvatar)
+
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
 
@@ -634,7 +641,7 @@ class AppGraph(private val platform: PlatformDeps) {
         enabled = { platform.notifier?.isPermissionGranted() == true && !platform.notificationPrivacy.content.value.genericAlways },
         memory = notificationCache,
         // Sem nenhuma sessão ao alcance (o app bloqueado), só o cache das notificações sabe algo da conversa.
-        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts()) } },
+        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts(), pushAuthorAvatars) } },
         images = { platform.notifier?.imagesAllowed() == true },
     )
 

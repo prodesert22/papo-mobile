@@ -412,11 +412,16 @@ release notes in [releases/](../releases/) describe each version's changes.
   picture, and the name and picture of who wrote each line, for people and
   webhooks. With the app lock on and the app locked it cannot read the account,
   so it uses a small encrypted cache of what notifications showed before (server
-  and channel names, display names and pictures of up to 40 recent authors),
-  which opens without the fingerprint: the push gets the same look for anyone
-  who already appeared in a notification, and keeps the server's text (user name
-  and message) with an initial for anyone else. Hiding the notification content
-  turns the cache off and erases it. A message without text says what it brings
+  and channel names, the server's address, display names and pictures of up to
+  40 recent authors), which opens without the fingerprint: the push gets the
+  same look for anyone who already appeared in a notification, and keeps the
+  server's text (user name and message) with an initial for anyone else. When
+  the server says in the push who wrote, or in a direct conversation, and the
+  cache has no picture of that person or webhook yet, the app fetches their
+  public picture from the server (the same one anyone can open, without your
+  session) or from an allowed avatar site, and keeps it in the cache: a new
+  webhook shows its picture from its first push. Hiding the notification
+  content turns the cache off and erases it. A message without text says what it brings
   ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
   embed's title), and a photo, GIF or video without text shows its picture in
   the notification, kept only in the app's memory and not shown once the app
@@ -455,8 +460,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   apply to them, and the text follows the server's preview setting. Reading
   the conversation clears its pushes. Tapping one opens the app, after the
   unlock when the app lock is on, and then the conversation at that message.
-  They have no author
-  picture: that would need the server to send it. The push does not
+  As they arrive they have no author picture; the app adds it afterwards, as
+  described above. The push does not
   say which server or account it is for, so the app opens the active account if
   it has that conversation and otherwise the first account that has it. Two
   accounts on the same server cannot both receive pushes on one phone: the

@@ -412,11 +412,16 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   servidor e o nome e a foto de quem escreveu cada linha, para pessoas e
   webhooks. Com o bloqueio do app ligado e o app bloqueado ele não consegue ler
   a conta, então usa um pequeno cache cifrado do que as notificações já
-  mostraram (nomes do servidor e dos canais, nomes de exibição e fotos de até 40
-  autores recentes), que abre sem a digital: o push ganha o mesmo visual para
-  quem já apareceu numa notificação, e fica com o texto do servidor (nome de
-  usuário e mensagem) e uma inicial para os demais. Ocultar o conteúdo das
-  notificações desliga e apaga o cache. Uma mensagem sem texto diz o que ela
+  mostraram (nomes do servidor e dos canais, o endereço do servidor, nomes de
+  exibição e fotos de até 40 autores recentes), que abre sem a digital: o push
+  ganha o mesmo visual para quem já apareceu numa notificação, e fica com o
+  texto do servidor (nome de usuário e mensagem) e uma inicial para os demais.
+  Quando o servidor diz no push quem escreveu, ou numa conversa direta, e o
+  cache ainda não tem a foto dessa pessoa ou desse webhook, o app busca a foto
+  pública dela no servidor (a mesma que qualquer um abre, sem a sua sessão) ou
+  num site de avatares permitido, e a guarda no cache: um webhook novo aparece
+  com a foto desde o primeiro push. Ocultar o conteúdo das notificações desliga
+  e apaga o cache. Uma mensagem sem texto diz o que ela
   traz ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 nome do arquivo", "📷 3
   fotos" ou o título do embed), e uma foto, GIF ou vídeo sem texto mostra a
   imagem na notificação, guardada só na memória do app e não mostrada depois que
@@ -457,7 +462,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   pushes dela.
   Tocar numa delas abre o app, depois do desbloqueio quando o bloqueio do app
   está ligado, e então a conversa, na mensagem.
-  Elas não têm a foto do autor: seria preciso o servidor enviá-la.
+  Elas chegam sem a foto do autor; o app a acrescenta depois, como descrito
+  acima.
   O push não diz de que servidor nem de que conta é, então o app abre a conta
   ativa se ela tem aquela conversa e, senão, a primeira conta que a tem. Duas
   contas do mesmo servidor não recebem push as duas no mesmo celular: o servidor
