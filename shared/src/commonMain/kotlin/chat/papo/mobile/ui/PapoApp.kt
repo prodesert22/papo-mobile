@@ -643,8 +643,6 @@ private fun Unlocked(
         composable<AboutRoute> {
             AboutScreen(
                 graph.build,
-                graph.updates,
-                onOpenUpdate = graph.updater?.let { it::open },
                 onLicenses = { navController.navigate(LicensesRoute) },
                 onBack = { navController.popBackStack() },
             )

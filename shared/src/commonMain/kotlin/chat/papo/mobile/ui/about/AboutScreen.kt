@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,16 +68,7 @@ import chat.papo.mobile.resources.about_name
 import chat.papo.mobile.resources.about_section_developer
 import chat.papo.mobile.resources.about_section_license
 import chat.papo.mobile.resources.about_section_project
-import chat.papo.mobile.resources.about_section_update
 import chat.papo.mobile.resources.about_title
-import chat.papo.mobile.resources.about_update_available
-import chat.papo.mobile.resources.about_update_check_now
-import chat.papo.mobile.resources.about_update_checking
-import chat.papo.mobile.resources.about_update_current
-import chat.papo.mobile.resources.about_update_failed
-import chat.papo.mobile.resources.about_update_off
-import chat.papo.mobile.resources.about_update_open
-import chat.papo.mobile.resources.about_update_source
 import chat.papo.mobile.resources.about_version
 import chat.papo.mobile.resources.about_version_copied
 import chat.papo.mobile.resources.licenses_title
@@ -89,9 +78,6 @@ import chat.papo.mobile.ui.settings.SettingsDetailScaffold
 import chat.papo.mobile.ui.settings.SettingsItem
 import chat.papo.mobile.ui.settings.SettingsPadding
 import chat.papo.mobile.ui.settings.SettingsSectionTitle
-import chat.papo.mobile.update.UpdateCheck
-import chat.papo.mobile.update.UpdateOutcome
-import chat.papo.mobile.update.UpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
@@ -111,11 +97,10 @@ private sealed interface LinkNotice {
 /**
  * Sobre o Papo Mobile: versão e build (com a opção de copiá-los), links do projeto, o aviso e o texto da licença
  * (AGPL-3.0, §5(d)), o desenvolvedor e as licenças de terceiros ([onLicenses]). Os links abrem fora do app, pelo filtro da
- * regra 6. O único pedido de rede da tela é o "Verificar agora" do aviso de nova versão ([updates]), que vai ao GitHub; a
- * versão nova abre o popup dela ([onOpenUpdate]; null onde o app não se atualiza).
+ * regra 6. A tela não faz pedidos de rede: a versão nova e o "Verificar agora" ficam só em Atualizações.
  */
 @Composable
-fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onOpenUpdate: ((String) -> Unit)?, onLicenses: () -> Unit, onBack: () -> Unit) {
+fun AboutScreen(build: BuildInfo, onLicenses: () -> Unit, onBack: () -> Unit) {
     val platformUi = LocalPlatformUi.current
     val clipboard = LocalClipboardManager.current
     val appName = stringResource(Res.string.about_name)
@@ -123,11 +108,6 @@ fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onOpenUpdate: ((String) 
     var versionCopied by remember { mutableStateOf(false) }
     var linkNotice by remember { mutableStateOf<LinkNotice?>(null) }
     var licenseOpen by remember { mutableStateOf(false) }
-    val updateState by updates.state.collectAsStateWithLifecycle()
-
-    // Abrir a tela é ver a versão nova: tira o ponto do ícone de configurações.
-    val offered = updateState.update?.version
-    LaunchedEffect(offered) { if (offered != null) updates.markSeen() }
 
     LaunchedEffect(versionCopied) {
         if (!versionCopied) return@LaunchedEffect
@@ -168,9 +148,6 @@ fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onOpenUpdate: ((String) 
             ) { Text(stringResource(Res.string.about_copy_version)) }
             if (versionCopied) Notice(stringResource(Res.string.about_version_copied))
         }
-
-        SettingsSectionTitle(stringResource(Res.string.about_section_update))
-        UpdateSection(updateState, onOpen = onOpenUpdate, onCheckNow = updates::checkNow)
 
         SettingsSectionTitle(stringResource(Res.string.about_section_project))
         LinkRow(Icons.Filled.Code, Res.string.about_link_source, AboutLink.Source, open)
@@ -214,54 +191,6 @@ fun AboutScreen(build: BuildInfo, updates: UpdateCheck, onOpenUpdate: ((String) 
     }
 
     if (licenseOpen) LicenseSheet(onDismiss = { licenseOpen = false })
-}
-
-/**
- * O aviso de nova versão na tela Sobre: a versão nova com o botão que abre o popup dela, o resultado da última consulta
- * e o "Verificar agora". Com o aviso desligado não há consulta, e a tela só diz isso.
- */
-@Composable
-private fun UpdateSection(state: UpdateState, onOpen: ((String) -> Unit)?, onCheckNow: () -> Unit) {
-    if (!state.enabled) {
-        Text(
-            stringResource(Res.string.about_update_off),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = SettingsPadding),
-        )
-        return
-    }
-    val update = state.update
-    if (update != null && onOpen != null) {
-        SettingsItem(
-            Icons.Filled.SystemUpdate,
-            stringResource(Res.string.about_update_available, update.version),
-            stringResource(Res.string.about_update_open),
-            onClick = { onOpen(update.version) },
-        )
-    }
-    UpdateCheckStatus(state, onCheckNow)
-}
-
-/** O resultado da última consulta e o "Verificar agora", que também aparecem na tela Atualizações. */
-@Composable
-internal fun UpdateCheckStatus(state: UpdateState, onCheckNow: () -> Unit) {
-    val status = when {
-        state.checking -> Res.string.about_update_checking
-        state.outcome == UpdateOutcome.UpToDate -> Res.string.about_update_current
-        state.outcome == UpdateOutcome.Failed -> Res.string.about_update_failed
-        else -> null
-    }
-    if (status != null) Column(Modifier.padding(horizontal = SettingsPadding)) { Notice(stringResource(status), centered = false) }
-    Text(
-        stringResource(Res.string.about_update_source),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = SettingsPadding, vertical = 4.dp),
-    )
-    TextButton(onClick = onCheckNow, enabled = !state.checking, modifier = Modifier.padding(horizontal = SettingsPadding - 12.dp)) {
-        Text(stringResource(Res.string.about_update_check_now))
-    }
 }
 
 /** O nome do perfil no GitHub; é o único dado pessoal que a tela mostra, e é público. */

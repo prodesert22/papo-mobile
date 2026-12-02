@@ -100,11 +100,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - O app avisa quando sai uma versão final mais nova: um popup, uma faixa no topo
   da lista de canais, que dá para fechar, um ponto no ícone de configurações e a
   versão, com o botão "Verificar agora", em "Atualizações", nas configurações do
-  app, e em "Sobre o Papo Mobile". Para saber, ele
+  app. Para saber, ele
   pergunta ao GitHub qual é a última release do projeto quando você abre o app
   ou ele volta do segundo plano, no máximo uma vez por hora; esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas.
 - "Atualizações", nas configurações do app, tem:
+  - No topo, o "Verificar agora", com o resultado da última verificação.
   - "Avisar de novas versões", que desliga os avisos; aí nenhum pedido é feito,
     e o "Verificar agora" também fica desligado.
   - "Lembrar de atualizar": quando o popup volta a abrir sozinho e a faixa que
@@ -118,8 +119,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   - As novidades da versão instalada, que vêm com o app e aparecem sem conexão,
     e, quando há uma versão nova, as dela e "Atualizar".
 - A versão nova abre num popup com notas curtas no idioma do app. Ele abre
-  sozinho por cima da tela principal e nunca numa chamada; a faixa,
-  "Atualizações" e "Sobre o Papo Mobile" o abrem de novo. Nada é baixado até você tocar
+  sozinho por cima da tela principal e nunca numa chamada; a faixa e
+  "Atualizações" o abrem de novo. Nada é baixado até você tocar
   em "Atualizar": aí o app baixa o APK do seu celular (com o progresso, e dá
   para cancelar) e o Android pede a sua confirmação. Na primeira vez, o Android
   também pede para permitir que o Papo instale apps (no Android 11, permitir

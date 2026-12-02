@@ -129,14 +129,19 @@ class ImageDecodingTest {
     }
 
     /**
-     * Os arquivos de uma pasta e dos que há dentro dela, com o tamanho: o que o app guarda no disco. Fica de fora o registro de
-     * uso que o Firebase grava sozinho, em segundo plano, em `files/datastore/FirebaseHeartBeat…` quando o app tem a
-     * configuração do Firebase (o CI de lançamento tem): ele pode cair no meio de um teste e não tem nada a ver com imagens.
+     * Os arquivos de uma pasta e dos que há dentro dela, com o tamanho: o que o app guarda no disco. Ficam de fora dois arquivos
+     * que bibliotecas gravam sozinhas, em segundo plano, e que podem cair no meio de um teste sem ter nada a ver com imagens:
+     * - `files/profileInstalled`, a marca do `androidx.profileinstaller` (vem com o Compose), gravada de 5 a 6 s depois do
+     *   primeiro quadro do processo. Num emulador novo, como o do CI, ela nasce durante os testes: foi o que derrubou o
+     *   lançamento da v0.12.0 e o PR da 0.13.3;
+     * - o registro de uso do Firebase, em `files/datastore/FirebaseHeartBeat…`, quando o app tem a configuração do Firebase
+     *   (o CI de lançamento tem).
      */
     private fun filesOnDisk(): Map<String, Long> = listOfNotNull(
         context.filesDir, context.cacheDir, context.codeCacheDir, context.noBackupFilesDir,
         context.getExternalFilesDir(null), context.externalCacheDir,
     ).flatMap { root -> root.walkTopDown().filter(File::isFile).toList() }
+        .filterNot { it.parentFile == context.filesDir && it.name == "profileInstalled" }
         .filterNot { it.parentFile?.name == "datastore" && it.name.startsWith("FirebaseHeartBeat") }
         .associate { it.path to it.length() }
 
