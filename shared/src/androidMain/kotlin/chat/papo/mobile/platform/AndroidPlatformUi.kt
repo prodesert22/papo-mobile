@@ -63,6 +63,9 @@ import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import kotlin.time.Duration.Companion.seconds
 
+/** A qualidade WebP das miniaturas que o app gera: perto da que o servidor usa nas dele (80). */
+private const val LOCAL_THUMBNAIL_QUALITY = 80
+
 /** O pedaço que a gravação em fluxo em Downloads lê e grava de cada vez. */
 private const val DOWNLOAD_CHUNK = 64 * 1024
 
@@ -137,6 +140,9 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
     override fun openAppSettings() = app.openAppSettings()
 
     override val imageReducer: ImageReducer = AndroidImageReducer()
+
+    override suspend fun shrinkImage(bytes: ByteArray, maxPx: Int): ByteArray? =
+        withContext(Dispatchers.Default) { shrinkImage(bytes, maxPx, LOCAL_THUMBNAIL_QUALITY) }
 
     @Composable
     override fun rememberImagePicker(onPicked: (OutgoingFile) -> Unit): () -> Unit {

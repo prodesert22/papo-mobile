@@ -101,6 +101,13 @@ interface PlatformUi {
     @Composable
     fun rememberImagePicker(onPicked: (OutgoingFile) -> Unit): () -> Unit
 
+    /**
+     * [bytes] reduzida para caber em [maxPx] de lado (só o primeiro quadro de uma animação), recodificada e sem metadados, fora
+     * da thread principal; nula se não é uma imagem que o aparelho lê. Serve às miniaturas que o app gera para as imagens que o
+     * servidor deixou sem uma.
+     */
+    suspend fun shrinkImage(bytes: ByteArray, maxPx: Int): ByteArray?
+
     /** Quem prepara a imagem escolhida para o perfil, em memória e fora da thread principal. */
     val imageReducer: ImageReducer
 

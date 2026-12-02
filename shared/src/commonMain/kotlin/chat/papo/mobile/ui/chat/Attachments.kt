@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.chat
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -204,8 +205,8 @@ private sealed interface OriginalLoad {
 
 /**
  * Uma imagem que o servidor deixou sem miniatura (ver [imagePreview]). Com [ImagePreview.Original] o original vem do cache
- * cifrado da conta (ou do servidor) e aparece reduzido, como a miniatura; com [ImagePreview.OnTap] aparece só o quadro,
- * e o toque abre o visualizador. Se o original não chega ou o aparelho não o decodifica, fica o cartão de arquivo, que
+ * cifrado da conta (ou do servidor) e aparece reduzido, como a miniatura; com [ImagePreview.OnTap] aparece só o quadro, ou a
+ * miniatura que o app gerou quando o original foi aberto ([chat.papo.mobile.media.LocalThumbnails]), e o toque abre o visualizador. Se o original não chega ou o aparelho não o decodifica, fica o cartão de arquivo, que
  * baixa. Anexo sensível fica escondido até o toque, sem pedir nada, como em [ImageAttachment].
  */
 @Composable
@@ -214,7 +215,17 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val platform = LocalPlatformUi.current
     val fetches = revealed && preview == ImagePreview.Original
-    val load by produceState<OriginalLoad>(OriginalLoad.Loading, session.accountId, attachment.id, fetches) {
+    // Grande demais para a conversa baixar: vale a miniatura que o app gerou quando o original foi aberto, relida a cada nova.
+    val localMade by session.localThumbnails.made.collectAsStateWithLifecycle()
+    val local = if (revealed && preview == ImagePreview.OnTap) localMade else null
+    val load by produceState<OriginalLoad>(OriginalLoad.Loading, session.accountId, attachment.id, fetches, local) {
+        if (local != null) {
+            // Só o cache: nada vai à rede. Sem miniatura gerada fica o quadro, como antes.
+            session.localThumbnails.get(attachment.id)
+                ?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = false) }
+                ?.let { value = OriginalLoad.Ready(it) }
+            return@produceState
+        }
         if (!fetches) return@produceState
         value = try {
             session.media.get(attachmentOriginalKey(attachment.id)) {

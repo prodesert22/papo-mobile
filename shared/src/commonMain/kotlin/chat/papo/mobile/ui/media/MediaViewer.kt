@@ -1,5 +1,8 @@
 package chat.papo.mobile.ui.media
 
+import chat.papo.mobile.media.LOCAL_THUMBNAIL_PX
+import chat.papo.mobile.media.imagePreview
+import chat.papo.mobile.media.ImagePreview
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -552,9 +555,15 @@ private fun rememberViewerImage(key1: Any?, key2: Any?, load: suspend () -> Plat
 private fun MessageImagePage(session: AccountSession, messageId: String, attachment: AttachmentDto, onGone: () -> Unit) {
     val platform = LocalPlatformUi.current
     val load = rememberViewerImage(session.accountId, attachment.id) {
-        session.media.get(attachmentOriginalKey(attachment.id)) {
+        val original = session.media.get(attachmentOriginalKey(attachment.id)) {
             session.guardGone(messageId, attachment.id, onGone = onGone) { session.api.attachment(attachment.id) }
-        }?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true) }
+        }
+        // Grande e sem miniatura do servidor, a imagem aparece na conversa só como um quadro: com o original já baixado, o app
+        // gera uma, em segundo plano, para a conversa mostrar dali em diante.
+        if (original != null && imagePreview(attachment) == ImagePreview.OnTap) {
+            session.localThumbnails.generate(attachment.id, original) { platform.shrinkImage(it, LOCAL_THUMBNAIL_PX) }
+        }
+        original?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true) }
     }
     // Só enquanto o original carrega: ao chegar (ou falhar) a miniatura sai da composição, e a imagem dela é fechada.
     val preview = if (load == ImageLoad.Loading && attachment.thumbnailId != null) {

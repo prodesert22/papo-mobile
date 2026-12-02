@@ -20,6 +20,9 @@ fun attachmentOriginalKey(attachmentId: String): String = "${MESSAGE_MEDIA_PREFI
 /** Onde a capa de [attachmentId] fica no cache cifrado da conta: nunca é buscada nem extraída duas vezes. */
 fun posterKey(attachmentId: String): String = "${MESSAGE_MEDIA_PREFIX}att-poster/$attachmentId"
 
+/** A miniatura que o app gerou para um anexo de imagem que o servidor deixou sem uma ([LocalThumbnails]). */
+fun attachmentLocalThumbKey(attachmentId: String): String = "${MESSAGE_MEDIA_PREFIX}att-local-thumb/$attachmentId"
+
 /** Nome da imagem do embed no cache cifrado da conta: a `thumbnail` ou, sem ela, a `image`. */
 internal fun embedImageKey(embedId: String) = "${MESSAGE_MEDIA_PREFIX}embed/$embedId"
 
@@ -33,6 +36,7 @@ internal fun messageMediaKeys(attachments: List<AttachmentDto>, embeds: List<Emb
         keys += attachmentThumbKey(attachment.id)
         keys += attachmentOriginalKey(attachment.id)
         keys += posterKey(attachment.id)
+        keys += attachmentLocalThumbKey(attachment.id)
     }
     for (embed in embeds) {
         keys += embedImageKey(embed.id)
