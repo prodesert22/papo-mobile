@@ -105,6 +105,7 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   ou ele volta do segundo plano, no máximo uma vez por hora; esse pedido mostra o endereço do seu celular ao
   GitHub e não leva nada das suas contas.
 - "Atualizações", nas configurações do app, tem:
+  - No topo, o "Verificar agora", com o resultado da última verificação.
   - "Avisar de novas versões", que desliga os avisos; aí nenhum pedido é feito,
     e o "Verificar agora" também fica desligado.
   - "Lembrar de atualizar": quando o popup volta a abrir sozinho e a faixa que

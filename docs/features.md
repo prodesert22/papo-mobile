@@ -106,6 +106,7 @@ release notes in [releases/](../releases/) describe each version's changes.
   back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
   nothing about your accounts.
 - "Atualizações", in the app settings, has:
+  - At the top, "Verificar agora" with the result of the last check.
   - "Avisar de novas versões", which turns the notices off; then no request is
     made, and "Verificar agora" is off too.
   - "Lembrar de atualizar": when the popup opens by itself again and the strip

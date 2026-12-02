@@ -66,8 +66,8 @@ internal fun nameOf(reminder: UpdateReminder): StringResource = when (reminder) 
 }
 
 /**
- * Atualizações: a versão nova com as notas dela e o "Atualizar" (se há uma e os avisos estão ligados), a opção dos avisos,
- * quando lembrar de novo, o "Verificar agora" e as notas da versão instalada, que vêm do próprio app e não pedem rede. Abrir a
+ * Atualizações: o "Verificar agora" (com os avisos ligados), a versão nova com as notas dela e o "Atualizar" (se há uma), a
+ * opção dos avisos, quando lembrar de novo e as notas da versão instalada, que vêm do próprio app e não pedem rede. Abrir a
  * tela busca as notas da versão nova, se o app ainda não as tem. [updater] é nulo onde o app não se atualiza.
  */
 @Composable
@@ -90,6 +90,12 @@ fun UpdatesScreen(
     }
 
     SettingsDetailScaffold(stringResource(Res.string.settings_updates), onBack) {
+        // A verificação vem primeiro; com os avisos desligados o app não pergunta nada ao GitHub.
+        if (state.enabled) {
+            SettingsSectionTitle(stringResource(Res.string.about_section_update))
+            UpdateCheckStatus(state, onCheckNow = updates::checkNow)
+        }
+
         if (offered != null && updater != null) NewVersion(offered, updater)
 
         SettingsSwitchRow(
@@ -114,12 +120,6 @@ fun UpdatesScreen(
                 enabled = state.enabled,
                 onClick = { updates.setReminder(reminder) },
             )
-        }
-
-        // Com os avisos desligados o app não pergunta nada ao GitHub.
-        if (state.enabled) {
-            SettingsSectionTitle(stringResource(Res.string.about_section_update))
-            UpdateCheckStatus(state, onCheckNow = updates::checkNow)
         }
 
         InstalledNotes(installedVersion, readInstalledNotes)
