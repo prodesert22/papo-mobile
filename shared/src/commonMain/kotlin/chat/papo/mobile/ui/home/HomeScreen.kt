@@ -43,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,7 +110,6 @@ import chat.papo.mobile.update.UpdateCheck
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -219,7 +217,6 @@ private fun AccountRail(
 ) {
     val colors = LocalPapoColors.current
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val manager = session.accounts
     val sessions by manager.sessionMap.collectAsStateWithLifecycle()
     // A ordem do arrastar: enquanto o dedo está no ícone e até o registro devolver a ordem gravada; nula fora disso.
@@ -332,14 +329,9 @@ private fun AccountRail(
             // Só com algo não lido ou com menção: sem nada, a opção não aparece.
             onMarkRead = live?.takeIf { toMarkRead.isNotEmpty() }?.let { s ->
                 {
-                    scope.launch {
-                        try {
-                            s.chat.markAllRead(toMarkRead)
-                        } catch (e: Throwable) {
-                            // Sem rede ou um 429: o aviso aparece e nada é repetido sozinho; o que já foi marcado fica.
-                            actionError = e.toUiError() // relança o cancelamento
-                        }
-                    }
+                    // No escopo da sessão: termina mesmo que esta tela saia. Sem rede ou um 429, o aviso aparece e nada é
+                    // repetido sozinho; o que já foi marcado fica.
+                    s.chat.markAllReadInBackground(toMarkRead) { actionError = it.toUiError() }
                 }
             },
             onOpenNotifications = live?.let { { onNotifications(account) } },

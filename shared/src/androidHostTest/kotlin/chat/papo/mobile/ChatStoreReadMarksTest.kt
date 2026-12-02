@@ -179,6 +179,24 @@ class ChatStoreReadMarksTest {
     }
 
     @Test
+    fun marcarOServidorComoLidoPedeAtéAConversaQueSóTemMençãoJáLidaNoAparelho() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        // Lida até a última mensagem no aparelho, mas a caixa ainda conta uma menção dela: só o pedido a tira no servidor.
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, "m100", "2026-01-01T00:01:40Z", null, null, "m100", null)
+
+        f.store.markAllRead(listOf("c1"))
+        runCurrent()
+
+        assertEquals(listOf("PUT /channels/c1/read"), f.server.requests.filter { it.startsWith("PUT ") }.map { it.substringBefore('?') })
+        assertEquals(listOf(ReadMark("c1", "m100", "2026-01-01T00:01:40Z")), f.marks)
+
+        // O canal sozinho (o toque longo na lista) continua sem pedido quando já está lido.
+        f.store.markChannelRead("c1")
+        runCurrent()
+        assertEquals(1, f.server.requests.count { it.startsWith("PUT ") })
+    }
+
+    @Test
     fun marcarOServidorComoLidoParaNaPrimeiraFalhaSemRepetir() = runTest {
         val engine = MockEngine { request ->
             if (request.url.encodedPath == "/channels/c2/read") {
