@@ -33,6 +33,8 @@ aboutlibraries = "15.3.0"
 material-color-utilities = "5.0.1"
 # Seletor de cor (roda de matiz e saturação, controle de brilho). 1.3.0 depende só de runtime, foundation e ui 1.12.0 (sem material3).
 colorpicker = "1.3.0"
+# Arrastar os ícones da barra de servidores para reordená-los (LazyColumn). Apache-2.0, Compose Multiplatform, sem reflexão nem código nativo.
+reorderable = "3.1.0"
 sqlcipher = "4.20.0"
 # libwebrtc do webrtc-sdk (o mesmo build que o LiveKit e o flutter-webrtc usam). Trocou o stream-webrtc-android 1.3.10,
 # a última versão dele, porque só este liga o JavaAudioDeviceModule.AudioBufferCallback: o gancho que mistura o som do
@@ -112,6 +114,7 @@ zoomable = { module = "net.engawapg.lib:zoomable", version.ref = "zoomable" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "material-color-utilities" }
 # O seletor de cor do editor de tema (Compose Multiplatform, Apache-2.0).
 colorpicker-compose = { module = "com.github.skydoves:colorpicker-compose", version.ref = "colorpicker" }
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 
 # Licenças de terceiros: só o leitor do JSON gerado pelo plugin (Apache-2.0, multiplataforma).
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "aboutlibraries" }

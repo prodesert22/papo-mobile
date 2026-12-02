@@ -56,6 +56,7 @@ kotlin {
             implementation(libs.zoomable)
             implementation(libs.material.color.utilities)
             implementation(libs.colorpicker.compose)
+            implementation(libs.reorderable)
             implementation(libs.aboutlibraries.core)
         }
         commonTest.dependencies {

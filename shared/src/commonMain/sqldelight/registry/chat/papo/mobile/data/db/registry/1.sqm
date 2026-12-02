@@ -1,0 +1,2 @@
+-- Versão 1 -> 2: a conta de que a pessoa saiu pelo app fica na lista (ver `signed_out` em Account.sq).
+ALTER TABLE account ADD COLUMN signed_out INTEGER NOT NULL DEFAULT 0;

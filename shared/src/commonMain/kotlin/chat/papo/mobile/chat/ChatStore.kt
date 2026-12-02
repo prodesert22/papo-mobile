@@ -875,7 +875,7 @@ class ChatStore(
      * para a caixa de notificações e as notificações do sistema saberem até onde ler: o da mensagem guardada, ou
      * [knownCreatedAt] quando o aparelho não a tem.
      */
-    suspend fun markRead(channelId: String, messageId: String, knownCreatedAt: String? = null) {
+    suspend fun markRead(channelId: String, messageId: String, knownCreatedAt: String? = null, force: Boolean = false) {
         var createdAt: String? = null
         val alreadyRead = withContext(io) {
             val channel = q.selectChannel(channelId).executeAsOneOrNull()
@@ -891,7 +891,8 @@ class ChatStore(
             }
             read
         }
-        if (alreadyRead) return
+        // [force]: a conversa conta uma menção mesmo lida no aparelho; só o pedido faz o servidor marcar a notificação dela.
+        if (alreadyRead && !force) return
         // Até o servidor responder, a leitura é só do aparelho: se o pedido falhar, a próxima vez tenta de novo.
         unconfirmedReads.update { it + (channelId to messageId) }
         api.markRead(channelId, messageId)
@@ -908,6 +909,39 @@ class ChatStore(
         val last = withContext(io) { q.selectChannel(channelId).executeAsOneOrNull() } ?: return
         val messageId = last.last_message_id ?: return
         markRead(channelId, messageId, last.last_message_at)
+    }
+
+    /**
+     * Marca como lidas as conversas [ids] desta conta, canais ou conversas diretas, até a última mensagem de cada uma, sem
+     * abri-las: o "Marcar como lido" do servidor inteiro (o toque longo no ícone dele). Não há pedido que leia tudo de uma
+     * vez, então vai um `PUT /channels/{id}/read` por conversa, um de cada vez, no ritmo do servidor. A primeira falha para o
+     * resto e chega a quem chamou, sem repetir nada (regra 15): as que já foram marcadas ficam marcadas. Uma conversa que
+     * entrou só pela menção (já lida no aparelho) também ganha o pedido: sem ele a menção da caixa nunca sairia.
+     */
+    suspend fun markAllRead(ids: Collection<String>) {
+        for (id in ids) {
+            val (messageId, at) = withContext(io) {
+                q.selectChannel(id).executeAsOneOrNull()?.let { it.last_message_id to it.last_message_at }
+                    ?: q.selectDm(id).executeAsOneOrNull()?.let { it.last_message_id to it.last_message_at }
+            } ?: continue
+            markRead(id, messageId ?: continue, at, force = true)
+        }
+    }
+
+    /**
+     * [markAllRead] no escopo da sessão: com um pedido por conversa ele pode levar segundos, e a tela que pediu pode sair antes
+     * (a pessoa abre outra), o que cancelaria o resto. [onFailure] recebe a primeira falha, nunca o cancelamento da sessão.
+     */
+    fun markAllReadInBackground(ids: Collection<String>, onFailure: (Exception) -> Unit) {
+        scope.launch {
+            try {
+                markAllRead(ids)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(e)
+            }
+        }
     }
 
     /** O aparelho já conhece [id] como canal ou conversa direta desta conta. Lê o banco (sem rede nem a lista em memória). */

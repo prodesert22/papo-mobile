@@ -72,3 +72,12 @@ fun hasUnreadDot(
 ): Boolean =
     channels.any { it.unread && showsUnreadDot(effective(server, channelSettings[it.id] ?: ChannelNotificationSettings(), now)) } ||
         dms.any { it.unreadCount > 0 && showsUnreadDot(effectiveDm(server, dmSettings[it.id] ?: DmNotificationSettings(), now)) }
+
+/**
+ * O que o "Marcar como lido" do servidor marca: os canais que a conta lê ([channels]) com mensagem não lida ou com menção
+ * contada, e as conversas diretas com mensagem não lida ou menção. Silenciados também entram: marcar como lido não depende
+ * de avisar. Os canais vêm antes, na ordem da lista.
+ */
+fun unreadConversations(channels: List<Channel>, dms: List<Dm>, mentions: MentionCounts): List<String> =
+    channels.filter { it.type != ChannelType.Category && (it.unread || (mentions.perChannel[it.id] ?: 0) > 0) }.map { it.id } +
+        dms.filter { it.unreadCount > 0 || (mentions.perDm[it.id] ?: 0) > 0 }.map { it.id }
