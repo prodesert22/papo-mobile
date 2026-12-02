@@ -1,11 +1,14 @@
 {
   "pt": [
-    "O botão de verificar atualizações saiu de Sobre e agora é o primeiro item de Atualizações"
+    "O botão de verificar atualizações foi retirado da aba Sobre e agora fica só em Atualizações",
+    "Em Atualizações, verificar atualizações passou a ser a primeira opção da tela"
   ],
   "en": [
-    "The button to check for updates left About and is now the first item in Updates"
+    "The button to check for updates was removed from the About tab and is now only in Updates",
+    "In Updates, checking for updates is now the first option on the screen"
   ],
   "es": [
-    "El botón para buscar actualizaciones salió de Acerca de y ahora es lo primero en Actualizaciones"
+    "El botón para buscar actualizaciones se quitó de la pestaña Acerca de y ahora está solo en Actualizaciones",
+    "En Actualizaciones, buscar actualizaciones pasó a ser la primera opción de la pantalla"
   ]
 }
