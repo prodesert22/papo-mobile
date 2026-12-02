@@ -394,7 +394,8 @@ class AccountManager(
             serverName = current.title,
             serverIcon = current.serverIcon?.let(::NotificationAvatar),
             username = current.username,
-            multipleAccounts = all.size > 1,
+            // A conta de que a pessoa saiu fica na lista, mas não notifica: não conta.
+            multipleAccounts = all.count { !it.signedOut } > 1,
             serverUrl = current.server.value,
         )
     }
