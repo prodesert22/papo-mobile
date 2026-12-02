@@ -189,6 +189,13 @@ class ChatStore(
     private val hasOlder = HashMap<String, Boolean>()
     private val _viewing = MutableStateFlow<String?>(null)
 
+    /**
+     * As leituras que o aparelho gravou e o servidor ainda não confirmou, por conversa: a da própria mensagem (o servidor só
+     * avança a leitura no `PUT /channels/{id}/read`, não ao receber a mensagem) e a de um pedido que falhou. Só em memória:
+     * o que se perde num reinício volta com a lista do servidor, que diz a verdade sobre o que ele sabe.
+     */
+    private val unconfirmedReads = MutableStateFlow<Map<String, String>>(emptyMap())
+
     /** O canal que está na tela agora, ou nulo. As notificações do sistema não avisam da conversa que já se lê. */
     val viewingChannel: StateFlow<String?> = _viewing.asStateFlow()
     private var lastTypingSent: Pair<String, TimeMark>? = null
@@ -873,7 +880,10 @@ class ChatStore(
         val alreadyRead = withContext(io) {
             val channel = q.selectChannel(channelId).executeAsOneOrNull()
             val dm = q.selectDm(channelId).executeAsOneOrNull()
-            val read = (channel?.last_read_message ?: dm?.last_read_message) == messageId && (dm?.unread_count ?: 0L) == 0L
+            // Lida no aparelho não basta: a leitura que só o aparelho gravou (a própria mensagem, um pedido que falhou) ainda
+            // tem de ir ao servidor, senão a próxima lista dele traz de volta a marca antiga e o canal volta a ficar não lido.
+            val read = (channel?.last_read_message ?: dm?.last_read_message) == messageId && (dm?.unread_count ?: 0L) == 0L &&
+                unconfirmedReads.value[channelId] != messageId
             createdAt = q.selectMessage(messageId).executeAsOneOrNull()?.created_at ?: knownCreatedAt
             q.transaction {
                 q.setChannelRead(messageId, channelId)
@@ -882,7 +892,10 @@ class ChatStore(
             read
         }
         if (alreadyRead) return
+        // Até o servidor responder, a leitura é só do aparelho: se o pedido falhar, a próxima vez tenta de novo.
+        unconfirmedReads.update { it + (channelId to messageId) }
         api.markRead(channelId, messageId)
+        unconfirmedReads.update { if (it[channelId] == messageId) it - channelId else it }
         _readMarks.tryEmit(ReadMark(channelId, messageId, createdAt))
     }
 
@@ -1163,6 +1176,8 @@ class ChatStore(
         if (mine) {
             q.setChannelRead(messageId, channelId)
             q.setDmRead(messageId, channelId)
+            // O servidor não sabe: quem estiver vendo a conversa ainda manda a leitura (ver [markRead]).
+            unconfirmedReads.update { it + (channelId to messageId) }
         }
     }
 

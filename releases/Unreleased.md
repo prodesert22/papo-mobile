@@ -10,3 +10,9 @@
 - Images in the conversation show a loading indicator while they arrive,
   instead of an empty frame. An image that fails to load shows the image icon,
   and tapping it still opens it in full screen.
+- The new messages dot in the channel list no longer stays on while you are in
+  the channel until you leave and come back. Sending a message now also marks
+  the channel read on the server (before, the server kept the old read mark and
+  the dot came back when the app reconnected), and an open channel marked unread
+  again by the server's list, or by a read that failed to reach it, is marked
+  read again.
