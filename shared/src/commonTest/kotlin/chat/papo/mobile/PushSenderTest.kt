@@ -651,6 +651,24 @@ class PushSenderTest {
     }
 
     @Test
+    fun semLinhaNaCaixaOAutorQueOPushDizTemAFotoDele() = runTest {
+        val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+        val account = FakeAccount(rows = emptyMap(), avatars = FakeAvatars().apply { users[ana] = imagem; webhooks[webhook] = byteArrayOf(9) })
+        val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
+
+        val daAna = resolver.detail(push.copy(notificationId = null, authorId = ana))
+        assertEquals(NotificationAvatar(imagem), daAna?.line?.avatar)
+        assertEquals("u:$ana", daAna?.line?.authorKey)
+
+        val doBot = resolver.detail(
+            push.copy(title = "Bot", body = "Bot: saiu", notificationId = null, webhookId = webhook, authorAvatarUrl = "/webhooks/$webhook/avatar"),
+        )
+        assertEquals(NotificationAvatar(byteArrayOf(9)), doBot?.line?.avatar)
+        assertEquals("w:$webhook/Bot", doBot?.line?.authorKey)
+        assertEquals(listOf("user:$ana", "webhook:$webhook"), account.avatars.requests)
+    }
+
+    @Test
     fun linhaDeOutraConversaNaoValeParaOPush() = runTest {
         val account = FakeAccount(rows = mapOf(mensagem to row(channel = "outro-canal")))
 

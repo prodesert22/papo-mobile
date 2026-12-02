@@ -17,6 +17,7 @@ import chat.papo.mobile.chat.placePush
 import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.chat.readPush
+import chat.papo.mobile.chat.AvatarSource
 import chat.papo.mobile.chat.splitPush
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,6 +46,48 @@ class PushNotificationTest {
         val push = readPush("Ana", "Ana: oi", dados, enviadoHa1Min)
 
         assertEquals(PushNotification(canal, mensagem, "Ana", "Ana: oi", enviadoHa1Min), push)
+    }
+
+    @Test
+    fun pushDeUsuarioTrazQuemEscreveu() {
+        val ana = "0b6f1c1a-4444-4444-8444-444444444441"
+        val push = assertNotNull(readPush("ana", "ana: oi", dados + ("author_id" to ana), null))
+
+        assertEquals(ana, push.authorId)
+        assertNull(push.webhookId)
+        assertEquals(AvatarSource.User(ana), push.authorSource)
+        assertEquals("u:$ana", push.authorKey)
+    }
+
+    @Test
+    fun pushDeWebhookTrazOWebhookEOAvatarEGanhaDoUsuario() {
+        val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+        val push = assertNotNull(
+            readPush(
+                "Bot", "Bot: saiu", dados + mapOf("webhook_id" to webhook, "author_avatar_url" to "/webhooks/$webhook/avatar", "author_id" to "0b6f1c1a-4444-4444-8444-444444444441"),
+                null,
+            ),
+        )
+
+        assertNull(push.authorId)
+        assertEquals(AvatarSource.Webhook(webhook), push.authorSource)
+        assertEquals("w:$webhook/Bot", push.authorKey)
+    }
+
+    @Test
+    fun quemEscreveuForaDoFormatoNaoVale() {
+        val push = assertNotNull(readPush("ana", "ana: oi", dados + mapOf("author_id" to "../x", "author_avatar_url" to "/webhooks/x/avatar"), null))
+
+        assertNull(push.authorId)
+        assertNull(push.authorAvatarUrl)
+        assertNull(push.authorSource)
+        assertNull(push.authorKey)
+
+        // Um avatar que não é o do próprio webhook nem de uma CDN da lista não dá de onde buscar, mas o autor continua conhecido.
+        val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+        val outro = assertNotNull(readPush("Bot", "Bot: x", dados + mapOf("webhook_id" to webhook, "author_avatar_url" to "https://rastreador.exemplo/a.png"), null))
+        assertNull(outro.authorSource)
+        assertEquals("w:$webhook/Bot", outro.authorKey)
     }
 
     @Test

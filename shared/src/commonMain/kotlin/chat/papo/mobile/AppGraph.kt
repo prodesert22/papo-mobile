@@ -27,7 +27,9 @@ import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermission
 import chat.papo.mobile.chat.NotificationPermissionPrompt
 import chat.papo.mobile.chat.NotificationTexts
+import chat.papo.mobile.chat.ShareRequests
 import chat.papo.mobile.chat.PermissionSnapshot
+import chat.papo.mobile.chat.PushAuthorAvatars
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.PushSenderAccounts
@@ -50,7 +52,10 @@ import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.AudioAccounts
 import chat.papo.mobile.media.AudioEngineFactory
 import chat.papo.mobile.media.AudioPlayback
+import chat.papo.mobile.media.AutoDownloadSettings
+import chat.papo.mobile.media.FixedNetwork
 import chat.papo.mobile.media.MediaCache
+import chat.papo.mobile.media.NetworkMonitor
 import chat.papo.mobile.media.VideoPosterExtractor
 import chat.papo.mobile.media.VoiceClipPlayerFactory
 import chat.papo.mobile.media.VoiceRecorder
@@ -189,6 +194,8 @@ class PlatformDeps(
     val avatarShrinker: AvatarShrinker? = null,
     /** Instala uma versão nova do app; null onde a plataforma não deixa, e então o aviso de versão nova não aparece. */
     val updateInstaller: UpdateInstaller? = null,
+    /** A rede de agora, para o download automático de mídia; onde a plataforma não a acompanha, vale sempre o Wi‑Fi (tudo baixa). */
+    val network: NetworkMonitor = FixedNetwork(),
 )
 
 /** Os textos da notificação da chamada, de `strings.xml`: o serviço da plataforma não tem texto de interface (regra 10). */
@@ -318,6 +325,9 @@ class AppGraph(private val platform: PlatformDeps) {
     /** O que tocar numa notificação pede à tela: abrir uma conversa de uma conta. */
     val notificationOpens = NotificationOpenRequests()
 
+    /** O que outros aplicativos compartilham com o Papo, à espera de a pessoa escolher a conversa. */
+    val shares = ShareRequests()
+
     /**
      * O aviso de nova versão: um cliente HTTP próprio para o GitHub, fora das contas. Este grafo é o dono e o fecha em [close].
      * Não depende da sessão: a consulta roda também com o app bloqueado.
@@ -348,6 +358,12 @@ class AppGraph(private val platform: PlatformDeps) {
      * Este grafo é o dono e o fecha em [close].
      */
     private val externalAvatars = ExternalAvatarClient(platform.httpEngine)
+
+    /**
+     * A imagem pública de quem escreveu um push com o app bloqueado, sem sessão: pelo [externalAvatars], sem cookie, no ritmo de
+     * cada servidor e sem repetir por um tempo a busca que não trouxe nada (ver [PushAuthorAvatars]).
+     */
+    private val pushAuthorAvatars = PushAuthorAvatars(externalAvatars::fetchServerAvatar)
 
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
@@ -437,6 +453,9 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** A isenção da otimização de bateria que a tela da opção oferece; null onde a plataforma não tem. */
     val batteryExemption: BatteryExemption? get() = platform.batteryExemption
+
+    /** O que a conversa baixa sozinha em cada rede, e a rede de agora; a tela de armazenamento muda, as conversas leem. */
+    val autoDownload = AutoDownloadSettings(platform.prefs, platform.network)
 
     /** A tela está visível; só serve para saber, quando o serviço para, se o tempo real ainda tem quem o veja. */
     private var visible = false
@@ -634,7 +653,7 @@ class AppGraph(private val platform: PlatformDeps) {
         enabled = { platform.notifier?.isPermissionGranted() == true && !platform.notificationPrivacy.content.value.genericAlways },
         memory = notificationCache,
         // Sem nenhuma sessão ao alcance (o app bloqueado), só o cache das notificações sabe algo da conversa.
-        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts()) } },
+        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts(), pushAuthorAvatars) } },
         images = { platform.notifier?.imagesAllowed() == true },
     )
 

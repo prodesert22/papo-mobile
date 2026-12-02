@@ -66,6 +66,8 @@ data class NotificationAccountInfo(
     val username: String,
     /** Há mais de uma conta no aparelho: só então o `@usuário` entra na notificação. */
     val multipleAccounts: Boolean,
+    /** O endereço do servidor da conta ([chat.papo.mobile.account.ServerUrl.value]), que o cache das notificações guarda; nulo onde não se sabe. */
+    val serverUrl: String? = null,
 )
 
 /**

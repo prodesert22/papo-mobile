@@ -114,6 +114,31 @@
             android:taskAffinity="chat.papo.mobile.notification_action"
             android:theme="@style/Theme.Papo.Invisible" />
 
+        <!--
+            O Papo no "Compartilhar" do sistema: fotos, vídeos, documentos, links e texto de qualquer aplicativo. Transparente, sem
+            conteúdo, fora dos recentes e sem histórico: repassa o que recebeu à MainActivity, na tarefa do Papo, e fecha. A
+            afinidade própria a mantém fora da tarefa do Papo mesmo quando quem compartilha pede uma tarefa nova. Exportada, como
+            todo destino do "Compartilhar": o que chega é conferido em ShareIntents antes de qualquer uso.
+        -->
+        <activity
+            android:name="chat.papo.mobile.platform.ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="chat.papo.mobile.share"
+            android:theme="@style/Theme.Papo.Invisible">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Mantém a chamada com o app fora da tela; cada uso só é ativado quando começa. -->
         <service
             android:name="chat.papo.mobile.platform.CallService"

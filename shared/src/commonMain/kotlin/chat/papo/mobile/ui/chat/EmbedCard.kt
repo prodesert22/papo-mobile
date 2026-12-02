@@ -65,6 +65,7 @@ import chat.papo.mobile.chat.safeLink
 import chat.papo.mobile.chat.youTubeId
 import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.EmbedFieldDto
+import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.aspectOrNull
 import chat.papo.mobile.media.embedAuthorKey
@@ -81,8 +82,12 @@ import chat.papo.mobile.resources.embed_image_open
 import chat.papo.mobile.resources.embed_open_link
 import chat.papo.mobile.resources.embed_show_less
 import chat.papo.mobile.resources.embed_show_more
+import chat.papo.mobile.resources.media_tap_to_download
+import chat.papo.mobile.ui.components.AutoDownloadPlaceholder
 import chat.papo.mobile.ui.components.PlatformImage
 import chat.papo.mobile.ui.components.parseHexColor
+import chat.papo.mobile.ui.components.rememberAutoDownloadGate
+import chat.papo.mobile.ui.components.rememberCached
 import chat.papo.mobile.ui.components.rememberMediaImage
 import chat.papo.mobile.ui.components.rememberMediaPainter
 import chat.papo.mobile.ui.components.rememberedPainter
@@ -162,9 +167,15 @@ private fun LinkEmbedCard(
 ) {
     val video = relayVideo(session.client.server, embed)
     val youtubeId = youTubeId(embed)
-    val image = if (embed.hasImage()) rememberEmbedImage(session, embed) else null
-    val authorIcon = if (embed.hasAuthorIcon()) {
-        rememberMediaImage(session, embedAuthorKey(embed.id)) { session.fetchEmbedAuthorIcon(embed) }.value
+    // Sem o download automático das prévias de links na rede de agora, só aparece o que já está no aparelho, até o toque.
+    val gate = rememberAutoDownloadGate(AutoMedia.Links, embed.id)
+    val imageCached = rememberCached(session, embedImageKey(embed.id).takeIf { embed.hasImage() && !gate.open })
+    val imageBlocked = embed.hasImage() && !gate.open && imageCached == false
+    val image = if (embed.hasImage() && (gate.open || imageCached == true)) rememberEmbedImage(session, embed) else null
+    val authorCached = rememberCached(session, embedAuthorKey(embed.id).takeIf { embed.hasAuthorIcon() && !gate.open })
+    val authorIcon = if (embed.hasAuthorIcon() && (gate.open || authorCached == true)) {
+        // Com a porta fechada o ícone sai do aparelho: o pedido dele também traria a imagem do embed.
+        rememberMediaImage(session, embedAuthorKey(embed.id)) { if (gate.open) session.fetchEmbedAuthorIcon(embed) else null }.value
     } else {
         null
     }
@@ -177,8 +188,16 @@ private fun LinkEmbedCard(
             YouTubeMedia(messageId, youtubeId, image, videos, Modifier.padding(top = 4.dp))
         } else if (video != null || embed.hasImage()) {
             val aspect = embedMediaAspect(embed) ?: image?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
-            val onOpen = { onOpenImage(embed) }.takeIf { hasViewableImage(session.client.server, embed) }
-            EmbedMediaBox(session, messageId, image, aspect, video, videos, onOpen, Modifier.padding(top = 4.dp))
+            if (imageBlocked && video == null) {
+                // A imagem espera o toque, que a baixa ali mesmo; com vídeo, o ▶ toca sem a capa.
+                val downloadLabel = stringResource(Res.string.media_tap_to_download)
+                EmbedMediaFrame(aspect, Modifier.padding(top = 4.dp), Modifier.clickable(onClickLabel = downloadLabel, role = Role.Button, onClick = gate.request)) {
+                    AutoDownloadPlaceholder(sizeBytes = null)
+                }
+            } else {
+                val onOpen = { onOpenImage(embed) }.takeIf { hasViewableImage(session.client.server, embed) }
+                EmbedMediaBox(session, messageId, image, aspect, video, videos, onOpen, Modifier.padding(top = 4.dp))
+            }
         }
     }
 }
@@ -300,7 +319,12 @@ internal fun EmbedPreviewCard(
  */
 @Composable
 private fun GifEmbedCard(session: AccountSession, embed: EmbedDto, onOpenImage: (EmbedDto) -> Unit) {
-    val image = rememberEmbedImage(session, embed)
+    // Sem o download automático das prévias de links na rede de agora, o GIF espera o toque (o que está no aparelho aparece).
+    val gate = rememberAutoDownloadGate(AutoMedia.Links, embed.id)
+    val cached = rememberCached(session, embedImageKey(embed.id).takeUnless { gate.open })
+    val blocked = !gate.open && cached == false
+    val image = if (gate.open || cached == true) rememberEmbedImage(session, embed) else null
+    val downloadLabel = stringResource(Res.string.media_tap_to_download)
     val uriHandler = LocalUriHandler.current
     val link = safeLink(embed.url)
     val aspect = embedMediaAspect(embed) ?: image?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
@@ -320,10 +344,17 @@ private fun GifEmbedCard(session: AccountSession, embed: EmbedDto, onOpenImage: 
                 .fillMaxWidth()
                 .aspectRatio(aspect)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(if (image != null) Modifier.clickable(onClickLabel = openImageLabel, role = Role.Button) { onOpenImage(embed) } else Modifier),
+                .then(
+                    when {
+                        image != null -> Modifier.clickable(onClickLabel = openImageLabel, role = Role.Button) { onOpenImage(embed) }
+                        blocked -> Modifier.clickable(onClickLabel = downloadLabel, role = Role.Button, onClick = gate.request)
+                        else -> Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             image?.let { Image(it.rememberedPainter(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            if (image == null && blocked) AutoDownloadPlaceholder(sizeBytes = null)
         }
         if (provider != null || title != null) {
             Column(

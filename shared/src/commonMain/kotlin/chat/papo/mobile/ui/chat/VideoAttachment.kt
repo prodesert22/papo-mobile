@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.media.ModerationView
 import chat.papo.mobile.media.PlayableMedia
 import chat.papo.mobile.media.PosterSource
@@ -52,6 +54,9 @@ import chat.papo.mobile.media.videoCardAspect
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.chat_sensitive
 import chat.papo.mobile.resources.video_poster_loading
+import chat.papo.mobile.ui.components.formatBytes
+import chat.papo.mobile.ui.components.rememberAutoDownloadGate
+import chat.papo.mobile.ui.components.rememberCached
 import chat.papo.mobile.ui.components.rememberMediaImage
 import chat.papo.mobile.ui.media.VideoHost
 import chat.papo.mobile.ui.media.cardKey
@@ -86,15 +91,18 @@ internal fun VideoAttachment(
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val declaredAspect = videoCardAspect(media.width, media.height, attachment.thumbnailWidth, attachment.thumbnailHeight)
     val source = posterSource(attachment, revealed)
+    val posterName = when (source) {
+        PosterSource.Server -> attachmentThumbKey(attachment.id)
+        PosterSource.Extract -> posterKey(attachment.id)
+        PosterSource.None -> null
+    }
+    // Sem o download automático de vídeos na rede de agora, só aparece a capa que já está no aparelho: tirá-la do vídeo baixa o
+    // começo dele. O ▶ toca o vídeo do mesmo jeito.
+    val gate = rememberAutoDownloadGate(AutoMedia.Videos, attachment.id)
+    val posterCached = rememberCached(session, posterName.takeUnless { gate.open })
+    val posterBlocked = posterName != null && !gate.open && posterCached == false
     // O nome decide a chave do cache; o `fetch` só roda se a capa ainda não está lá, e então só pelo caminho da fonte.
-    val poster by rememberMediaImage(
-        session,
-        when (source) {
-            PosterSource.Server -> attachmentThumbKey(attachment.id)
-            PosterSource.Extract -> posterKey(attachment.id)
-            PosterSource.None -> null
-        },
-    ) {
+    val poster by rememberMediaImage(session, posterName.takeIf { gate.open || posterCached == true }) {
         when (source) {
             PosterSource.Server -> session.guardGone(messageId, attachment.id) { session.api.attachmentThumbnail(attachment.id) }
             PosterSource.Extract -> session.videoPosters.poster(attachment.id, media.url, attachment.sizeBytes)
@@ -122,6 +130,20 @@ internal fun VideoAttachment(
                     // Inteira, sem recorte: o quadro tem a proporção real do vídeo, que a caixa só segue de perto.
                     if (bitmap != null) {
                         Image(bitmap, contentDescription = null, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }, contentScale = ContentScale.Fit)
+                    }
+                    // Sem capa por economia de dados: o tamanho do vídeo, que o ▶ vai tocar, fica no canto.
+                    if (posterBlocked && attachment.sizeBytes > 0) {
+                        Text(
+                            formatBytes(attachment.sizeBytes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.6f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                     // O anel entra e sai com um fade: some junto com o início do fade da capa, sem um vazio entre os dois. Com o
                     // vídeo tocando no cartão ele cede ao indicador de carregamento do player (a extração espera o player).

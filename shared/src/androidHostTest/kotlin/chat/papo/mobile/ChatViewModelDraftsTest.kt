@@ -4,9 +4,13 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.ServerUrl
+import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.Draft
 import chat.papo.mobile.chat.Drafts
+import chat.papo.mobile.chat.IncomingShare
+import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.data.api.MemoryCookieStore
+import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.db.account.MetaQueries
@@ -19,6 +23,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -532,6 +537,83 @@ class ChatViewModelDraftsTest {
         val reopened = ChatViewModel(session, "c1")
         runCurrent()
         assertEquals("", reopened.draft.text)
+    }
+
+    // O que outro aplicativo compartilhou chega ao compositor
+
+    private fun shared(text: String?, files: List<OutgoingFile> = emptyList()) = IncomingShare(text, files.size) { files }
+
+    private fun file(name: String) = OutgoingFile(name, "image/png", 10L, open = { ByteReadChannel(ByteArray(10)) })
+
+    @Test
+    fun textoCompartilhadoEsperaORascunhoGuardadoEVemNumaLinhaDepoisDele() = runTest {
+        val gate = GateDispatcher(StandardTestDispatcher(testScheduler))
+        val session = session(gate)
+        meta.put(Drafts.key("c1"), Drafts.encode(Draft("olha isto:  ")))
+
+        gate.closed = true
+        val vm = ChatViewModel(session, "c1")
+        runCurrent()
+        vm.receiveShare(shared("https://open.spotify.com/track/abc"))
+        runCurrent()
+        assertEquals("", vm.draft.text) // o rascunho ainda não voltou: o compartilhamento espera
+        gate.open()
+        runCurrent()
+
+        assertEquals("olha isto:\nhttps://open.spotify.com/track/abc", vm.draft.text)
+        assertEquals(vm.draft.text.length, vm.draft.selection.start)
+        session.drafts.flush()
+        runCurrent()
+        assertEquals(Draft("olha isto:\nhttps://open.spotify.com/track/abc"), stored("c1"))
+        assertTrue(posted.isEmpty()) // nada é enviado sem a pessoa
+    }
+
+    @Test
+    fun textoCompartilhadoNoCompositorVazioETodoOTexto() = runTest {
+        val session = session()
+        val vm = ChatViewModel(session, "c1")
+        vm.loaded()
+
+        vm.receiveShare(shared("link"))
+        runCurrent()
+
+        assertEquals("link", vm.draft.text)
+        vm.submit()
+        session.chat.outbox.first { it.isEmpty() }
+        assertEquals("link", posted.single().field("content"))
+    }
+
+    @Test
+    fun arquivosCompartilhadosEntramComOsLimitesDeUmaMensagem() = runTest {
+        val session = session()
+        val vm = ChatViewModel(session, "c1")
+        vm.loaded()
+        val files = List(MAX_ATTACHMENTS + 1) { file("foto$it.png") }
+
+        vm.receiveShare(shared(null, files))
+        runCurrent()
+
+        assertEquals(files.take(MAX_ATTACHMENTS), vm.state.value.files)
+        assertEquals(AttachmentProblem.TooMany, vm.state.value.attachProblem)
+        assertEquals("", vm.draft.text)
+    }
+
+    @Test
+    fun compartilharDuranteUmaEdicaoATerminaEVoltaAoRascunhoDeAntes() = runTest {
+        val session = session()
+        val vm = ChatViewModel(session, "c1")
+        vm.loaded()
+        val mine = vm.messages.first { it.size == 3 }.first { it.id == "m2" }
+        vm.type("meu rascunho")
+        vm.startEdit(mine)
+
+        vm.receiveShare(shared("link", listOf(file("a.png"))))
+        runCurrent()
+
+        assertNull(vm.state.value.editing)
+        assertEquals("meu rascunho\nlink", vm.draft.text)
+        assertEquals(listOf("a.png"), vm.state.value.files.map { it.name })
+        assertTrue(edited.isEmpty())
     }
 
     /** Segura o que vai para o banco até [open]: mostra o que acontece enquanto a leitura do rascunho ainda não voltou. */

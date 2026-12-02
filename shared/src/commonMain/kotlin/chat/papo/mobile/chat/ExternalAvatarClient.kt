@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.media.ImageKind
 import chat.papo.mobile.media.sniffImage
 import io.ktor.client.HttpClient
@@ -20,10 +21,12 @@ import kotlinx.io.readByteArray
 class ExternalImageException(val status: Int?, cause: Throwable? = null) : Exception("A busca da imagem externa falhou", cause)
 
 /**
- * O cliente HTTP das imagens de avatar de fora do servidor da conta ([externalAvatarUrl]). Não é o `PapoClient`: nada de conta,
- * cookie ou sessão passa por aqui (regras 4 e 16), e o limite de pedidos do servidor Papo não conta estes (regra 15). Por isso
- * o grafo do app, que o fecha em [close], tem um só para todas as contas: ele não guarda estado de nenhuma. O [engine] continua
- * de quem o deu.
+ * O cliente HTTP das imagens de avatar sem conta: as de fora do servidor da conta ([externalAvatarUrl], [fetch]) e as rotas
+ * públicas de avatar de um servidor Papo que um push sem sessão pede ([fetchServerAvatar]). Não é o `PapoClient`: nada de conta,
+ * cookie ou sessão passa por aqui (regras 4 e 16). O limite de pedidos do servidor Papo não conta as CDNs; os pedidos ao servidor
+ * só saem com o app bloqueado, sem sessão nem outro pedido ao mesmo servidor, e quem os faz ([PushAuthorAvatars]) os espaça
+ * (regra 15). Por isso o grafo do app, que o fecha em [close], tem um só para todas as contas: ele não guarda estado de nenhuma.
+ * O [engine] continua de quem o deu.
  *
  * O pedido leva só `Accept` e um `User-Agent` genérico: sem `Cookie` (o cliente não tem armazenamento de cookies), sem
  * `Referer`, nada da conta, do servidor dela ou do aparelho. Não segue redirecionamentos (a resposta 3xx vale como "sem imagem",
@@ -49,6 +52,24 @@ class ExternalAvatarClient(engine: HttpClientEngine) {
      */
     suspend fun fetch(url: String): ByteArray? {
         if (externalAvatarUrl(url) != url) return null
+        return get(url)
+    }
+
+    /**
+     * A imagem de [source] na rota pública (sem cookie) do servidor [server]: `/users/{id}/avatar` ou `/webhooks/{id}/avatar`,
+     * com o id no formato dos do servidor; uma imagem de CDN vai por [fetch]. Responde como [fetch]: nulo se não há imagem
+     * utilizável (o 404 de quem não tem foto), e lança se a busca falhou de um jeito que pode passar.
+     */
+    suspend fun fetchServerAvatar(server: ServerUrl, source: AvatarSource): ByteArray? {
+        val path = when (source) {
+            is AvatarSource.User -> source.userId.takeIf { NotificationOpen.isSafeId(it) }?.let { "/users/$it/avatar" }
+            is AvatarSource.Webhook -> source.webhookId.takeIf { NotificationOpen.isSafeId(it) }?.let { "/webhooks/$it/avatar" }
+            is AvatarSource.External -> return fetch(source.url)
+        } ?: return null
+        return get(server.endpoint(path))
+    }
+
+    private suspend fun get(url: String): ByteArray? {
         return http.prepareGet(url) {
             header(HttpHeaders.Accept, ACCEPT)
             header(HttpHeaders.UserAgent, USER_AGENT)

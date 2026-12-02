@@ -64,6 +64,22 @@ release notes in [releases/](../releases/) describe each version's changes.
   They are deleted when the player closes and when the app locks; a few empty
   databases named after YouTube stay until the app is next opened.
 
+## Storage and data
+
+- Choose what conversations download by themselves on each network, as in
+  WhatsApp, in **Armazenamento e dados** (the app settings): **Com dados
+  móveis**, **Com Wi-Fi** and **Em roaming**, each with photos and GIFs, video
+  covers and link previews. By default Wi-Fi downloads everything, mobile data
+  downloads photos and link previews, and roaming downloads nothing. A Wi-Fi
+  that Android marks as metered (a phone's hotspot, for example) counts as
+  mobile data, and with no network the mobile data choice applies. The screen
+  shows which network the phone is on now.
+- What does not download by itself shows its frame with a download button and,
+  for attachments, the file size; a tap downloads it in place. A video without
+  its cover shows its size, and its play button still plays it. What is already
+  on the phone shows on any network, and switching to a network that allows it
+  downloads the rest by itself.
+
 ## Appearance
 
 - A theme for the whole app: follow the system, light, dark or OLED, with a
@@ -185,6 +201,15 @@ release notes in [releases/](../releases/) describe each version's changes.
   rotated (a picture taken upright is stored lying down, with a note to turn
   it) is rewritten upright when it is attached, so every app and the server's
   preview show it the right way; a photo over 20 MB is sent as it is.
+- Share to Papo from other apps with Android's **Share** button: photos,
+  videos, documents, music, links (a Spotify song, for example) and text. Papo
+  opens **Enviar para**, after the app lock, with the conversations of every
+  account grouped by server: its channels and its direct messages, a search by
+  server, channel or person, and a filter per server when there is more than
+  one. Channels where you cannot send, or cannot attach files when the share
+  has files, are left out. The files and the text go to the conversation's
+  composer, after what was already written, and nothing is sent until you tap
+  send; the same limits of attaching apply.
 - Compress the attached videos before sending, one by one by tapping the preview
   (a badge on it shows the size) or all at once with **Comprimir todos** (with
   two videos or more): pick 8, 10, 20, 50 or 100 MB, and each video ends up no
@@ -412,11 +437,16 @@ release notes in [releases/](../releases/) describe each version's changes.
   picture, and the name and picture of who wrote each line, for people and
   webhooks. With the app lock on and the app locked it cannot read the account,
   so it uses a small encrypted cache of what notifications showed before (server
-  and channel names, display names and pictures of up to 40 recent authors),
-  which opens without the fingerprint: the push gets the same look for anyone
-  who already appeared in a notification, and keeps the server's text (user name
-  and message) with an initial for anyone else. Hiding the notification content
-  turns the cache off and erases it. A message without text says what it brings
+  and channel names, the server's address, display names and pictures of up to
+  40 recent authors), which opens without the fingerprint: the push gets the
+  same look for anyone who already appeared in a notification, and keeps the
+  server's text (user name and message) with an initial for anyone else. When
+  the server says in the push who wrote, or in a direct conversation, and the
+  cache has no picture of that person or webhook yet, the app fetches their
+  public picture from the server (the same one anyone can open, without your
+  session) or from an allowed avatar site, and keeps it in the cache: a new
+  webhook shows its picture from its first push. Hiding the notification
+  content turns the cache off and erases it. A message without text says what it brings
   ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
   embed's title), and a photo, GIF or video without text shows its picture in
   the notification, kept only in the app's memory and not shown once the app
@@ -455,8 +485,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   apply to them, and the text follows the server's preview setting. Reading
   the conversation clears its pushes. Tapping one opens the app, after the
   unlock when the app lock is on, and then the conversation at that message.
-  They have no author
-  picture: that would need the server to send it. The push does not
+  As they arrive they have no author picture; the app adds it afterwards, as
+  described above. The push does not
   say which server or account it is for, so the app opens the active account if
   it has that conversation and otherwise the first account that has it. Two
   accounts on the same server cannot both receive pushes on one phone: the
@@ -616,6 +646,17 @@ release notes in [releases/](../releases/) describe each version's changes.
   one first.
 - Messages with files waiting to be sent, and files attached to a draft, are
   lost when the app locks or closes; only text messages are kept.
+- The media auto-download choices cover what conversations show. Avatars, server
+  icons and the server's emoji always download, the full-screen viewer downloads
+  what you open in it (and the images you swipe to), and notifications of
+  messages without text still show the photo's thumbnail. Audio, videos and
+  files already downloaded only on a tap.
+- Files shared from another app are read from that app when the message is
+  sent, and only while Papo stays open: closing it with Back before they go
+  out, or the system closing it, loses the access, and the file has to be
+  shared again. A share whose conversation was not picked yet is lost when the
+  app closes. The share sheet shows Papo only, not its conversations (no direct
+  share targets).
 - A voice message cannot be recorded during a voice call, and leaving the app
   stops the recording: it is kept to listen to and send when you come back. It
   is discarded when you leave the conversation or the app locks. The microphone

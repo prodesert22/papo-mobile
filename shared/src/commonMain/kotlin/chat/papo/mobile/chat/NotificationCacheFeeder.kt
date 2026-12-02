@@ -70,7 +70,7 @@ class NotificationCacheFeeder(
         }
         val now = info()
         return NotificationCacheUpdate(
-            server = CachedServerInput(now.serverName, now.username, now.serverIcon?.image),
+            server = CachedServerInput(now.serverName, now.username, now.serverIcon?.image, now.serverUrl),
             conversations = conversations,
             replaceConversations = true,
             authors = authors,

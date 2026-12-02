@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.account.ServerUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
@@ -37,6 +38,14 @@ interface NotificationCacheStore {
     fun delete()
 }
 
+/**
+ * De onde um push sem sessão busca a imagem pública de quem escreveu: a rota sem cookie do servidor [server] (usuário ou webhook) ou
+ * uma CDN da lista fixa ([AvatarSource.External]). Nulo se não há imagem; lança se a busca falhou.
+ */
+fun interface PushAvatarSource {
+    suspend fun of(server: ServerUrl, source: AvatarSource): ByteArray?
+}
+
 /** Reduz a imagem de quem escreveu ao tamanho que o cache guarda ([NotificationCache.MAX_IMAGE_BYTES] no máximo). */
 fun interface AvatarShrinker {
     /** A imagem reduzida (lado de uns 128 px, codificada de novo), ou nulo se [image] não é legível. */
@@ -55,8 +64,11 @@ interface NotificationMemory {
     suspend fun forgetAccount(accountId: String)
 }
 
-/** O nome e o ícone do servidor como a notificação os mostra, mais o `@usuário` da conta. [icon] é a imagem original, sem reduzir. */
-class CachedServerInput(val name: String, val username: String, val icon: ByteArray?)
+/**
+ * O nome e o ícone do servidor como a notificação os mostra, mais o `@usuário` da conta e o endereço do servidor ([url], o
+ * [ServerUrl.value]), de onde um push sem sessão busca a imagem pública de quem escreveu. [icon] é a imagem original, sem reduzir.
+ */
+class CachedServerInput(val name: String, val username: String, val icon: ByteArray?, val url: String? = null)
 
 /** Uma conversa: o canal, ou a conversa direta (e então [peerId] é a outra pessoa e [name] o nome dela). */
 class CachedConversationInput(val kind: ConversationKind, val name: String, val peerId: String?)
@@ -90,7 +102,13 @@ class CachedImage(
 }
 
 @Serializable
-data class CachedServer(val name: String, val username: String, val icon: CachedImage? = null)
+data class CachedServer(
+    val name: String,
+    val username: String,
+    val icon: CachedImage? = null,
+    /** O endereço do servidor ([ServerUrl.value]); nulo num arquivo de antes dele, até a sessão o entregar. */
+    val url: String? = null,
+)
 
 @Serializable
 data class CachedConversation(val kind: ConversationKind, val name: String, val peerId: String? = null)
@@ -133,11 +151,13 @@ class CachedPush(
  * O cache das notificações: o mínimo que uma notificação de push precisa para sair com nome e foto quando o app está bloqueado e,
  * por isso, sem sessão e sem a chave mestra (que só a digital abre). Exceção às regras 7 e 8, por decisão do mantenedor.
  *
- * Guarda, por conta, só o que as notificações já mostram: o nome e o ícone do servidor e o `@usuário`; de cada conversa o tipo e o
- * nome do canal (ou o id e o nome da outra pessoa de uma conversa direta); de quem escreve o nome que o servidor põe no título do
- * push, o nome de exibição e uma imagem reduzida. Nunca texto de mensagem, cookie, token nem id de mensagem. Quem o enche é a sessão,
- * ao montar ou refazer uma notificação e a partir das listas que já tem na memória ([NotificationCacheFeeder]); nunca por um pedido
- * novo. Quem o lê é o push sem sessão ([detailOf]).
+ * Guarda, por conta, só o que as notificações já mostram e o endereço do servidor: o nome, o ícone e o endereço do servidor e o
+ * `@usuário`; de cada conversa o tipo e o nome do canal (ou o id e o nome da outra pessoa de uma conversa direta); de quem escreve
+ * o nome que o servidor põe no título do push, o nome de exibição e uma imagem reduzida. Nunca texto de mensagem, cookie, token nem
+ * id de mensagem. Quem o enche é a sessão, ao montar ou refazer uma notificação e a partir das listas que já tem na memória
+ * ([NotificationCacheFeeder]), sem pedido novo; e o push sem sessão ([detailOf]), que o lê e, quando sabe quem escreveu e o cache
+ * não tem a imagem dessa pessoa, a busca na rota pública do servidor guardado (sem cookie) e a guarda. O endereço do servidor e
+ * essa busca são decisão do mantenedor: o que é sensível é o conteúdo das conversas, que nunca entra.
  *
  * Limites: [MAX_AUTHORS] autores e [MAX_CONVERSATIONS] conversas por conta; cada imagem com [MAX_IMAGE_BYTES] no máximo (a que
  * passa disso não é guardada); [MAX_TOTAL_IMAGE_BYTES] de imagens no total, e o que passa sai pelos autores vistos há mais tempo.
@@ -224,9 +244,10 @@ class NotificationCache(
     /**
      * O que o cache sabe do push de [channelId] com [title] no título: a conta que conhece o canal (só uma; nenhuma, ou mais de
      * uma, e nada é devolvido: um push não diz de que conta é, e o mesmo id em outro servidor é outra conversa, regra 4) e,
-     * entre os autores dela, o único com esse nome no push. Sem [allowed] devolve nulo.
+     * entre os autores dela, o de [authorKey] quando o push diz quem escreveu, ou senão o único com esse nome no push. Sem
+     * [allowed] devolve nulo.
      */
-    suspend fun lookup(channelId: String, title: String): CachedPush? {
+    suspend fun lookup(channelId: String, title: String, authorKey: String? = null): CachedPush? {
         if (!allowed()) return null
         return mutex.withLock {
             val all = load()
@@ -235,14 +256,17 @@ class NotificationCache(
             val conversation = account.conversations.getValue(channelId)
             val peerKey = conversation.peerId?.takeIf { conversation.kind == ConversationKind.Dm }?.let { "u:$it" }
             val peer = peerKey?.let(account.authors::get)
-            val (authorKey, author) = if (peerKey != null && peer != null) {
-                peerKey to peer
-            } else {
-                val name = notificationName(title, "")
-                val named = account.authors.entries.filter { name.isNotEmpty() && it.value.pushName == name }
-                named.singleOrNull()?.toPair() ?: (null to null)
+            val (key, author) = when {
+                peerKey != null && peer != null -> peerKey to peer
+                // O push diz quem escreveu: vale só ele, mesmo sem nada guardado (outro autor de mesmo nome não serve).
+                authorKey != null -> authorKey to account.authors[authorKey]
+                else -> {
+                    val name = notificationName(title, "")
+                    val named = account.authors.entries.filter { name.isNotEmpty() && it.value.pushName == name }
+                    named.singleOrNull()?.toPair() ?: (null to null)
+                }
             }
-            CachedPush(accountId, server, all.size > 1, conversation, authorKey, author, peer)
+            CachedPush(accountId, server, all.size > 1, conversation, key, author, peer)
         }
     }
 
@@ -250,18 +274,68 @@ class NotificationCache(
     internal suspend fun snapshot(): Map<String, CachedAccount> = mutex.withLock { load() }
 
     /**
-     * O push refeito só com o que o cache sabe (a notificação de um push sem sessão), ou nulo se ele não conhece a conversa.
-     * Nada é pedido a ninguém; se a leitura falha o resultado é nulo.
+     * O push refeito com o que o cache sabe (a notificação de um push sem sessão), ou nulo se ele não conhece a conversa; se a
+     * leitura falha o resultado é nulo.
+     *
+     * Quando o cache não tem a imagem de quem escreveu e sabe de onde ela vem (o push diz quem escreveu, ou é a outra pessoa de uma
+     * conversa direta), ela é pedida a [avatars] (a rota pública do servidor guardado, sem cookie, ou uma CDN da lista fixa) e
+     * guardada, para o próximo push dessa pessoa não pedir de novo. Sem o endereço do servidor no cache, sem [avatars] ou com a
+     * busca falhando, o push sai como o cache sabe.
      */
-    suspend fun detailOf(push: PushNotification, texts: NotificationTexts): PushDetail? {
-        val found = try {
-            lookup(push.channelId, push.title)
+    suspend fun detailOf(push: PushNotification, texts: NotificationTexts, avatars: PushAvatarSource? = null): PushDetail? {
+        val cached = try {
+            lookup(push.channelId, push.title, push.authorKey)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null // o arquivo não abriu: o push fica como chegou; nada vai para o registro (regra 5)
         } ?: return null
+        val found = avatars?.let { withFetchedAvatar(push, cached, it) } ?: cached
         return pushDetailFromCache(push, found, texts, nowMillis())
+    }
+
+    /**
+     * [found] com a imagem de quem escreveu buscada em [avatars] e guardada, ou nulo se não há o que buscar (o cache já tem a
+     * imagem, não se sabe quem escreveu, falta o endereço do servidor) ou a busca não trouxe nada.
+     */
+    private suspend fun withFetchedAvatar(push: PushNotification, found: CachedPush, avatars: PushAvatarSource): CachedPush? {
+        if (found.author?.image != null) return null
+        val peerKey = found.conversation.peerId?.takeIf { found.conversation.kind == ConversationKind.Dm }?.let { "u:$it" }
+        // Numa conversa direta quem escreve é a outra pessoa, mesmo num servidor que não diz no push quem escreveu.
+        val key = found.authorKey ?: peerKey ?: return null
+        val isPeer = key == peerKey
+        val source = when {
+            key == push.authorKey -> push.authorSource
+            isPeer -> found.conversation.peerId?.let(AvatarSource::User)
+            else -> null
+        } ?: return null
+        val server = found.server.url?.takeIf(::isServerUrl)?.let(::ServerUrl) ?: return null
+        val image = try {
+            avatars.of(server, source)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // rede, 429, servidor fora: o push sai sem a imagem; nada vai para o registro (regra 5)
+        }?.takeIf { it.isNotEmpty() } ?: return null
+        val pushName = found.author?.pushName ?: push.title
+        val displayName = found.author?.displayName ?: if (isPeer) found.conversation.name else push.text.author
+        try {
+            update(found.accountId, NotificationCacheUpdate(authors = listOf(CachedAuthorInput(key, pushName, displayName, image))))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Não guardou: esta notificação sai com a imagem mesmo assim, e o próximo push a pede de novo (no ritmo de [avatars]).
+        }
+        val author = CachedAuthor(pushName, displayName, CachedImage(image, stampOf(image)), nowMillis())
+        return CachedPush(
+            accountId = found.accountId,
+            server = found.server,
+            multipleAccounts = found.multipleAccounts,
+            conversation = found.conversation,
+            authorKey = key,
+            author = author,
+            peer = if (isPeer) author else found.peer,
+        )
     }
 
     /**
@@ -306,7 +380,8 @@ class NotificationCache(
     private suspend fun serverOf(old: CachedServer?, input: CachedServerInput): CachedServer? {
         val name = notificationName(input.name, "")
         if (name.isEmpty()) return old
-        return CachedServer(name, notificationName(input.username, ""), imageOf(old?.icon, input.icon))
+        val url = input.url?.takeIf(::isServerUrl) ?: old?.url
+        return CachedServer(name, notificationName(input.username, ""), imageOf(old?.icon, input.icon), url)
     }
 
     private fun conversationsOf(old: Map<String, CachedConversation>, update: NotificationCacheUpdate): Map<String, CachedConversation> {
@@ -403,6 +478,9 @@ class NotificationCache(
         private const val WEBHOOK_PREFIX = "w:"
 
         private val OLDEST_FIRST = compareBy<Map.Entry<String, CachedAuthor>>({ it.value.seenAt }, { it.key })
+
+        /** [url] é um endereço de servidor como o app o guarda ([ServerUrl.parse] o devolve igual). */
+        private fun isServerUrl(url: String): Boolean = (ServerUrl.parse(url) as? ServerUrl.Parsed.Ok)?.url?.value == url
 
         /** A chave tem o formato de [authorKeyOf] com ids no formato dos do servidor. */
         private fun isAuthorKey(key: String): Boolean = when {

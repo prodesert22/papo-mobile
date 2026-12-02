@@ -11,6 +11,18 @@ const val PUSH_DATA_MESSAGE = "message_id"
 /** A chave do dado do push com o id da linha da caixa de notificações; só vem quando o servidor criou a linha. */
 const val PUSH_DATA_NOTIFICATION = "notification_id"
 
+/** A chave do dado do push com o id do usuário que escreveu; só numa mensagem de usuário, de um servidor que a manda. */
+const val PUSH_DATA_AUTHOR = "author_id"
+
+/** A chave do dado do push com o id do webhook que escreveu; só numa mensagem de webhook, de um servidor que a manda. */
+const val PUSH_DATA_WEBHOOK = "webhook_id"
+
+/** A chave do dado do push com o `avatar_url` do autor externo de um webhook, quando ele tem. */
+const val PUSH_DATA_AUTHOR_AVATAR = "author_avatar_url"
+
+/** O tamanho que o `avatar_url` de um push pode ter; passou disso, não vale (as regras de [avatarSourceOf] decidem o resto). */
+private const val MAX_PUSH_AVATAR_URL = 2048
+
 /**
  * Quem escreveu e o que escreveu, como o app separa o que o servidor monta do push. O papo-push manda, no título, o nome do
  * autor e, no corpo, conforme `PUSH_PREVIEW`: `full` = `autor: prévia`, `generic` = `autor enviou uma mensagem`, `hidden` =
@@ -58,11 +70,26 @@ data class PushNotification(
     val sentAtMillis: Long?,
     /** O id da linha da caixa de notificações desta mensagem; nulo quando o servidor não criou linha (ver [PUSH_DATA_NOTIFICATION]). */
     val notificationId: String? = null,
+    /** Quem escreveu, numa mensagem de usuário ([PUSH_DATA_AUTHOR]); nulo num webhook ou num servidor que não o manda. */
+    val authorId: String? = null,
+    /** O webhook que escreveu ([PUSH_DATA_WEBHOOK]); nulo numa mensagem de usuário ou num servidor que não o manda. */
+    val webhookId: String? = null,
+    /** O `avatar_url` do autor externo do webhook ([PUSH_DATA_AUTHOR_AVATAR]), ainda não conferido; só com [webhookId]. */
+    val authorAvatarUrl: String? = null,
 ) {
     val tag: String get() = pushTag(channelId)
 
     /** O autor e o texto do push, separados ([splitPush]). */
     val text: PushText get() = splitPush(title, body)
+
+    /** De onde vem a imagem de quem escreveu, pela regra de sempre ([avatarSourceOf]); nulo se o push não diz quem escreveu. */
+    val authorSource: AvatarSource? get() = if (authorId == null && webhookId == null) null else avatarSourceOf(authorId, webhookId, authorAvatarUrl)
+
+    /**
+     * A chave de quem escreveu ([authorKeyOf]), a mesma que o app dá ao autor da mensagem: num webhook vai com o nome do título,
+     * que é o nome do autor externo. Nula se o push não diz quem escreveu.
+     */
+    val authorKey: String? get() = if (authorId == null && webhookId == null) null else authorKeyOf(authorId, webhookId, title)
 
     /**
      * A mensagem que "Marcar como lida" leva: a que o push anuncia, com o instante aproximado do toque no push
@@ -81,14 +108,20 @@ data class PushNotification(
  * Lê um push de mensagem que dá para mostrar: tem algum texto ([title] ou [body], do bloco de notificação) e os ids do canal
  * e da mensagem em [data], no formato dos ids do servidor. O que vem de fora não é confiável: sem isso o push não é do app
  * (nulo) e quem chamou o deixa para o Android mostrar, como sempre. Uma mensagem só de dados, sem texto, também não tem o
- * que mostrar.
+ * que mostrar. Quem escreveu (usuário ou webhook) só vale com o id no formato dos do servidor, e o webhook ganha do usuário.
  */
 fun readPush(title: String?, body: String?, data: Map<String, String>, sentAtMillis: Long?): PushNotification? {
     if (title.isNullOrBlank() && body.isNullOrBlank()) return null
     val channel = data[PUSH_DATA_CHANNEL]?.takeIf { NotificationOpen.isSafeId(it) } ?: return null
     val message = data[PUSH_DATA_MESSAGE]?.takeIf { NotificationOpen.isSafeId(it) } ?: return null
     val notification = data[PUSH_DATA_NOTIFICATION]?.takeIf { NotificationOpen.isSafeId(it) }
-    return PushNotification(channel, message, title.orEmpty(), body.orEmpty(), sentAtMillis?.takeIf { it > 0L }, notification)
+    val webhook = data[PUSH_DATA_WEBHOOK]?.takeIf { NotificationOpen.isSafeId(it) }
+    val author = data[PUSH_DATA_AUTHOR]?.takeIf { webhook == null && NotificationOpen.isSafeId(it) }
+    val avatarUrl = data[PUSH_DATA_AUTHOR_AVATAR]?.takeIf { webhook != null && it.isNotEmpty() && it.length <= MAX_PUSH_AVATAR_URL }
+    return PushNotification(
+        channel, message, title.orEmpty(), body.orEmpty(), sentAtMillis?.takeIf { it > 0L }, notification,
+        authorId = author, webhookId = webhook, authorAvatarUrl = avatarUrl,
+    )
 }
 
 /**

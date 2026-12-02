@@ -143,10 +143,22 @@ sealed interface WsEvent {
     @Serializable @SerialName("heartbeat_ack")
     data object HeartbeatAck : WsEvent
 
+    /**
+     * [channelId] e [peerId] só vêm nos erros de voz que não respondem direto a um comando (os da negociação e o de sala
+     * encerrada) e dizem de qual chamada o erro é. Servidores mais antigos não mandam nenhum dos dois.
+     */
     @Serializable @SerialName("error")
-    data class ServerError(val message: String = "", val code: String? = null) : WsEvent
+    data class ServerError(
+        val message: String = "",
+        val code: String? = null,
+        @SerialName("channel_id") val channelId: String? = null,
+        @SerialName("peer_id") val peerId: String? = null,
+    ) : WsEvent
 
     // Voz
+    //
+    // `peer_id` identifica uma entrada na chamada: cada `voice_join` aceito ganha um novo, e os eventos dessa entrada o
+    // repetem. É nulo em servidores que ainda não o mandam.
 
     @Serializable
     data class VoiceMember(
@@ -162,13 +174,22 @@ sealed interface WsEvent {
         @SerialName("channel_id") val channelId: String,
         val members: List<VoiceMember> = emptyList(),
         @SerialName("active_speakers") val activeSpeakers: List<String> = emptyList(),
+        @SerialName("peer_id") val peerId: String? = null,
     ) : WsEvent
 
     @Serializable @SerialName("voice_answer")
-    data class VoiceAnswer(@SerialName("channel_id") val channelId: String, val sdp: String) : WsEvent
+    data class VoiceAnswer(
+        @SerialName("channel_id") val channelId: String,
+        val sdp: String,
+        @SerialName("peer_id") val peerId: String? = null,
+    ) : WsEvent
 
     @Serializable @SerialName("voice_offer")
-    data class VoiceOffer(@SerialName("channel_id") val channelId: String, val sdp: String) : WsEvent
+    data class VoiceOffer(
+        @SerialName("channel_id") val channelId: String,
+        val sdp: String,
+        @SerialName("peer_id") val peerId: String? = null,
+    ) : WsEvent
 
     @Serializable @SerialName("voice_ice_candidate")
     data class VoiceIceCandidate(
@@ -176,6 +197,7 @@ sealed interface WsEvent {
         val candidate: String,
         @SerialName("sdp_mid") val sdpMid: String? = null,
         @SerialName("sdp_mline_index") val sdpMLineIndex: Int? = null,
+        @SerialName("peer_id") val peerId: String? = null,
     ) : WsEvent
 
     @Serializable @SerialName("voice_state_update")
@@ -189,7 +211,12 @@ sealed interface WsEvent {
     ) : WsEvent
 
     @Serializable @SerialName("voice_leave")
-    data class VoiceLeft(@SerialName("channel_id") val channelId: String, @SerialName("user_id") val userId: String) : WsEvent
+    data class VoiceLeft(
+        @SerialName("channel_id") val channelId: String,
+        @SerialName("user_id") val userId: String,
+        /** A entrada que saiu: a mesma pessoa pode já ter entrado de novo, com outro `peer_id`. */
+        @SerialName("peer_id") val peerId: String? = null,
+    ) : WsEvent
 
     @Serializable @SerialName("active_speaker_update")
     data class ActiveSpeakers(
@@ -205,10 +232,34 @@ sealed interface WsEvent {
         val kind: String = "audio",
     )
 
+    /**
+     * [revision] cresce a cada snapshot de rotas (de áudio ou de vídeo) da entrada. Dois snapshots do mesmo tipo podem
+     * chegar fora de ordem: vale o de [revision] maior. Nulo em servidores que não numeram.
+     */
     @Serializable @SerialName("voice_audio_routes")
     data class VoiceAudioRoutes(
         @SerialName("channel_id") val channelId: String,
         val routes: List<AudioRoute> = emptyList(),
+        @SerialName("peer_id") val peerId: String? = null,
+        val revision: Long? = null,
+    ) : WsEvent
+
+    @Serializable
+    data class VideoRoute(
+        /** A faixa receptora de vídeo, `papo-video-N`. */
+        @SerialName("track_id") val trackId: String,
+        @SerialName("user_id") val userId: String,
+        /** `video` (câmera) ou `screen` (transmissão de tela). */
+        val kind: String,
+    )
+
+    /** Quem está em cada faixa receptora de vídeo agora. Substitui o snapshot anterior; vazio tira todos. */
+    @Serializable @SerialName("voice_video_routes")
+    data class VoiceVideoRoutes(
+        @SerialName("channel_id") val channelId: String,
+        val routes: List<VideoRoute> = emptyList(),
+        @SerialName("peer_id") val peerId: String? = null,
+        val revision: Long? = null,
     ) : WsEvent
 
     companion object {

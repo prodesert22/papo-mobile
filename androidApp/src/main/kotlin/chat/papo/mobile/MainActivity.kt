@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import chat.papo.mobile.platform.AndroidPlatformUi
 import chat.papo.mobile.platform.NotificationIntents
+import chat.papo.mobile.platform.ShareIntents
 import chat.papo.mobile.security.secureWindow
 import chat.papo.mobile.ui.PapoApp
 import chat.papo.mobile.ui.theme.ThemeSpec
@@ -47,18 +48,26 @@ class MainActivity : FragmentActivity() {
             repeatOnLifecycle(Lifecycle.State.CREATED) { app.graph.theme.spec.collect(::applyGlobalTheme) }
         }
 
-        // Só na primeira criação: o modo escuro recria a activity com o mesmo intent, e o toque não pode valer duas vezes.
-        if (savedInstanceState == null) openFromNotification(intent)
+        // Só na primeira criação: o modo escuro recria a activity com o mesmo intent, e o toque (ou o compartilhamento) não pode
+        // valer duas vezes.
+        if (savedInstanceState == null) {
+            openFromNotification(intent)
+            receiveShare(intent)
+        }
 
         val platformUi = AndroidPlatformUi(this)
         setContent { PapoApp(app.graph, platformUi) }
     }
 
-    /** Um toque numa notificação com o app já aberto chega aqui (a activity aceita o intent no topo da pilha). */
+    /**
+     * Um toque numa notificação, ou um compartilhamento, com o app já aberto chega aqui (a activity aceita o intent no topo da
+     * pilha).
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         openFromNotification(intent)
+        receiveShare(intent)
     }
 
     /**
@@ -67,6 +76,14 @@ class MainActivity : FragmentActivity() {
      */
     private fun openFromNotification(intent: Intent?) {
         (NotificationIntents.parse(intent) ?: NotificationIntents.parsePush(intent))?.let(app.graph.notificationOpens::submit)
+    }
+
+    /**
+     * O que outro aplicativo compartilhou, repassado pela `ShareActivity`, fica na fila do grafo até a tela principal mostrar
+     * onde enviá-lo, depois do bloqueio. A concessão de leitura dos arquivos é desta activity, enquanto ela estiver aberta.
+     */
+    private fun receiveShare(intent: Intent?) {
+        ShareIntents.receive(this, intent)?.let(app.graph.shares::submit)
     }
 
     /** A pessoa saiu do app (Início): a chamada pode virar janela flutuante. */

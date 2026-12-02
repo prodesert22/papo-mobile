@@ -212,9 +212,25 @@
     <string name="settings_lock_timeout_immediately">Na hora</string>
     <string name="settings_lock_timeout_1m">Depois de 1 minuto</string>
     <string name="settings_lock_timeout_5m">Depois de 5 minutos</string>
-    <string name="settings_storage">Dados neste aparelho</string>
+    <string name="settings_storage">Armazenamento e dados</string>
     <string name="settings_version">Papo Mobile %1$s</string>
     <string name="settings_storage_body">Contas, sessões e mensagens ficam em bancos cifrados. A chave fica no chip de segurança do aparelho e não sai dele.</string>
+    <string name="storage_auto_title">Download automático de mídia</string>
+    <string name="storage_auto_body">Escolha o que as conversas baixam sozinhas em cada rede. O resto aparece com o tamanho e baixa quando você toca nele. Áudios, vídeos e arquivos só baixam quando você toca, e o que já está no aparelho aparece em qualquer rede. Um Wi-Fi marcado como limitado conta como dados móveis.</string>
+    <string name="storage_auto_mobile">Com dados móveis</string>
+    <string name="storage_auto_wifi">Com Wi-Fi</string>
+    <string name="storage_auto_roaming">Em roaming</string>
+    <string name="storage_auto_photos">Fotos e GIFs</string>
+    <string name="storage_auto_videos">Capas de vídeos</string>
+    <string name="storage_auto_links">Prévias de links</string>
+    <string name="storage_auto_none">Nenhuma mídia</string>
+    <string name="storage_auto_all">Todas as mídias</string>
+    <string name="storage_auto_now">Rede de agora: %1$s</string>
+    <string name="storage_network_mobile">dados móveis</string>
+    <string name="storage_network_wifi">Wi-Fi</string>
+    <string name="storage_network_roaming">roaming</string>
+    <string name="storage_device_title">Dados neste aparelho</string>
+    <string name="media_tap_to_download">Toque para baixar</string>
 
     <!-- Canais e conversas -->
     <string name="channels_direct">Conversas diretas</string>
@@ -433,6 +449,13 @@
     <string name="switcher_mention">Menção não lida</string>
     <string name="switcher_unread">Mensagens não lidas</string>
     <string name="switcher_unread_count">Não lidas: %1$d</string>
+    <string name="share_title">Enviar para</string>
+    <string name="share_search_hint">Servidor, canal ou pessoa</string>
+    <string name="share_all_servers">Todos</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d arquivo</item>
+        <item quantity="other">%1$d arquivos</item>
+    </plurals>
 
     <!-- Chamadas -->
     <string name="call_joining">Entrando na chamada…</string>
@@ -698,7 +721,7 @@
     <string name="settings_android_notifications">Notificações do Android</string>
     <string name="settings_android_notifications_summary">Som, vibração e canais no sistema</string>
     <string name="settings_privacy_summary">Bloqueio, capturas de tela e notificações</string>
-    <string name="settings_storage_summary">Como o Papo guarda os seus dados</string>
+    <string name="settings_storage_summary">Download automático de mídia e dados guardados</string>
     <string name="settings_about">Sobre o Papo Mobile</string>
     <string name="settings_profile">Perfil</string>
     <string name="settings_account_local_summary">Apelido e cor na lista de servidores</string>

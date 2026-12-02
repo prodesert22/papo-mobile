@@ -212,9 +212,25 @@
     <string name="settings_lock_timeout_immediately">Right away</string>
     <string name="settings_lock_timeout_1m">After 1 minute</string>
     <string name="settings_lock_timeout_5m">After 5 minutes</string>
-    <string name="settings_storage">Data on this device</string>
+    <string name="settings_storage">Storage and data</string>
     <string name="settings_version">Papo Mobile %1$s</string>
     <string name="settings_storage_body">Accounts, sessions and messages are kept in encrypted databases. The key stays in the device’s security chip and never leaves it.</string>
+    <string name="storage_auto_title">Media auto-download</string>
+    <string name="storage_auto_body">Choose what conversations download by themselves on each network. The rest shows its size and downloads when you tap it. Audio, videos and files only download when you tap them, and what is already on the device shows on any network. A Wi-Fi marked as metered counts as mobile data.</string>
+    <string name="storage_auto_mobile">When using mobile data</string>
+    <string name="storage_auto_wifi">When connected on Wi-Fi</string>
+    <string name="storage_auto_roaming">When roaming</string>
+    <string name="storage_auto_photos">Photos and GIFs</string>
+    <string name="storage_auto_videos">Video covers</string>
+    <string name="storage_auto_links">Link previews</string>
+    <string name="storage_auto_none">No media</string>
+    <string name="storage_auto_all">All media</string>
+    <string name="storage_auto_now">Current network: %1$s</string>
+    <string name="storage_network_mobile">mobile data</string>
+    <string name="storage_network_wifi">Wi-Fi</string>
+    <string name="storage_network_roaming">roaming</string>
+    <string name="storage_device_title">Data on this device</string>
+    <string name="media_tap_to_download">Tap to download</string>
 
     <!-- Canais e conversas -->
     <string name="channels_direct">Direct messages</string>
@@ -432,6 +448,13 @@
     <string name="switcher_mention">Unread mention</string>
     <string name="switcher_unread">Unread messages</string>
     <string name="switcher_unread_count">Unread: %1$d</string>
+    <string name="share_title">Send to</string>
+    <string name="share_search_hint">Server, channel or person</string>
+    <string name="share_all_servers">All</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 
     <!-- Chamadas -->
     <string name="call_joining">Joining the call…</string>
@@ -689,7 +712,7 @@
     <string name="settings_android_notifications">Android notifications</string>
     <string name="settings_android_notifications_summary">Sound, vibration and channels in the system</string>
     <string name="settings_privacy_summary">Lock, screenshots and notifications</string>
-    <string name="settings_storage_summary">How Papo stores your data</string>
+    <string name="settings_storage_summary">Media auto-download and stored data</string>
     <string name="settings_about">About Papo Mobile</string>
     <string name="settings_profile">Profile</string>
     <string name="settings_account_local_summary">Nickname and color in the server list</string>

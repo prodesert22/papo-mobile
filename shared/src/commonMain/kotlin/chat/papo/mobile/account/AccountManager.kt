@@ -347,6 +347,7 @@ class AccountManager(
             serverIcon = current.serverIcon?.let(::NotificationAvatar),
             username = current.username,
             multipleAccounts = all.size > 1,
+            serverUrl = current.server.value,
         )
     }
 
