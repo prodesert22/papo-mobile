@@ -7,3 +7,6 @@
   the app now makes a thumbnail from it, keeps it in its encrypted cache and
   shows it in the conversation from then on. Large images never opened still
   show the frame, so the app does not download big files you did not ask for.
+- Images in the conversation show a loading indicator while they arrive,
+  instead of an empty frame. An image that fails to load shows the image icon,
+  and tapping it still opens it in full screen.
