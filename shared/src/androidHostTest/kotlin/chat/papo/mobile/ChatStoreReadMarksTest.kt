@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.ChatStore
 import chat.papo.mobile.chat.MessagePosition
@@ -84,6 +85,48 @@ class ChatStoreReadMarksTest {
 
         assertEquals(0, f.reads().size)
         assertEquals(emptyList(), f.marks)
+    }
+
+    @Test
+    fun aPropriaMensagemLidaVaiAoServidorUmaVez() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, "m100", null, null, null, "m100", null)
+        // A mensagem que a própria conta mandou chega e o aparelho já a dá por lida, mas o servidor não avança a leitura sozinho.
+        f.store.handle(WsEvent.MessageCreated("m101", "c1", "u1", content = "minha", createdAt = "2026-01-01T00:00:00Z"))
+        runCurrent()
+
+        f.store.markRead("c1", "m101")
+        runCurrent()
+        assertEquals(1, f.reads().size)
+
+        // Confirmada, a mesma leitura não volta ao servidor.
+        f.store.markRead("c1", "m101")
+        runCurrent()
+        assertEquals(1, f.reads().size)
+    }
+
+    @Test
+    fun leituraQueFalhouVaiDeNovoNaProximaVez() = runTest {
+        var failures = 1
+        val engine = MockEngine {
+            if (failures-- > 0) {
+                respond(
+                    """{"type":"t","title":"Erro","status":500}""", HttpStatusCode.InternalServerError,
+                    headersOf(HttpHeaders.ContentType, "application/problem+json"),
+                )
+            } else {
+                respond("", HttpStatusCode.NoContent)
+            }
+        }
+        val f = Fixture(this, PagedChannel(10), engine)
+
+        assertFailsWith<ApiException> { f.store.markRead("c1", "m10") }
+        // O aparelho já gravou a leitura, mas o servidor não a tem: a próxima tentativa não é pulada.
+        f.store.markRead("c1", "m10")
+        runCurrent()
+
+        assertEquals(2, engine.requestHistory.size)
+        assertEquals(listOf(ReadMark("c1", "m10", null)), f.marks)
     }
 
     @Test

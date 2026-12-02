@@ -1,5 +1,6 @@
 package chat.papo.mobile.account
 
+import chat.papo.mobile.media.LocalThumbnails
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
 import chat.papo.mobile.chat.AccountNotificationActions
@@ -117,6 +118,9 @@ class AccountSession(
 ) {
     private val driver = resources.driver
     val media: MediaCache = resources.media
+
+    /** As miniaturas que o app gera para as imagens grandes que o servidor deixou sem uma; as gerações são desta sessão. */
+    val localThumbnails = LocalThumbnails(media, scope)
     val auth = AuthApi(client)
     val api = ChatApi(client)
     /** As rotas de administração do servidor desta conta; quem as mostra confere as permissões (`adminAreas`). */

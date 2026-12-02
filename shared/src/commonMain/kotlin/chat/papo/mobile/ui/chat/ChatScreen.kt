@@ -460,7 +460,11 @@ fun ChatScreen(
         // Num trecho antigo, a "mais nova" é só a última carregada: não há conversa a acompanhar.
         if (newest != null && !detached && wasAtBottom) listState.scrollToItem(0)
     }
-    LaunchedEffect(newest?.id, atBottom, detached, active) {
+    // A própria conversa pode voltar a constar como não lida com ela aberta: a lista do servidor, que chega a cada reconexão,
+    // traz uma leitura mais antiga que a do aparelho (o pedido ainda não tinha chegado, ou falhou). Sem isto o ponto da lista
+    // ficaria aceso até a pessoa sair e voltar.
+    val rowUnread = channel?.unread == true || dms.firstOrNull { it.id == viewModel.channelId }?.let { it.unreadCount > 0 } == true
+    LaunchedEffect(newest?.id, atBottom, detached, active, rowUnread) {
         // O fim de um trecho antigo não é o fim da conversa: marcar ali faria a leitura voltar no tempo.
         // Estacionada, a conversa não está sendo lida: o que chega fica como não lido na lista.
         if (newest != null && atBottom && !detached && active) viewModel.markRead(newest)

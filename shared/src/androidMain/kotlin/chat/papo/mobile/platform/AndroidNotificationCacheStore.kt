@@ -159,23 +159,7 @@ class AndroidNotificationCacheStore(
  * tamanho final (a imagem inteira nunca existe na memória) e só em memória; o resultado tem uns poucos KB.
  */
 class AndroidAvatarShrinker : AvatarShrinker {
-    override suspend fun shrink(image: ByteArray): ByteArray? = withContext(Dispatchers.Default) {
-        val bitmap = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
-                val target = fitWithin(info.size.width, info.size.height, SIZE_PX)
-                decoder.setTargetSize(target.width, target.height)
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        } catch (_: IOException) {
-            // `ImageDecoder.DecodeException`: não é imagem, está cortada ou o formato não é suportado.
-            return@withContext null
-        }
-        try {
-            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, it) }.toByteArray()
-        } finally {
-            bitmap.recycle()
-        }
-    }
+    override suspend fun shrink(image: ByteArray): ByteArray? = withContext(Dispatchers.Default) { shrinkImage(image, SIZE_PX, QUALITY) }
 
     companion object {
         /** O mesmo lado que o ícone das notificações usa: guardar mais que isso não aparece. */

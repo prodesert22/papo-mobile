@@ -1,5 +1,8 @@
 package chat.papo.mobile.ui.chat
 
+import chat.papo.mobile.ui.components.rememberPainterLoad
+import chat.papo.mobile.ui.components.PainterLoad
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -142,13 +145,14 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val ratio = aspectOrNull(attachment.thumbnailWidth, attachment.thumbnailHeight) ?: (4f / 3f)
     val name = attachmentThumbKey(attachment.id)
-    val thumbnail = if (revealed) {
-        rememberMediaPainter(session, name, THUMBNAIL_PX, animate = true) {
+    val thumbnailLoad = if (revealed) {
+        rememberPainterLoad(session, name, THUMBNAIL_PX, animate = true) {
             session.guardGone(messageId, attachment.id) { session.api.attachmentThumbnail(attachment.id) }
         }.value
     } else {
         null
     }
+    val thumbnail = (thumbnailLoad as? PainterLoad.Ready)?.image
     // O formato vem dos bytes (não do MIME do servidor) e só se lê depois que a imagem chegou, já no cache.
     val thumbnailMayAnimate by produceState<Boolean?>(null, thumbnail) {
         value = if (thumbnail == null) null else session.media.peek(name)?.let { sniffImage(it).mayAnimate } == true
@@ -187,6 +191,9 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
                 )
             }
             image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            thumbnailLoad == PainterLoad.Loading -> LoadingImage()
+            // Não veio: o quadro fica com o ícone, e o toque ainda abre a tela cheia, que tenta o original.
+            else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (isGif) GifBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
     }
@@ -204,8 +211,8 @@ private sealed interface OriginalLoad {
 
 /**
  * Uma imagem que o servidor deixou sem miniatura (ver [imagePreview]). Com [ImagePreview.Original] o original vem do cache
- * cifrado da conta (ou do servidor) e aparece reduzido, como a miniatura; com [ImagePreview.OnTap] aparece só o quadro,
- * e o toque abre o visualizador. Se o original não chega ou o aparelho não o decodifica, fica o cartão de arquivo, que
+ * cifrado da conta (ou do servidor) e aparece reduzido, como a miniatura; com [ImagePreview.OnTap] aparece só o quadro, ou a
+ * miniatura que o app gerou quando o original foi aberto ([chat.papo.mobile.media.LocalThumbnails]), e o toque abre o visualizador. Se o original não chega ou o aparelho não o decodifica, fica o cartão de arquivo, que
  * baixa. Anexo sensível fica escondido até o toque, sem pedir nada, como em [ImageAttachment].
  */
 @Composable
@@ -214,7 +221,17 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
     var revealed by remember(attachment.id, sensitive) { mutableStateOf(!sensitive) }
     val platform = LocalPlatformUi.current
     val fetches = revealed && preview == ImagePreview.Original
-    val load by produceState<OriginalLoad>(OriginalLoad.Loading, session.accountId, attachment.id, fetches) {
+    // Grande demais para a conversa baixar: vale a miniatura que o app gerou quando o original foi aberto, relida a cada nova.
+    val localMade by session.localThumbnails.made.collectAsStateWithLifecycle()
+    val local = if (revealed && preview == ImagePreview.OnTap) localMade else null
+    val load by produceState<OriginalLoad>(OriginalLoad.Loading, session.accountId, attachment.id, fetches, local) {
+        if (local != null) {
+            // Só o cache: nada vai à rede. Sem miniatura gerada fica o quadro, como antes.
+            session.localThumbnails.get(attachment.id)
+                ?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = false) }
+                ?.let { value = OriginalLoad.Ready(it) }
+            return@produceState
+        }
         if (!fetches) return@produceState
         value = try {
             session.media.get(attachmentOriginalKey(attachment.id)) {
@@ -259,9 +276,21 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
                 )
             }
             image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            // Só gira o que está vindo da rede; a imagem grande que só abre no toque fica com o ícone.
+            fetches && load == OriginalLoad.Loading -> LoadingImage()
             else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** O indicador de uma imagem da conversa que ainda está chegando, no centro do quadro dela. */
+@Composable
+private fun LoadingImage() {
+    CircularProgressIndicator(
+        strokeWidth = 2.5.dp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(28.dp),
+    )
 }
 
 /** O selo **GIF** no canto da miniatura: um disco escuro com texto branco, legível sobre qualquer imagem nos dois temas. */

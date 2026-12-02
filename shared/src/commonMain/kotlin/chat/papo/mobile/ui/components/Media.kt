@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.components
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -105,24 +106,50 @@ fun rememberMediaPainter(
     animate: Boolean,
     fetch: suspend () -> ByteArray?,
 ): State<PlatformImage?> {
+    val load = rememberPainterLoad(session, name, maxPx, animate, fetch)
+    return remember(load) { derivedStateOf { (load.value as? PainterLoad.Ready)?.image } }
+}
+
+/** Como vai o carregamento de uma imagem do cache de mídia: ainda vem, chegou, ou não veio (não existe, falhou ou não decodificou). */
+sealed interface PainterLoad {
+    data object Loading : PainterLoad
+
+    data object Failed : PainterLoad
+
+    class Ready(val image: PlatformImage) : PainterLoad
+}
+
+/**
+ * Como [rememberMediaPainter], mas dizendo também se a imagem ainda está carregando ou se não veio: quem mostra um indicador
+ * de carregamento para quando ela falha, em vez de girar para sempre. É a dona da imagem, como [rememberMediaPainter].
+ */
+@Composable
+fun rememberPainterLoad(
+    session: AccountSession,
+    name: String,
+    maxPx: Int,
+    animate: Boolean,
+    fetch: suspend () -> ByteArray?,
+): State<PainterLoad> {
     val platform = LocalPlatformUi.current
-    val image = produceState<PlatformImage?>(null, session.accountId, name, maxPx, animate) {
-        value = null
+    val load = produceState<PainterLoad>(PainterLoad.Loading, session.accountId, name, maxPx, animate) {
+        value = PainterLoad.Loading
         value = try {
             session.media.get(name, fetch = fetch)?.let { platform.decodeImage(it, maxPx, animate) }
+                ?.let { PainterLoad.Ready(it) } ?: PainterLoad.Failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            null
+            PainterLoad.Failed
         }
     }
-    val current = image.value
+    val current = (load.value as? PainterLoad.Ready)?.image
     DisposableEffect(current) { onDispose { current?.close() } }
     LifecycleStartEffect(current) {
         current?.start()
         onStopOrDispose { current?.stop() }
     }
-    return image
+    return load
 }
 
 /**
