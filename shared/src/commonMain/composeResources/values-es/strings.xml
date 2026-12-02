@@ -143,7 +143,7 @@
     <string name="signed_out_title">Cerraste la sesión de esta cuenta</string>
     <string name="signed_out_body">El servidor sigue en la lista. Inicia sesión de nuevo para ver las conversaciones.</string>
     <string name="rail_menu_label">Opciones del servidor</string>
-    <string name="rail_menu_mute">Silenciar notificaciones</string>
+    <string name="rail_menu_notifications">Notificaciones del servidor</string>
     <string name="rail_menu_sign_out">Cerrar sesión en el servidor</string>
     <string name="rail_move_up">Mover arriba</string>
     <string name="rail_move_down">Mover abajo</string>

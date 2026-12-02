@@ -430,6 +430,7 @@ private fun Unlocked(
                             onSearch = { navController.navigate(SearchRoute(it.id)) },
                             onInbox = { navController.navigate(InboxRoute(it.id)) },
                             onEditProfile = { navController.navigate(EditProfileRoute(it.id)) },
+                            onAccountNotifications = { navController.navigate(NotificationsRoute(it.id)) },
                             onSwitch = { navController.navigate(SwitcherRoute()) },
                             onAppSettings = { navController.navigate(SettingsRoute()) },
                             updates = graph.updates,

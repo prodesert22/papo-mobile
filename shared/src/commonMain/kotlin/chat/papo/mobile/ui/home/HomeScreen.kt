@@ -29,16 +29,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,25 +58,24 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.AppSession
 import chat.papo.mobile.account.Account
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.arrangedBy
 import chat.papo.mobile.account.moved
-import chat.papo.mobile.chat.ChatStore
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.badgeText
 import chat.papo.mobile.chat.hasUnreadDot
 import chat.papo.mobile.chat.readableChannels
 import chat.papo.mobile.chat.unreadConversations
 import chat.papo.mobile.resources.Res
-import chat.papo.mobile.resources.account_delete
 import chat.papo.mobile.resources.account_delete_body
 import chat.papo.mobile.resources.account_delete_confirm
 import chat.papo.mobile.resources.account_delete_title
@@ -90,12 +83,9 @@ import chat.papo.mobile.resources.account_remove_body
 import chat.papo.mobile.resources.account_remove_confirm
 import chat.papo.mobile.resources.account_remove_title
 import chat.papo.mobile.resources.action_close
-import chat.papo.mobile.resources.channel_mark_read
 import chat.papo.mobile.resources.rail_add
 import chat.papo.mobile.resources.rail_mentions
 import chat.papo.mobile.resources.rail_menu_label
-import chat.papo.mobile.resources.rail_menu_mute
-import chat.papo.mobile.resources.rail_menu_sign_out
 import chat.papo.mobile.resources.rail_move_down
 import chat.papo.mobile.resources.rail_move_up
 import chat.papo.mobile.resources.rail_settings
@@ -110,12 +100,11 @@ import chat.papo.mobile.resources.session_expired_title
 import chat.papo.mobile.resources.signed_out_body
 import chat.papo.mobile.resources.signed_out_title
 import chat.papo.mobile.ui.components.AccountAvatar
-import chat.papo.mobile.ui.components.PapoDropdownMenu
 import chat.papo.mobile.ui.components.UiError
 import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.components.text
 import chat.papo.mobile.ui.components.toUiError
-import chat.papo.mobile.ui.notifications.ServerMuteItems
+import chat.papo.mobile.ui.notifications.ServerSheet
 import chat.papo.mobile.ui.settings.ConfirmDialog
 import chat.papo.mobile.ui.theme.LocalPapoColors
 import chat.papo.mobile.update.UpdateCheck
@@ -139,6 +128,8 @@ fun HomeScreen(
     onInbox: (Account) -> Unit,
     /** Abre a edição do perfil da conta. */
     onEditProfile: (Account) -> Unit,
+    /** Abre as notificações do servidor da conta (nível, silêncio e menções). */
+    onAccountNotifications: (Account) -> Unit,
     /** Troca rápida de conversa; vale para todas as contas, não só a ativa. */
     onSwitch: () -> Unit,
     onAppSettings: () -> Unit,
@@ -162,6 +153,7 @@ fun HomeScreen(
             accounts = accounts,
             activeId = active?.id,
             onSelect = { session.accounts.select(it.id) },
+            onNotifications = onAccountNotifications,
             onAdd = onAddServer,
             onSettings = onAppSettings,
             settingsDot = updateState.showDot && onOpenUpdate != null,
@@ -220,6 +212,7 @@ private fun AccountRail(
     accounts: List<Account>,
     activeId: String?,
     onSelect: (Account) -> Unit,
+    onNotifications: (Account) -> Unit,
     onAdd: () -> Unit,
     onSettings: () -> Unit,
     settingsDot: Boolean,
@@ -236,6 +229,8 @@ private fun AccountRail(
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<RailConfirm?>(null) }
     var actionError by remember { mutableStateOf<UiError?>(null) }
+    // Sair do app (a tela do celular bloqueada, outro app na frente) fecha a folha: ao voltar a pessoa está onde estava, sem ela.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { menuFor = null }
     // A lista mudou com o dedo solto: é a ordem que acabou de ser gravada, ou uma conta que entrou ou saiu. Ela vale de novo.
     LaunchedEffect(accounts) { if (!dragging) dragOrder = null }
     val shown = dragOrder?.let { accounts.arrangedBy(it) } ?: accounts
@@ -309,27 +304,7 @@ private fun AccountRail(
                         onMenu = { menuFor = account.id },
                         onMoveUp = if (index > 0) ({ moveBy(account.id, -1) }) else null,
                         onMoveDown = if (index < shown.lastIndex) ({ moveBy(account.id, 1) }) else null,
-                    ) {
-                        RailMenu(
-                            account = account,
-                            accountSession = accountSession,
-                            toMarkRead = badge.toMarkRead,
-                            expanded = menuFor == account.id,
-                            onDismiss = { menuFor = null },
-                            onMarkRead = { chat, ids ->
-                                scope.launch {
-                                    try {
-                                        chat.markAllRead(ids)
-                                    } catch (e: Throwable) {
-                                        // Sem rede ou um 429: o aviso aparece e nada é repetido sozinho; o que já foi marcado fica.
-                                        actionError = e.toUiError() // relança o cancelamento
-                                    }
-                                }
-                            },
-                            onSignOut = { confirm = RailConfirm(account, delete = false) },
-                            onDelete = { confirm = RailConfirm(account, delete = true) },
-                        )
-                    }
+                    )
                 }
             }
             item {
@@ -341,6 +316,35 @@ private fun AccountRail(
             stringResource(if (settingsDot) Res.string.rail_settings_update else Res.string.rail_settings),
             onSettings,
             dot = settingsDot,
+        )
+    }
+
+    // A folha do servidor que se segurou: uma só, fora da lista, como as folhas de canal e de conversa.
+    shown.firstOrNull { it.id == menuFor }?.let { account ->
+        val accountSession = sessions[account.id]
+        // Sem sessão viva (a conta expirou ou saiu) não há o que marcar, configurar nem silenciar.
+        val live = accountSession?.takeIf { !account.sessionExpired }
+        val toMarkRead = railBadge(live).toMarkRead
+        ServerSheet(
+            title = account.title,
+            prefs = live?.notificationPrefs,
+            onDismiss = { menuFor = null },
+            // Só com algo não lido ou com menção: sem nada, a opção não aparece.
+            onMarkRead = live?.takeIf { toMarkRead.isNotEmpty() }?.let { s ->
+                {
+                    scope.launch {
+                        try {
+                            s.chat.markAllRead(toMarkRead)
+                        } catch (e: Throwable) {
+                            // Sem rede ou um 429: o aviso aparece e nada é repetido sozinho; o que já foi marcado fica.
+                            actionError = e.toUiError() // relança o cancelamento
+                        }
+                    }
+                }
+            },
+            onOpenNotifications = live?.let { { onNotifications(account) } },
+            onSignOut = if (account.signedOut) null else ({ confirm = RailConfirm(account, delete = false) }),
+            onDelete = { confirm = RailConfirm(account, delete = true) },
         )
     }
 
@@ -415,7 +419,6 @@ private fun RailItem(
     onMenu: () -> Unit,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
-    menu: @Composable () -> Unit,
 ) {
     val colors = LocalPapoColors.current
     val indicator by animateDpAsState(if (selected) 32.dp else 0.dp)
@@ -473,77 +476,6 @@ private fun RailItem(
             avatarSession = accountSession,
             avatarUser = ownUser,
             offline = rememberOffline(accountSession),
-        )
-        menu()
-    }
-}
-
-/**
- * O menu do toque longo num ícone do trilho: marcar o servidor como lido, silenciar as notificações dele (os tempos abrem
- * no lugar das opções), sair da conta (o servidor fica na lista) e apagar o servidor (sai da conta e da lista). Sem sessão
- * viva não há o que marcar nem silenciar; da conta de que a pessoa já saiu só se pode apagar.
- */
-@Composable
-private fun RailMenu(
-    account: Account,
-    accountSession: AccountSession?,
-    toMarkRead: List<String>,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onMarkRead: (ChatStore, List<String>) -> Unit,
-    onSignOut: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    // Cada abertura começa nas opções, não nos tempos de silêncio da vez anterior.
-    var mutePage by remember(expanded) { mutableStateOf(false) }
-    val live = accountSession?.takeIf { !account.sessionExpired }
-    PapoDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (mutePage && accountSession != null) {
-            ServerMuteItems(accountSession.notificationPrefs, onDone = onDismiss)
-            return@PapoDropdownMenu
-        }
-        Text(
-            account.title,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
-        )
-        if (live != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.channel_mark_read)) },
-                leadingIcon = { Icon(Icons.Filled.DoneAll, contentDescription = null) },
-                // Sem nada não lido não há o que marcar.
-                enabled = toMarkRead.isNotEmpty(),
-                onClick = {
-                    onDismiss()
-                    onMarkRead(live.chat, toMarkRead)
-                },
-            )
-        }
-        if (accountSession != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.rail_menu_mute)) },
-                leadingIcon = { Icon(Icons.Filled.NotificationsOff, contentDescription = null) },
-                trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                onClick = { mutePage = true },
-            )
-        }
-        if (!account.signedOut) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.rail_menu_sign_out)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-                onClick = {
-                    onDismiss()
-                    onSignOut()
-                },
-            )
-        }
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.account_delete), color = MaterialTheme.colorScheme.error) },
-            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            onClick = {
-                onDismiss()
-                onDelete()
-            },
         )
     }
 }

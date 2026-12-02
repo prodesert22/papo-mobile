@@ -143,7 +143,7 @@
     <string name="signed_out_title">You signed out of this account</string>
     <string name="signed_out_body">The server stays on the list. Sign in again to see your conversations.</string>
     <string name="rail_menu_label">Server options</string>
-    <string name="rail_menu_mute">Mute notifications</string>
+    <string name="rail_menu_notifications">Server notifications</string>
     <string name="rail_menu_sign_out">Sign out of server</string>
     <string name="rail_move_up">Move up</string>
     <string name="rail_move_down">Move down</string>

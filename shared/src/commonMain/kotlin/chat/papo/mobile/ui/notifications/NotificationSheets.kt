@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,6 +45,11 @@ import chat.papo.mobile.chat.MuteDuration
 import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.account_delete
+import chat.papo.mobile.resources.notif_mute_note_server
+import chat.papo.mobile.resources.notif_mute_server
+import chat.papo.mobile.resources.rail_menu_notifications
+import chat.papo.mobile.resources.rail_menu_sign_out
 import chat.papo.mobile.resources.channel_mark_read
 import chat.papo.mobile.resources.channel_settings
 import chat.papo.mobile.resources.dm_close
@@ -223,9 +231,82 @@ fun DmNotificationSheet(prefs: NotificationPrefs, dmId: String, name: String, on
     }
 }
 
-/** Uma ação da folha, no alto, antes das seções de notificação. */
+/**
+ * A folha de um servidor, aberta ao segurar o ícone dele no trilho, no mesmo padrão das folhas de canal e de conversa: [title]
+ * (o nome do servidor) e as ações. Cada ação só aparece quando dá para fazê-la: "Marcar como lido" com algo não lido
+ * ([onMarkRead]), "Notificações do servidor" e o silêncio com a sessão aberta ([onOpenNotifications], [prefs]) e "Sair do
+ * servidor" com a conta ainda dentro ([onSignOut]). "Apagar servidor" sempre aparece.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun ServerSheet(
+    title: String,
+    prefs: NotificationPrefs?,
+    onDismiss: () -> Unit,
+    onMarkRead: (() -> Unit)?,
+    onOpenNotifications: (() -> Unit)?,
+    onSignOut: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
+    var muteOpen by rememberSaveable { mutableStateOf(false) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            SheetTitle(title)
+            if (onMarkRead != null) {
+                SheetAction(Icons.Filled.DoneAll, stringResource(Res.string.channel_mark_read)) {
+                    onDismiss()
+                    onMarkRead()
+                }
+            }
+            if (onOpenNotifications != null) {
+                SheetAction(Icons.Filled.Notifications, stringResource(Res.string.rail_menu_notifications)) {
+                    onDismiss()
+                    onOpenNotifications()
+                }
+            }
+            if (prefs != null) {
+                ServerMuteSection(prefs, expanded = muteOpen, onToggle = { muteOpen = !muteOpen }, onMuted = { muteOpen = false })
+            }
+            if (onSignOut != null) {
+                SheetAction(Icons.AutoMirrored.Filled.Logout, stringResource(Res.string.rail_menu_sign_out)) {
+                    onDismiss()
+                    onSignOut()
+                }
+            }
+            SheetAction(Icons.Filled.Delete, stringResource(Res.string.account_delete), destructive = true) {
+                onDismiss()
+                onDelete()
+            }
+        }
+    }
+}
+
+/** "Silenciar servidor ▸" da folha do servidor: o estado atual com o "Reativar" e, aberta, os tempos; [onMuted] a fecha depois da escolha. */
+@Composable
+private fun ServerMuteSection(prefs: NotificationPrefs, expanded: Boolean, onToggle: () -> Unit, onMuted: () -> Unit) {
+    val server by prefs.server.collectAsStateWithLifecycle()
+    val edits = remember(prefs) { NotificationEdits(prefs) }
+    val state = serverNotificationsState(server, Clock.System.now())
+    MuteSection(
+        title = stringResource(Res.string.notif_mute_server),
+        status = muteStatusText(state.mute, inheritedFromServer = false),
+        canUnmute = state.canUnmute,
+        note = stringResource(Res.string.notif_mute_note_server),
+        expanded = expanded,
+        onToggle = onToggle,
+        onMute = {
+            edits.muteServer(it)
+            onMuted()
+        },
+        onUnmute = edits::unmuteServer,
+    )
+}
+
+/** Uma ação da folha, no alto, antes das seções de notificação; [destructive] a pinta na cor de erro. */
+@Composable
+private fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier
             .fillMaxWidth()
@@ -234,9 +315,9 @@ private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
             .padding(horizontal = ContentPadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, contentDescription = null, tint = tint)
         Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
     }
 }
 

@@ -1,7 +1,6 @@
 package chat.papo.mobile.ui.notifications
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -10,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +41,6 @@ import chat.papo.mobile.resources.notif_suppress_everyone_note
 import chat.papo.mobile.resources.notif_suppress_mentions
 import chat.papo.mobile.resources.notif_suppress_mentions_note
 import chat.papo.mobile.resources.notif_sync_title
-import chat.papo.mobile.resources.notif_unmute
 import chat.papo.mobile.ui.components.NotificationPermissionNotice
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
@@ -125,40 +122,4 @@ private fun ScreenHeading(text: String) {
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(horizontal = ContentPadding, vertical = 8.dp).semantics { heading() },
     )
-}
-
-/**
- * O silêncio do servidor, como itens de um menu: os tempos e, se ele está silenciado, o estado com o "Reativar". Para o menu
- * do toque longo no ícone da conta no trilho, que os mostra no lugar das opções dele; [onDone] fecha o menu depois da escolha.
- */
-@Composable
-fun ColumnScope.ServerMuteItems(prefs: NotificationPrefs, onDone: () -> Unit) {
-    val server by prefs.server.collectAsStateWithLifecycle()
-    val edits = remember(prefs) { NotificationEdits(prefs) }
-    val state = serverNotificationsState(server, Clock.System.now())
-
-    Text(
-        stringResource(Res.string.notif_mute_server),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
-    )
-    muteStatusText(state.mute, inheritedFromServer = false)?.let { status ->
-        DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.notif_unmute), color = MaterialTheme.colorScheme.primary) },
-            onClick = {
-                edits.unmuteServer()
-                onDone()
-            },
-        )
-    }
-    MuteDuration.entries.forEach { duration ->
-        DropdownMenuItem(
-            text = { Text(duration.label()) },
-            onClick = {
-                edits.muteServer(duration)
-                onDone()
-            },
-        )
-    }
 }
