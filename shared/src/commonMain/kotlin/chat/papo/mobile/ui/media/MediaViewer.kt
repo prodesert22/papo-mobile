@@ -126,6 +126,9 @@ import org.jetbrains.compose.resources.stringResource
 /** Lado maior da imagem original decodificada: cobre o zoom de 5x de uma tela cheia sem estourar a memória com uma foto enorme. */
 private const val VIEWER_IMAGE_PX = 4096
 
+/** Lado maior em que a miniatura do servidor é decodificada enquanto o original não chega: ele a gera com até 1024 px. */
+private const val VIEWER_THUMBNAIL_PX = 1024
+
 /** Lado maior da prévia de uma imagem pendente: menor que a do original, porque ela sai de um arquivo lido inteiro da memória. */
 private const val PREVIEW_IMAGE_PX = 2048
 
@@ -539,7 +542,12 @@ private fun rememberViewerImage(key1: Any?, key2: Any?, load: suspend () -> Plat
     return state.value
 }
 
-/** A página de uma imagem da mensagem: o original, até [VIEWER_IMAGE_PX], animado se for um GIF. [onGone] avisa o 410. */
+/**
+ * A página de uma imagem da mensagem: o original, até [VIEWER_IMAGE_PX], animado se for um GIF. [onGone] avisa o 410.
+ *
+ * O original só aparece depois de baixado inteiro, e um arquivo grande leva segundos (10 MB levaram 8,8 s num aparelho de
+ * verdade). Enquanto ele não chega, a página mostra a miniatura do servidor, que a conversa quase sempre já pôs no cache.
+ */
 @Composable
 private fun MessageImagePage(session: AccountSession, messageId: String, attachment: AttachmentDto, onGone: () -> Unit) {
     val platform = LocalPlatformUi.current
@@ -548,7 +556,17 @@ private fun MessageImagePage(session: AccountSession, messageId: String, attachm
             session.guardGone(messageId, attachment.id, onGone = onGone) { session.api.attachment(attachment.id) }
         }?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true) }
     }
-    ImagePage(load, attachment.fileName)
+    // Só enquanto o original carrega: ao chegar (ou falhar) a miniatura sai da composição, e a imagem dela é fechada.
+    val preview = if (load == ImageLoad.Loading && attachment.thumbnailId != null) {
+        rememberViewerImage(session.accountId, attachmentThumbKey(attachment.id)) {
+            session.media.get(attachmentThumbKey(attachment.id)) {
+                session.guardGone(messageId, attachment.id, onGone = onGone) { session.api.attachmentThumbnail(attachment.id) }
+            }?.let { platform.decodeImage(it, VIEWER_THUMBNAIL_PX, animate = true) }
+        }
+    } else {
+        null
+    }
+    ImagePage(load, attachment.fileName, preview)
 }
 
 /** A página da imagem de um embed: a que o servidor serve em `GET /embeds/{id}`, a mesma do cartão, até [VIEWER_IMAGE_PX]; um GIF anima. */
@@ -561,10 +579,25 @@ private fun EmbedImagePage(session: AccountSession, embed: EmbedDto) {
     ImagePage(load, embed.title.orEmpty())
 }
 
+/**
+ * A imagem da página. Enquanto [load] carrega, mostra [preview] (uma versão menor que já está à mão), com o indicador pequeno
+ * num canto; sem ela, só o indicador. A imagem que chega toma o lugar da prévia com o zoom do zero: são composições diferentes.
+ */
 @Composable
-private fun ImagePage(load: ImageLoad, description: String) {
+private fun ImagePage(load: ImageLoad, description: String, preview: ImageLoad? = null) {
     when (load) {
-        ImageLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+        ImageLoad.Loading -> if (preview is ImageLoad.Ready) {
+            Box(Modifier.fillMaxSize()) {
+                ZoomableImage(preview.image, description)
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp).size(28.dp),
+                )
+            }
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+        }
         ImageLoad.Failed -> PageNotice(Icons.Filled.BrokenImage, stringResource(Res.string.viewer_image_failed))
         is ImageLoad.Ready -> ZoomableImage(load.image, description)
     }
