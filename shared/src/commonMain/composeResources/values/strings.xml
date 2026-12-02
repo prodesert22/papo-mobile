@@ -876,13 +876,11 @@
     <string name="rail_settings_update">Configurações do app, há uma versão nova</string>
     <string name="about_section_update">Atualização</string>
     <string name="about_update_available">Versão %1$s disponível</string>
-    <string name="about_update_open">Ver as novidades e atualizar</string>
     <string name="about_update_current">Não há versão final mais nova que a sua.</string>
     <string name="about_update_failed">Não foi possível verificar agora. Tente de novo mais tarde.</string>
     <string name="about_update_checking">Verificando…</string>
     <string name="about_update_check_now">Verificar agora</string>
     <string name="about_update_source">A verificação e a atualização usam o GitHub e não enviam nada da sua conta.</string>
-    <string name="about_update_off">O aviso de novas versões está desligado, em Atualizações, nas configurações do app.</string>
     <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
     <string name="update_notes_language">pt</string>
     <string name="update_title">Nova versão %1$s</string>

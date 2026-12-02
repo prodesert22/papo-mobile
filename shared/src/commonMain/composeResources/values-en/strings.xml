@@ -862,13 +862,11 @@
     <string name="rail_settings_update">App settings, there is a new version</string>
     <string name="about_section_update">Update</string>
     <string name="about_update_available">Version %1$s available</string>
-    <string name="about_update_open">See what's new and update</string>
     <string name="about_update_current">There is no final version newer than yours.</string>
     <string name="about_update_failed">Could not check right now. Try again later.</string>
     <string name="about_update_checking">Checking…</string>
     <string name="about_update_check_now">Check now</string>
     <string name="about_update_source">The check and the update use GitHub and send nothing from your account.</string>
-    <string name="about_update_off">The new version notice is off, in Updates, in the app settings.</string>
     <!-- O idioma das notas do popup: o código do idioma deste arquivo, não um texto a traduzir. -->
     <string name="update_notes_language">en</string>
     <string name="update_title">New version %1$s</string>

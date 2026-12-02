@@ -101,7 +101,7 @@ release notes in [releases/](../releases/) describe each version's changes.
 - The app tells you when a newer final version is out: a popup, a strip at the
   top of the channel list that you can close, a dot on the settings icon, and
   the version with a "Verificar agora" button in "Atualizações", in the app
-  settings, and in "Sobre o Papo Mobile". To know, it asks
+  settings. To know, it asks
   GitHub for the project's latest release when you open the app or it comes
   back from the background, at most once an hour; that request shows your phone's address to GitHub and carries
   nothing about your accounts.
@@ -120,8 +120,8 @@ release notes in [releases/](../releases/) describe each version's changes.
     without a connection, and, when there is a new version, what's new in it
     and "Atualizar".
 - The new version opens in a popup with short notes in the app's language. It
-  opens by itself over the main screen and never during a call; the strip,
-  "Atualizações" and "Sobre o Papo Mobile" open it again. Nothing is
+  opens by itself over the main screen and never during a call; the strip and
+  "Atualizações" open it again. Nothing is
   downloaded until you tap "Atualizar": then the app downloads the APK for your
   phone (with progress, and you can cancel) and Android asks you to confirm.
   The first time, Android also asks you to allow installing apps from Papo (on

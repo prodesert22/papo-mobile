@@ -17,10 +17,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.about_section_update
+import chat.papo.mobile.resources.about_update_check_now
+import chat.papo.mobile.resources.about_update_checking
+import chat.papo.mobile.resources.about_update_current
+import chat.papo.mobile.resources.about_update_failed
+import chat.papo.mobile.resources.about_update_source
 import chat.papo.mobile.resources.action_retry
 import chat.papo.mobile.resources.settings_update_check
 import chat.papo.mobile.resources.settings_update_check_body
@@ -36,14 +44,15 @@ import chat.papo.mobile.resources.updates_reminder_open
 import chat.papo.mobile.resources.updates_reminder_title
 import chat.papo.mobile.resources.updates_reminder_version
 import chat.papo.mobile.resources.updates_reminder_week
-import chat.papo.mobile.ui.about.UpdateCheckStatus
 import chat.papo.mobile.ui.update.StageText
 import chat.papo.mobile.ui.update.UpdateNotesList
 import chat.papo.mobile.update.AppUpdater
 import chat.papo.mobile.update.UpdateCheck
 import chat.papo.mobile.update.UpdateNotes
+import chat.papo.mobile.update.UpdateOutcome
 import chat.papo.mobile.update.UpdateReminder
 import chat.papo.mobile.update.UpdateStage
+import chat.papo.mobile.update.UpdateState
 import chat.papo.mobile.update.UpdaterState
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -115,6 +124,34 @@ fun UpdatesScreen(
 
         InstalledNotes(installedVersion, readInstalledNotes)
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** O resultado da última consulta, anunciado pelo leitor de tela quando aparece, e o "Verificar agora". */
+@Composable
+private fun UpdateCheckStatus(state: UpdateState, onCheckNow: () -> Unit) {
+    val status = when {
+        state.checking -> Res.string.about_update_checking
+        state.outcome == UpdateOutcome.UpToDate -> Res.string.about_update_current
+        state.outcome == UpdateOutcome.Failed -> Res.string.about_update_failed
+        else -> null
+    }
+    if (status != null) {
+        Text(
+            stringResource(status),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = SettingsPadding).padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    Text(
+        stringResource(Res.string.about_update_source),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = SettingsPadding, vertical = 4.dp),
+    )
+    TextButton(onClick = onCheckNow, enabled = !state.checking, modifier = Modifier.padding(horizontal = SettingsPadding - 12.dp)) {
+        Text(stringResource(Res.string.about_update_check_now))
     }
 }
 
