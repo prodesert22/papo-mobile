@@ -133,8 +133,20 @@
     <string name="account_devices_drop_all_body">Every device is signed out of this account, including this one. You will need to sign in again.</string>
     <string name="account_remove">Sign out of this account</string>
     <string name="account_remove_title">Sign out of %1$s?</string>
-    <string name="account_remove_body">The account leaves this device and the messages stored here are erased. Nothing is erased on the server.</string>
+    <string name="account_remove_body">You sign out and the messages stored on this device are erased. The server stays on the list so you can sign in again. Nothing is erased on the server.</string>
     <string name="account_remove_confirm">Sign out</string>
+    <string name="account_delete">Remove server</string>
+    <string name="account_delete_title">Remove %1$s?</string>
+    <string name="account_delete_body">You sign out, the server leaves the list and everything stored about it on this device is erased. Nothing is erased on the server.</string>
+    <string name="account_delete_confirm">Remove</string>
+    <string name="settings_delete_summary">Signs out and takes the server off the list</string>
+    <string name="signed_out_title">You signed out of this account</string>
+    <string name="signed_out_body">The server stays on the list. Sign in again to see your conversations.</string>
+    <string name="rail_menu_label">Server options</string>
+    <string name="rail_menu_mute">Mute notifications</string>
+    <string name="rail_menu_sign_out">Sign out of server</string>
+    <string name="rail_move_up">Move up</string>
+    <string name="rail_move_down">Move down</string>
 
     <!-- Membros, bloqueios e senha -->
     <string name="server_public">Public</string>
@@ -720,7 +732,7 @@
     <string name="settings_blocked_summary">Who you blocked on this server</string>
     <string name="settings_password_summary">This account’s password on the server</string>
     <string name="settings_devices_summary">Devices with an open session</string>
-    <string name="settings_remove_summary">Erases the messages stored on this device</string>
+    <string name="settings_remove_summary">Erases the messages stored on this device; the server stays on the list</string>
     <string name="settings_section_lock">App lock</string>
     <string name="settings_lock_timeout_15m">After 15 minutes</string>
     <string name="settings_lock_timeout_1h">After 1 hour</string>

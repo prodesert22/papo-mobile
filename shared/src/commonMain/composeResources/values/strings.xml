@@ -133,8 +133,20 @@
     <string name="account_devices_drop_all_body">Todos os aparelhos saem desta conta, inclusive este. Você vai precisar entrar de novo.</string>
     <string name="account_remove">Sair desta conta</string>
     <string name="account_remove_title">Sair de %1$s?</string>
-    <string name="account_remove_body">A conta sai deste aparelho e as mensagens guardadas aqui são apagadas. Nada é apagado no servidor.</string>
+    <string name="account_remove_body">Você sai da conta e as mensagens guardadas neste aparelho são apagadas. O servidor continua na lista para entrar de novo. Nada é apagado no servidor.</string>
     <string name="account_remove_confirm">Sair</string>
+    <string name="account_delete">Apagar servidor</string>
+    <string name="account_delete_title">Apagar %1$s?</string>
+    <string name="account_delete_body">Você sai da conta, o servidor sai da lista e tudo o que está guardado dele neste aparelho é apagado. Nada é apagado no servidor.</string>
+    <string name="account_delete_confirm">Apagar</string>
+    <string name="settings_delete_summary">Sai da conta e tira o servidor da lista</string>
+    <string name="signed_out_title">Você saiu desta conta</string>
+    <string name="signed_out_body">O servidor continua na lista. Entre de novo para ver as conversas.</string>
+    <string name="rail_menu_label">Opções do servidor</string>
+    <string name="rail_menu_mute">Silenciar notificações</string>
+    <string name="rail_menu_sign_out">Sair do servidor</string>
+    <string name="rail_move_up">Mover para cima</string>
+    <string name="rail_move_down">Mover para baixo</string>
 
     <!-- Membros, bloqueios e senha -->
     <string name="server_public">Público</string>
@@ -729,7 +741,7 @@
     <string name="settings_blocked_summary">Quem você bloqueou neste servidor</string>
     <string name="settings_password_summary">A senha desta conta no servidor</string>
     <string name="settings_devices_summary">Aparelhos com sessão aberta</string>
-    <string name="settings_remove_summary">Apaga as mensagens guardadas neste aparelho</string>
+    <string name="settings_remove_summary">Apaga as mensagens guardadas neste aparelho; o servidor fica na lista</string>
     <string name="settings_section_lock">Bloqueio do app</string>
     <string name="settings_lock_timeout_15m">Depois de 15 minutos</string>
     <string name="settings_lock_timeout_1h">Depois de 1 hora</string>

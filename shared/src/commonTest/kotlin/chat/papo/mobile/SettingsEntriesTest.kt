@@ -78,6 +78,7 @@ class SettingsEntriesTest {
                 ServerEntry.Devices,
                 ServerEntry.ServerInfo,
                 ServerEntry.SignOut,
+                ServerEntry.Delete,
             ),
             serverEntries(hasSession = true, expired = false),
         )
@@ -86,7 +87,7 @@ class SettingsEntriesTest {
     @Test
     fun contaExpiradaSoTemOQueNaoPedeServidorNemBancoDaSessao() {
         assertEquals(
-            listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.SignOut),
+            listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.SignOut, ServerEntry.Delete),
             serverEntries(hasSession = false, expired = true),
         )
     }
@@ -105,6 +106,7 @@ class SettingsEntriesTest {
                 ServerEntry.ServerInfo,
                 ServerEntry.Administration,
                 ServerEntry.SignOut,
+                ServerEntry.Delete,
             ),
             serverEntries(hasSession = true, expired = false, administers = true),
         )
@@ -132,6 +134,7 @@ class SettingsEntriesTest {
                 ServerEntry.Devices,
                 ServerEntry.ServerInfo,
                 ServerEntry.SignOut,
+                ServerEntry.Delete,
             ),
             serverEntries(hasSession = false, expired = false),
         )
@@ -147,8 +150,17 @@ class SettingsEntriesTest {
                 ServerEntry.Notifications,
                 ServerEntry.ServerInfo,
                 ServerEntry.SignOut,
+                ServerEntry.Delete,
             ),
             serverEntries(hasSession = true, expired = true),
+        )
+    }
+
+    @Test
+    fun contaDeQueAPessoaSaiuSoPodeSerApagada() {
+        assertEquals(
+            listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.Delete),
+            serverEntries(hasSession = false, expired = true, signedOut = true),
         )
     }
 }

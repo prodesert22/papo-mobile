@@ -30,6 +30,23 @@ release notes in [releases/](../releases/) describe each version's changes.
   account. The server bar shows your avatar on each account, and a
   disconnected icon on a server without a connection, also next to its name
   above the channel list.
+- Hold a server in the server bar and drag it up or down to put the servers in
+  your own order, which stays after the app closes. Releasing it without moving
+  opens its menu:
+  - "Marcar como lido" marks every channel and direct conversation of that
+    account with something new as read, one request per conversation. The
+    server has no request that reads them all at once; if one fails, the rest
+    stays as it was and nothing is retried on its own.
+  - "Silenciar notificações" mutes the server for 15 minutes up to 24 hours or
+    until you turn it back on.
+  - "Sair do servidor" signs out of the account and erases its messages and
+    media from the phone, but keeps the server in the bar, with its nickname
+    and color, so you can sign in again from there ("Entrar de novo").
+  - "Apagar servidor" signs out and also removes the server from the bar.
+
+  Screen readers get "Mover para cima" and "Mover para baixo" actions and open
+  the menu with the hold action. The server settings have the same "Sair desta
+  conta" and "Apagar servidor".
 - Without a connection, a conversation opens with the messages stored on the
   phone. One the phone has not downloaded yet says that there is no connection
   to the server and offers "Tentar reconectar"; its messages come in by

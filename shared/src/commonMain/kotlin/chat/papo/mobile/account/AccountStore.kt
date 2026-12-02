@@ -50,6 +50,17 @@ class AccountStore(db: RegistryDb, private val io: CoroutineDispatcher) {
         if (cookie != null) queries.updateCookie(cookie, id) else queries.markSessionExpired(id)
     }
 
+    /** A pessoa saiu da conta: some o cookie, e a linha fica para o servidor continuar na lista. */
+    suspend fun setSignedOut(id: String) = withContext(io) { queries.markSignedOut(id) }
+
+    /**
+     * Grava a ordem da lista de servidores: cada conta de [ids] fica na posição do seu índice. Uma conta que não está em [ids]
+     * (entrou enquanto a pessoa arrastava) mantém a posição dela, e o empate se resolve pela data de criação.
+     */
+    suspend fun reorder(ids: List<String>) = withContext(io) {
+        queries.transaction { ids.forEachIndexed { index, id -> queries.updatePosition(index.toLong(), id) } }
+    }
+
     suspend fun setIdentity(id: String, username: String, nickname: String?) = withContext(io) {
         queries.updateIdentity(username, nickname, id)
     }
@@ -79,5 +90,6 @@ class AccountStore(db: RegistryDb, private val io: CoroutineDispatcher) {
         label = label,
         color = color?.toInt(),
         sessionExpired = session_expired,
+        signedOut = signed_out,
     )
 }

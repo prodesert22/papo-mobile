@@ -14,6 +14,11 @@ data class Account(
     /** Cor ARGB escolhida pelo usuário para esta conta. */
     val color: Int?,
     val sessionExpired: Boolean,
+    /**
+     * A pessoa saiu da conta pelo app ("Sair"): o servidor continua na lista, sem sessão e sem nada guardado dela no aparelho,
+     * até entrar de novo. Também vale [sessionExpired]; este diz que foi a pessoa, e não o servidor, quem a encerrou.
+     */
+    val signedOut: Boolean = false,
 ) {
     val displayName: String get() = nickname?.takeIf { it.isNotBlank() } ?: username
 
@@ -27,7 +32,7 @@ data class Account(
         other is Account && id == other.id && server == other.server && userId == other.userId &&
             username == other.username && nickname == other.nickname && serverName == other.serverName &&
             serverIcon.contentEquals(other.serverIcon) && label == other.label && color == other.color &&
-            sessionExpired == other.sessionExpired
+            sessionExpired == other.sessionExpired && signedOut == other.signedOut
 
     override fun hashCode(): Int = id.hashCode()
 }

@@ -31,6 +31,23 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   conta. A barra de servidores mostra o seu avatar em cada conta e um ícone de
   desconectado no servidor sem conexão, que também aparece ao lado do nome dele
   acima da lista de canais.
+- Segure um servidor na barra de servidores e arraste para cima ou para baixo
+  para pôr os servidores na sua ordem, que fica depois de fechar o app. Soltar
+  sem mover abre o menu dele:
+  - "Marcar como lido" marca como lidos todos os canais e conversas diretas da
+    conta com algo novo, um pedido por conversa. O servidor não tem um pedido
+    que leia tudo de uma vez; se um falha, o resto fica como estava e nada é
+    repetido sozinho.
+  - "Silenciar notificações" silencia o servidor de 15 minutos a 24 horas ou
+    até reativar.
+  - "Sair do servidor" sai da conta e apaga as mensagens e a mídia dela do
+    aparelho, mas mantém o servidor na barra, com o apelido e a cor, para entrar
+    de novo por ali ("Entrar de novo").
+  - "Apagar servidor" sai da conta e também tira o servidor da barra.
+
+  Leitores de tela ganham as ações "Mover para cima" e "Mover para baixo" e
+  abrem o menu com a ação de segurar. As configurações do servidor têm os
+  mesmos "Sair desta conta" e "Apagar servidor".
 - Sem conexão, a conversa abre com as mensagens guardadas no aparelho. Uma que
   o aparelho ainda não baixou avisa que não há conexão com o servidor e oferece
   "Tentar reconectar"; as mensagens dela chegam sozinhas quando a conexão volta.

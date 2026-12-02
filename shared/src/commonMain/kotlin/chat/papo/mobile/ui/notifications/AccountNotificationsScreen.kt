@@ -1,6 +1,7 @@
 package chat.papo.mobile.ui.notifications
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -25,7 +26,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import chat.papo.mobile.ui.components.PapoDropdownMenu
 import chat.papo.mobile.chat.NotificationLevel
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.MuteDuration
@@ -128,39 +128,37 @@ private fun ScreenHeading(text: String) {
 }
 
 /**
- * O menu de silêncio do servidor: os tempos e, se ele está silenciado, o estado com o "Reativar". Para abrir de um toque
- * longo no avatar da conta no trilho; quem o usa põe o menu junto do avatar (num `Box`) e controla [expanded].
+ * O silêncio do servidor, como itens de um menu: os tempos e, se ele está silenciado, o estado com o "Reativar". Para o menu
+ * do toque longo no ícone da conta no trilho, que os mostra no lugar das opções dele; [onDone] fecha o menu depois da escolha.
  */
 @Composable
-fun ServerMuteMenu(prefs: NotificationPrefs, expanded: Boolean, onDismiss: () -> Unit) {
+fun ColumnScope.ServerMuteItems(prefs: NotificationPrefs, onDone: () -> Unit) {
     val server by prefs.server.collectAsStateWithLifecycle()
     val edits = remember(prefs) { NotificationEdits(prefs) }
     val state = serverNotificationsState(server, Clock.System.now())
 
-    PapoDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        Text(
-            stringResource(Res.string.notif_mute_server),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+    Text(
+        stringResource(Res.string.notif_mute_server),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+    )
+    muteStatusText(state.mute, inheritedFromServer = false)?.let { status ->
+        DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
+        DropdownMenuItem(
+            text = { Text(stringResource(Res.string.notif_unmute), color = MaterialTheme.colorScheme.primary) },
+            onClick = {
+                edits.unmuteServer()
+                onDone()
+            },
         )
-        muteStatusText(state.mute, inheritedFromServer = false)?.let { status ->
-            DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.notif_unmute), color = MaterialTheme.colorScheme.primary) },
-                onClick = {
-                    edits.unmuteServer()
-                    onDismiss()
-                },
-            )
-        }
-        MuteDuration.entries.forEach { duration ->
-            DropdownMenuItem(
-                text = { Text(duration.label()) },
-                onClick = {
-                    edits.muteServer(duration)
-                    onDismiss()
-                },
-            )
-        }
+    }
+    MuteDuration.entries.forEach { duration ->
+        DropdownMenuItem(
+            text = { Text(duration.label()) },
+            onClick = {
+                edits.muteServer(duration)
+                onDone()
+            },
+        )
     }
 }

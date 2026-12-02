@@ -155,6 +155,53 @@ class ChatStoreReadMarksTest {
     }
 
     @Test
+    fun marcarOServidorComoLidoMarcaCanaisEConversasDiretasUmPedidoCada() = runTest {
+        val f = Fixture(this, PagedChannel(100))
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, "m100", "2026-01-01T00:01:40Z", null, null, "m90", null)
+        f.db.chatQueries.upsertChannel("c2", "vazio", "text", 1, null, null, null, null, null, null, null, null)
+        f.db.chatQueries.upsertDm("d1", "u2", "2026-01-01T00:00:00Z", "m7", "2026-01-01T00:00:07Z", null, null, null, 2)
+
+        // Sem mensagem (c2) ou desconhecida: nada a marcar, e o resto segue.
+        f.store.markAllRead(listOf("c1", "c2", "desconhecido", "d1"))
+        runCurrent()
+
+        assertEquals(
+            listOf("PUT /channels/c1/read", "PUT /channels/d1/read"),
+            f.server.requests.filter { it.startsWith("PUT ") }.map { it.substringBefore('?') },
+        )
+        assertEquals(
+            listOf(ReadMark("c1", "m100", "2026-01-01T00:01:40Z"), ReadMark("d1", "m7", "2026-01-01T00:00:07Z")),
+            f.marks,
+        )
+        val dm = f.db.chatQueries.selectDm("d1").executeAsOne()
+        assertEquals("m7", dm.last_read_message)
+        assertEquals(0L, dm.unread_count)
+    }
+
+    @Test
+    fun marcarOServidorComoLidoParaNaPrimeiraFalhaSemRepetir() = runTest {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/channels/c2/read") {
+                respond(
+                    """{"type":"t","title":"Muitos pedidos","status":429}""", HttpStatusCode.TooManyRequests,
+                    headersOf(HttpHeaders.ContentType, "application/problem+json"),
+                )
+            } else {
+                respond("", HttpStatusCode.NoContent)
+            }
+        }
+        val f = Fixture(this, PagedChannel(10), engine)
+        f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, "m10", null, null, null, null, null)
+        f.db.chatQueries.upsertChannel("c2", "outro", "text", 1, null, null, "x5", null, null, null, null, null)
+        f.db.chatQueries.upsertChannel("c3", "mais um", "text", 2, null, null, "y3", null, null, null, null, null)
+
+        assertFailsWith<ApiException> { f.store.markAllRead(listOf("c1", "c2", "c3")) }
+
+        assertEquals(listOf("/channels/c1/read", "/channels/c2/read"), engine.requestHistory.map { it.url.encodedPath })
+        assertEquals(listOf("c1"), f.marks.map { it.channelId })
+    }
+
+    @Test
     fun canalSemMensagemNaoTemOQueMarcar() = runTest {
         val f = Fixture(this, PagedChannel(100))
         f.db.chatQueries.upsertChannel("c1", "geral", "text", 0, null, null, null, null, null, null, null, null)

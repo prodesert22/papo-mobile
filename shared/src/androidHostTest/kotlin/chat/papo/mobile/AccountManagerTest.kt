@@ -300,6 +300,136 @@ class AccountManagerTest {
     }
 
     @Test
+    fun sairDaContaFazLogoutApagaOsDadosEDeixaOServidorNaLista() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.setLabel(bia.account.id, "Trabalho")
+        runCurrent()
+
+        manager.signOut(bia.account.id)
+        runCurrent()
+
+        assertEquals(listOf("jwt-papo.test-bia"), f.backend.loggedOut)
+        assertEquals(listOf(bia.account.id), f.deleted)
+        assertNull(manager.session(bia.account.id))
+        assertEquals(listOf(ana.account.id, bia.account.id), manager.accounts.value.map { it.id })
+        val left = manager.accounts.value.single { it.id == bia.account.id }
+        assertTrue(left.signedOut)
+        assertTrue(left.sessionExpired)
+        assertEquals("Trabalho", left.label)
+        // A conta continua escolhida: a tela mostra que a pessoa saiu e oferece entrar de novo.
+        assertEquals(bia.account.id, manager.activeId.value)
+        assertNull(f.store.all().single { it.first.id == bia.account.id }.second)
+        // A outra conta segue como estava.
+        assertTrue(!manager.accounts.value.single { it.id == ana.account.id }.sessionExpired)
+    }
+
+    @Test
+    fun sairDeNovoDaContaDeQueJaSaiuNaoFazNada() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+
+        manager.signOut(ana.account.id)
+        manager.signOut(ana.account.id)
+        runCurrent()
+
+        assertEquals(listOf("jwt-papo.test-ana"), f.backend.loggedOut)
+        assertEquals(listOf(ana.account.id), f.deleted)
+    }
+
+    @Test
+    fun contaDeQueSaiuNaoAbreSessaoNemBancoNoReinicio() = runTest {
+        val f = Fixture(this)
+        val first = f.manager(this).also { it.load() }
+        val ana = first.begin(first.probe("papo.test")).login("ana", "Senha@123")
+        val bia = first.begin(first.probe("papo.test")).login("bia", "Senha@456")
+        first.signOut(bia.account.id)
+        first.close()
+        f.opened.clear()
+
+        val second = f.manager(this).also { it.load() }
+        runCurrent()
+
+        assertEquals(setOf(ana.account.id), f.opened.keys)
+        assertNull(second.session(bia.account.id))
+        assertTrue(second.accounts.value.single { it.id == bia.account.id }.signedOut)
+    }
+
+    @Test
+    fun entrarDeNovoDepoisDeSairVoltaNaMesmaLinhaComSessaoNova() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        manager.signOut(ana.account.id)
+
+        val again = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        runCurrent()
+
+        assertIs<AddAccountResult.Updated>(again)
+        assertEquals(ana.account.id, again.account.id)
+        val account = manager.accounts.value.single()
+        assertTrue(!account.signedOut && !account.sessionExpired)
+        assertEquals("id-ana", manager.session(ana.account.id)!!.auth.whoami().id)
+    }
+
+    @Test
+    fun apagarAContaDeQueSaiuTiraOServidorDaLista() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        manager.signOut(bia.account.id)
+
+        manager.remove(bia.account.id)
+        runCurrent()
+
+        // O logout foi só o da saída: sem sessão não há o que encerrar de novo.
+        assertEquals(listOf("jwt-papo.test-bia"), f.backend.loggedOut)
+        assertEquals(listOf(ana.account.id), manager.accounts.value.map { it.id })
+        assertEquals(ana.account.id, manager.activeId.value)
+    }
+
+    @Test
+    fun reordenarGravaAOrdemQueSobreviveAoReinicioEAContaNovaVaiParaOFim() = runTest {
+        val f = Fixture(this)
+        val first = f.manager(this).also { it.load() }
+        val a = first.begin(first.probe("um.test")).login("ana", "Senha@123").account.id
+        val b = first.begin(first.probe("dois.test")).login("ana", "Senha@123").account.id
+        val c = first.begin(first.probe("tres.test")).login("ana", "Senha@123").account.id
+
+        first.reorder(listOf(c, a, b))
+        runCurrent()
+        assertEquals(listOf(c, a, b), first.accounts.value.map { it.id })
+
+        val d = first.begin(first.probe("quatro.test")).login("ana", "Senha@123").account.id
+        runCurrent()
+        assertEquals(listOf(c, a, b, d), first.accounts.value.map { it.id })
+        first.close()
+
+        val second = f.manager(this).also { it.load() }
+        runCurrent()
+        assertEquals(listOf(c, a, b, d), second.accounts.value.map { it.id })
+    }
+
+    @Test
+    fun duasOrdensSeguidasGravamAUltima() = runTest {
+        val f = Fixture(this)
+        val manager = f.manager(this).also { it.load() }
+        val a = manager.begin(manager.probe("um.test")).login("ana", "Senha@123").account.id
+        val b = manager.begin(manager.probe("dois.test")).login("ana", "Senha@123").account.id
+
+        manager.reorder(listOf(b, a))
+        manager.reorder(listOf(a, b))
+        manager.flushAppearance()
+        runCurrent()
+
+        assertEquals(listOf(a, b), manager.accounts.value.map { it.id })
+    }
+
+    @Test
     fun removerContaTiraAsNotificacoesDoSistemaSoDela() = runTest {
         val removed = mutableListOf<String>()
         val notifier = object : SystemNotifier {

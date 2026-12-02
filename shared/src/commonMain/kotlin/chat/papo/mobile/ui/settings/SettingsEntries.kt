@@ -4,7 +4,7 @@ package chat.papo.mobile.ui.settings
 enum class AppEntry { Appearance, Language, Security, AndroidNotifications, BackgroundNotifications, DeviceData, Updates, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
-enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut }
+enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut, Delete }
 
 /** A tela que vale: a do servidor só com uma conta (a pedida pode ter saído); senão a do app. */
 fun settingsPage(requested: SettingsPage, accountId: String?): SettingsPage =
@@ -30,8 +30,9 @@ fun appEntries(systemSettings: Boolean, backgroundNotifications: Boolean = false
  * Os itens da conta. Perfil, tema do servidor e notificações vivem no banco da sessão: sem [hasSession] (conta expirada)
  * não há o que mostrar. Bloqueados, senha e aparelhos são chamadas ao servidor: com a sessão [expired] não valem, nem a
  * administração. [administers] é ter ao menos uma área de administração (`adminAreas` não vazia); sem ela a entrada some.
+ * "Sair" deixa o servidor na lista e "Apagar" o tira dela; da conta de que a pessoa já saiu ([signedOut]) só se pode apagar.
  */
-fun serverEntries(hasSession: Boolean, expired: Boolean, administers: Boolean = false): List<ServerEntry> = buildList {
+fun serverEntries(hasSession: Boolean, expired: Boolean, administers: Boolean = false, signedOut: Boolean = false): List<ServerEntry> = buildList {
     if (hasSession) add(ServerEntry.Profile)
     add(ServerEntry.AccountLocal)
     if (hasSession) add(ServerEntry.ServerTheme)
@@ -43,5 +44,6 @@ fun serverEntries(hasSession: Boolean, expired: Boolean, administers: Boolean = 
     }
     add(ServerEntry.ServerInfo)
     if (hasSession && !expired && administers) add(ServerEntry.Administration)
-    add(ServerEntry.SignOut)
+    if (!signedOut) add(ServerEntry.SignOut)
+    add(ServerEntry.Delete)
 }

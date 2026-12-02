@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -52,6 +53,10 @@ import chat.papo.mobile.resources.about_update_available
 import chat.papo.mobile.resources.account_blocked_users
 import chat.papo.mobile.resources.account_change_password
 import chat.papo.mobile.resources.account_devices
+import chat.papo.mobile.resources.account_delete
+import chat.papo.mobile.resources.account_delete_body
+import chat.papo.mobile.resources.account_delete_confirm
+import chat.papo.mobile.resources.account_delete_title
 import chat.papo.mobile.resources.account_remove
 import chat.papo.mobile.resources.account_remove_body
 import chat.papo.mobile.resources.account_remove_confirm
@@ -78,6 +83,7 @@ import chat.papo.mobile.resources.settings_password_summary
 import chat.papo.mobile.resources.settings_privacy
 import chat.papo.mobile.resources.settings_privacy_summary
 import chat.papo.mobile.resources.settings_profile
+import chat.papo.mobile.resources.settings_delete_summary
 import chat.papo.mobile.resources.settings_remove_summary
 import chat.papo.mobile.resources.settings_server_info
 import chat.papo.mobile.resources.settings_server_theme
@@ -238,6 +244,7 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
     val accounts by session.accounts.accounts.collectAsStateWithLifecycle()
     val sessions by session.accounts.sessionMap.collectAsStateWithLifecycle()
     var confirmRemove by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // As áreas seguem as permissões com a tela aberta: perdida a última, a entrada some da lista.
     val areas = rememberAdminAreas(sessions[accountId])
     val account = accounts.firstOrNull { it.id == accountId } ?: return
@@ -256,6 +263,7 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
             hasSession = sessions[accountId] != null,
             expired = account.sessionExpired,
             administers = areas.isNotEmpty(),
+            signedOut = account.signedOut,
         ).forEach { entry ->
             when (entry) {
                 ServerEntry.Profile -> SettingsItem(
@@ -320,6 +328,13 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
                     { confirmRemove = true },
                     danger = true,
                 )
+                ServerEntry.Delete -> SettingsItem(
+                    Icons.Filled.Delete,
+                    stringResource(Res.string.account_delete),
+                    stringResource(Res.string.settings_delete_summary),
+                    { confirmDelete = true },
+                    danger = true,
+                )
             }
         }
     }
@@ -332,6 +347,21 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
             onDismiss = { confirmRemove = false },
             onConfirm = {
                 confirmRemove = false
+                nav.back()
+                // O servidor fica na lista: a tela principal mostra que a pessoa saiu e oferece entrar de novo.
+                session.accounts.signOutInBackground(account.id)
+            },
+        )
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = stringResource(Res.string.account_delete_title, account.handle),
+            body = stringResource(Res.string.account_delete_body),
+            confirm = stringResource(Res.string.account_delete_confirm),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
                 nav.back()
                 session.accounts.removeInBackground(account.id)
             },

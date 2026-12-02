@@ -910,6 +910,22 @@ class ChatStore(
         markRead(channelId, messageId, last.last_message_at)
     }
 
+    /**
+     * Marca como lidas as conversas [ids] desta conta, canais ou conversas diretas, até a última mensagem de cada uma, sem
+     * abri-las: o "Marcar como lido" do servidor inteiro (o toque longo no ícone dele). Não há pedido que leia tudo de uma
+     * vez, então vai um `PUT /channels/{id}/read` por conversa, um de cada vez, no ritmo do servidor. A primeira falha para o
+     * resto e chega a quem chamou, sem repetir nada (regra 15): as que já foram marcadas ficam marcadas.
+     */
+    suspend fun markAllRead(ids: Collection<String>) {
+        for (id in ids) {
+            val (messageId, at) = withContext(io) {
+                q.selectChannel(id).executeAsOneOrNull()?.let { it.last_message_id to it.last_message_at }
+                    ?: q.selectDm(id).executeAsOneOrNull()?.let { it.last_message_id to it.last_message_at }
+            } ?: continue
+            markRead(id, messageId ?: continue, at)
+        }
+    }
+
     /** O aparelho já conhece [id] como canal ou conversa direta desta conta. Lê o banco (sem rede nem a lista em memória). */
     suspend fun hasConversation(id: String): Boolean = withContext(io) {
         q.selectChannel(id).executeAsOneOrNull() != null || q.selectDm(id).executeAsOneOrNull() != null

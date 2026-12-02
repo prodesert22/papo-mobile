@@ -109,6 +109,7 @@ class AccountManager(
 
     private val pendingLabels = MutableStateFlow<Map<String, String>>(emptyMap())
     private val pendingColors = MutableStateFlow<Map<String, Int?>>(emptyMap())
+    private val pendingOrder = MutableStateFlow<List<String>?>(null)
     private val appearanceWake = Channel<Unit>(Channel.CONFLATED)
     private val appearanceWriter = Mutex()
 
@@ -146,7 +147,8 @@ class AccountManager(
 
     suspend fun load() = mutex.withLock {
         val stored = store.all()
-        sessions.value = stored.associate { (account, cookie) -> account.id to createSession(account, cookie) }
+        // Conta de que a pessoa saiu não tem sessão: nada dela fica no aparelho até entrar de novo.
+        sessions.value = stored.filterNot { it.first.signedOut }.associate { (account, cookie) -> account.id to createSession(account, cookie) }
         if (stored.none { it.first.id == _activeId.value }) select(stored.firstOrNull()?.first?.id)
         _loaded.value = true
     }
@@ -211,10 +213,12 @@ class AccountManager(
     private suspend fun writePendingAppearance() = appearanceWriter.withLock {
         val labels = pendingLabels.getAndUpdate { emptyMap() }
         val colors = pendingColors.getAndUpdate { emptyMap() }
+        val order = pendingOrder.getAndUpdate { null }
         // Uma gravação começada termina mesmo que o escopo seja cancelado: o que foi digitado não se perde.
         withContext(NonCancellable) {
             labels.forEach { (id, label) -> store.setLabel(id, label) }
             colors.forEach { (id, color) -> store.setColor(id, color) }
+            order?.let { store.reorder(it) }
         }
     }
 
@@ -272,15 +276,49 @@ class AccountManager(
         session.client.cookies.set(null)
     }
 
-    /** Sai da conta no servidor (melhor esforço) e apaga tudo o que é dela no aparelho. */
+    /** Sai da conta no servidor (melhor esforço), apaga tudo o que é dela no aparelho e tira o servidor da lista ("Apagar"). */
     suspend fun remove(accountId: String) = mutex.withLock {
         pendingLabels.update { it - accountId }
         pendingColors.update { it - accountId }
+        leave(accountId) { store.delete(accountId) }
+        if (_activeId.value == accountId) select(store.all().firstOrNull()?.first?.id)
+    }
+
+    /**
+     * Sai da conta no servidor (melhor esforço) e apaga o que é dela no aparelho (mensagens, mídia, notificações e o cache
+     * delas), como [remove], mas o servidor continua na lista ("Sair"): a linha do registro fica, sem o cookie e marcada como
+     * [Account.signedOut], com o rótulo e a cor, para a pessoa entrar de novo por ela. Uma conta de que já saiu não muda.
+     */
+    suspend fun signOut(accountId: String) = mutex.withLock {
+        val account = store.get(accountId) ?: return@withLock
+        if (account.signedOut) return@withLock
+        leave(accountId) { store.setSignedOut(accountId) }
+    }
+
+    /** Remove a conta sem prender quem chamou (a tela já saiu). */
+    fun removeInBackground(accountId: String) {
+        scope.launch { runCatching { remove(accountId) } }
+    }
+
+    /** Sai da conta sem prender quem chamou; ela fica na lista. */
+    fun signOutInBackground(accountId: String) {
+        scope.launch { runCatching { signOut(accountId) } }
+    }
+
+    /**
+     * O que [remove] e [signOut] têm em comum: tira o aparelho do push e sai no servidor, fecha a sessão e apaga o que a conta
+     * guardou no aparelho. [record] muda o registro (apaga a linha ou a marca como saída) antes de os dados locais saírem.
+     * Quem chama segura [mutex].
+     */
+    private suspend fun leave(accountId: String, record: suspend () -> Unit) {
+        _securityAlerts.update { it - accountId }
         val session = sessions.value[accountId]
         if (session != null) {
             // Antes de sair: sem o cookie o servidor não reconheceria quem pede para tirar o aparelho.
             session.push?.unregister()
             runCatching { session.auth.logout() }
+            // Daqui em diante uma renovação que ainda estava no ar não grava o cookie dela no registro.
+            (session.client.cookies as? StoredCookie)?.retire()
             session.close()
             sessions.value = sessions.value - accountId
             // O servidor guarda o token por servidor inteiro: o que tirei pode ter sido o registro de outra conta daqui.
@@ -289,7 +327,7 @@ class AccountManager(
         // Com ou sem sessão: as notificações e os canais do sistema são desta conta e não podem sobrar (regra 4).
         notifications?.notifier?.removeAccount(accountId)
         withContext(NonCancellable) {
-            store.delete(accountId)
+            record()
             withContext(dispatchers.io) { deleteLocalData(accountId) }
             // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
             try {
@@ -300,12 +338,15 @@ class AccountManager(
                 // o cache já se apaga sozinho se não abre
             }
         }
-        if (_activeId.value == accountId) select(store.all().firstOrNull()?.first?.id)
     }
 
-    /** Remove a conta sem prender quem chamou (a tela já saiu). */
-    fun removeInBackground(accountId: String) {
-        scope.launch { runCatching { remove(accountId) } }
+    /**
+     * Muda a ordem dos servidores na lista para a de [ids] (o arrastar no trilho). Volta na hora; o mesmo escritor do rótulo
+     * e da cor grava a ordem mais nova, para duas mudanças seguidas não terminarem fora de ordem.
+     */
+    fun reorder(ids: List<String>) {
+        pendingOrder.value = ids
+        appearanceWake.trySend(Unit)
     }
 
     fun close() {
@@ -364,14 +405,30 @@ class AccountManager(
         override fun write(line: String) = target.write("[$mark] $line")
     }
 
-    /** Cookie de uma conta: valor em memória, gravado no registro cifrado a cada mudança. */
+    /**
+     * Cookie de uma conta: valor em memória, gravado no registro cifrado a cada mudança. Depois de [retire] (a conta saiu)
+     * não grava mais: uma renovação que terminasse depois traria de volta, no registro, a sessão de que a pessoa saiu.
+     */
     private inner class StoredCookie(private val accountId: String, private var value: String?) : AuthCookieStore {
+        private val writing = Mutex()
+        private var retired = false
+
         override fun get(): String? = value
 
         override suspend fun set(cookie: String?) {
-            if (cookie == value) return
-            value = cookie
-            withContext(NonCancellable) { store.setCookie(accountId, cookie) }
+            writing.withLock {
+                if (retired || cookie == value) return
+                value = cookie
+                withContext(NonCancellable) { store.setCookie(accountId, cookie) }
+            }
+        }
+
+        /** Espera a gravação em andamento terminar e recusa as próximas. */
+        suspend fun retire() {
+            writing.withLock {
+                retired = true
+                value = null
+            }
         }
     }
 
