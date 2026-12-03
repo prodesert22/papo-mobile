@@ -586,7 +586,7 @@ class NotificationDispatcher(
         val update = NotificationCacheUpdate(
             server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image, info.serverUrl),
             conversations = mapOf(conversationId to CachedConversationInput(conversation.kind, conversation.title, conversation.peerId)),
-            authors = lines.mapNotNull(::cachedAuthorOf).distinctBy { it.key },
+            authors = lines.mapNotNull { cachedAuthorOf(it, conversationId) }.distinctBy { it.key },
         )
         scope.launch {
             try {
@@ -603,10 +603,10 @@ class NotificationDispatcher(
      * Quem escreveu [line], como o cache o guarda. O título de um push é o nome de usuário (ou o nome do webhook), não o nome de
      * exibição que a linha mostra: sem o nome de usuário conhecido, o autor não entra.
      */
-    private fun cachedAuthorOf(line: NotificationLine): CachedAuthorInput? {
+    private fun cachedAuthorOf(line: NotificationLine, conversationId: String): CachedAuthorInput? {
         val key = line.authorKey?.takeUnless { line.fromMe } ?: return null
         val pushName = if (key.startsWith("u:")) directory.username(key.removePrefix("u:")) else line.author
-        return pushName?.let { CachedAuthorInput(key, it, line.author, line.avatar?.image) }
+        return pushName?.let { CachedAuthorInput(key, it, line.author, line.avatar?.image, conversationId) }
     }
 
     /** Chame no escopo da sessão (a mesma thread do resto): as ações mexem no que o despachante guarda. */

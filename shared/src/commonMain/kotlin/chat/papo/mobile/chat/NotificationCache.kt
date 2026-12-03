@@ -76,8 +76,9 @@ class CachedConversationInput(val kind: ConversationKind, val name: String, val 
 /**
  * Quem escreve. [key] é o [authorKeyOf] (`u:<usuário>` ou `w:<webhook>/<nome>`); [pushName] é o nome que o servidor põe no título
  * do push (o nome de usuário, ou o nome que o webhook diz ser); [displayName] é como o app o mostra. [image] é a original.
+ * [channelId] é o canal em que o autor escreveu; só vale para um webhook (ver [CachedAuthor.channelId]).
  */
-class CachedAuthorInput(val key: String, val pushName: String, val displayName: String, val image: ByteArray?)
+class CachedAuthorInput(val key: String, val pushName: String, val displayName: String, val image: ByteArray?, val channelId: String? = null)
 
 /**
  * Uma entrega ao cache. Com [replaceConversations] a lista de [conversations] é a lista inteira da conta e troca a anterior (a
@@ -120,6 +121,11 @@ data class CachedAuthor(
     val image: CachedImage? = null,
     /** Quando o app viu este autor pela última vez (milissegundos); define quem sai primeiro quando o cache enche. */
     val seenAt: Long,
+    /**
+     * O canal em que este webhook escreveu por último; nulo para um usuário e num arquivo de antes dele. A ponte do Discord cria um
+     * webhook por pessoa em cada canal, todos com o nome dela: num push que não diz o webhook, é o canal que separa.
+     */
+    val channelId: String? = null,
 )
 
 /** O que o cache sabe de uma conta; nada aqui vale para outra. */
@@ -263,11 +269,24 @@ class NotificationCache(
                 else -> {
                     val name = notificationName(title, "")
                     val named = account.authors.entries.filter { name.isNotEmpty() && it.value.pushName == name }
-                    named.singleOrNull()?.toPair() ?: (null to null)
+                    authorNamed(named, channelId)?.toPair() ?: (null to null)
                 }
             }
             CachedPush(accountId, server, all.size > 1, conversation, key, author, peer)
         }
+    }
+
+    /**
+     * O autor de [named] (os do cache com o nome do título do push) que escreveu um push de [channelId] que não diz quem foi: o único
+     * com esse nome; senão o webhook com esse nome que escreveu neste canal; senão, se todos são webhooks (a mesma pessoa, que a
+     * ponte do Discord põe num webhook por canal), o visto por último que tem foto. Nulo se nada disso desempata (um usuário e um
+     * webhook com o mesmo nome).
+     */
+    private fun authorNamed(named: List<Map.Entry<String, CachedAuthor>>, channelId: String): Map.Entry<String, CachedAuthor>? {
+        if (named.size <= 1) return named.singleOrNull()
+        named.filter { it.key.startsWith(WEBHOOK_PREFIX) && it.value.channelId == channelId }.singleOrNull()?.let { return it }
+        if (!named.all { it.key.startsWith(WEBHOOK_PREFIX) }) return null
+        return named.filter { it.value.image != null }.maxByOrNull { it.value.seenAt }
     }
 
     /** O que o cache tem agora, para os testes conferirem os limites. */
@@ -320,13 +339,13 @@ class NotificationCache(
         val pushName = found.author?.pushName ?: push.title
         val displayName = found.author?.displayName ?: if (isPeer) found.conversation.name else push.text.author
         try {
-            update(found.accountId, NotificationCacheUpdate(authors = listOf(CachedAuthorInput(key, pushName, displayName, image))))
+            update(found.accountId, NotificationCacheUpdate(authors = listOf(CachedAuthorInput(key, pushName, displayName, image, push.channelId))))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // Não guardou: esta notificação sai com a imagem mesmo assim, e o próximo push a pede de novo (no ritmo de [avatars]).
         }
-        val author = CachedAuthor(pushName, displayName, CachedImage(image, stampOf(image)), nowMillis())
+        val author = CachedAuthor(pushName, displayName, CachedImage(image, stampOf(image)), nowMillis(), push.channelId.takeIf { key.startsWith(WEBHOOK_PREFIX) })
         return CachedPush(
             accountId = found.accountId,
             server = found.server,
@@ -418,9 +437,12 @@ class NotificationCache(
             // Os nomes de usuário são únicos no servidor: quem tinha este nome e outra chave o largou (trocou de nome).
             if (input.key.startsWith(USER_PREFIX)) merged.entries.removeAll { it.key != input.key && it.key.startsWith(USER_PREFIX) && it.value.pushName == pushName }
             // Entregar o mesmo autor de novo não grava nada, a não ser de tempos em tempos, para ele não parecer esquecido.
-            val unchanged = before != null && before.pushName == pushName && before.displayName == displayName && before.image == image
+            // Só um webhook guarda o canal (a ponte cria um por canal); um usuário escreve em todos, e regravaria a cada um.
+            val channelId = if (input.key.startsWith(WEBHOOK_PREFIX)) input.channelId ?: before?.channelId else null
+            val unchanged = before != null && before.pushName == pushName && before.displayName == displayName && before.image == image &&
+                before.channelId == channelId
             val seenAt = if (before != null && unchanged && now - before.seenAt < TOUCH_AFTER_MILLIS) before.seenAt else now
-            merged[input.key] = CachedAuthor(pushName, displayName, image, seenAt)
+            merged[input.key] = CachedAuthor(pushName, displayName, image, seenAt, channelId)
         }
         return merged
     }

@@ -501,7 +501,10 @@ release notes in [releases/](../releases/) describe each version's changes.
   cache has no picture of that person or webhook yet, the app fetches their
   public picture from the server (the same one anyone can open, without your
   session) or from an allowed avatar site, and keeps it in the cache: a new
-  webhook shows its picture from its first push. Hiding the notification
+  webhook shows its picture from its first push. A push that only names its
+  author is matched by that name; when several webhooks share it, as the
+  Discord bridge does with one webhook per person in each channel, the channel
+  of the push decides. Hiding the notification
   content turns the cache off and erases it. A message without text says what it brings
   ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
   embed's title). A photo, GIF or video shows its picture in the notification:

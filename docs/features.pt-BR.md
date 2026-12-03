@@ -503,7 +503,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   cache ainda não tem a foto dessa pessoa ou desse webhook, o app busca a foto
   pública dela no servidor (a mesma que qualquer um abre, sem a sua sessão) ou
   num site de avatares permitido, e a guarda no cache: um webhook novo aparece
-  com a foto desde o primeiro push. Ocultar o conteúdo das notificações desliga
+  com a foto desde o primeiro push. Um push que só diz o nome do autor é achado
+  por esse nome; quando vários webhooks o têm, como a ponte do Discord faz com
+  um webhook por pessoa em cada canal, decide o canal do push. Ocultar o conteúdo das notificações desliga
   e apaga o cache. Uma mensagem sem texto diz o que ela
   traz ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 nome do arquivo", "📷 3
   fotos" ou o título do embed). Uma foto, GIF ou vídeo mostra a imagem na

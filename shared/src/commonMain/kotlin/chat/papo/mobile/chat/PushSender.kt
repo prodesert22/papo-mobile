@@ -371,7 +371,7 @@ class PushSenderResolver(
         val update = NotificationCacheUpdate(
             server = CachedServerInput(conversation.info.serverName, conversation.info.username, conversation.info.serverIcon?.image, conversation.info.serverUrl),
             conversations = mapOf(push.channelId to CachedConversationInput(conversation.kind, conversation.name, conversation.peerId)),
-            authors = listOfNotNull(key?.let { CachedAuthorInput(it, push.title, detail.line.author, detail.line.avatar?.image) }),
+            authors = listOfNotNull(key?.let { CachedAuthorInput(it, push.title, detail.line.author, detail.line.avatar?.image, push.channelId) }),
         )
         scope.launch {
             optional { memory.update(conversation.accountId, update) }

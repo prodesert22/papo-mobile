@@ -194,6 +194,60 @@ class NotificationCacheTest {
     }
 
     @Test
+    fun aMesmaPessoaDaPontePorWebhooksDeCanaisDiferentesEAchadaPeloCanalDoPush() = runTest {
+        // A ponte do Discord cria um webhook por pessoa em cada canal, todos com o nome dela.
+        val cache = cache()
+        cache.update(
+            "conta-a",
+            NotificationCacheUpdate(
+                server = server(),
+                conversations = mapOf(canal to channel(), outroCanal to channel("outro")),
+                authors = listOf(
+                    CachedAuthorInput("w:wh-1/ProDesert22", "ProDesert22", "ProDesert22", fotoDaAna, canal),
+                    CachedAuthorInput("w:wh-2/ProDesert22", "ProDesert22", "ProDesert22", fotoDaBia, outroCanal),
+                ),
+            ),
+        )
+
+        assertEquals("w:wh-1/ProDesert22", assertNotNull(cache.lookup(canal, "ProDesert22")).authorKey)
+        assertEquals("w:wh-2/ProDesert22", assertNotNull(cache.lookup(outroCanal, "ProDesert22")).authorKey)
+    }
+
+    @Test
+    fun webhooksDeMesmoNomeSemCanalGuardadoUsamOVistoPorUltimoComFoto() = runTest {
+        // Um arquivo de antes do canal: as entradas não dizem onde o webhook escreveu.
+        val cache = cache()
+        cache.fill()
+        cache.update("conta-a", NotificationCacheUpdate(authors = listOf(CachedAuthorInput("w:wh-1/Pro", "Pro", "Pro", fotoDaAna))))
+        now += 1_000
+        cache.update("conta-a", NotificationCacheUpdate(authors = listOf(CachedAuthorInput("w:wh-2/Pro", "Pro", "Pro", null))))
+        now += 1_000
+        cache.update("conta-a", NotificationCacheUpdate(authors = listOf(CachedAuthorInput("w:wh-3/Pro", "Pro", "Pro", fotoDaBia))))
+
+        val found = assertNotNull(cache.lookup(canal, "Pro"))
+
+        assertEquals("w:wh-3/Pro", found.authorKey)
+        assertNotNull(found.author?.image)
+    }
+
+    @Test
+    fun oCanalSoFicaGuardadoNumWebhook() = runTest {
+        val cache = cache()
+        cache.update(
+            "conta-a",
+            NotificationCacheUpdate(
+                server = server(),
+                conversations = mapOf(canal to channel()),
+                authors = listOf(CachedAuthorInput("u:$ana", "ana", "Ana", null, canal), CachedAuthorInput("w:wh-1/Pro", "Pro", "Pro", null, canal)),
+            ),
+        )
+
+        val authors = cache.snapshot().getValue("conta-a").authors
+        assertNull(authors.getValue("u:$ana").channelId)
+        assertEquals(canal, authors.getValue("w:wh-1/Pro").channelId)
+    }
+
+    @Test
     fun usuarioEWebhookComOMesmoNomeNaoSaoEscolhidosPeloNome() = runTest {
         val cache = cache()
         cache.fill()
