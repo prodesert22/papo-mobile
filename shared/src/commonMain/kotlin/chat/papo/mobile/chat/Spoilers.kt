@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
 
 /** O que cerca um spoiler no texto da mensagem: `||texto||`. */
@@ -65,3 +66,9 @@ fun EmbedDto.previewsHiddenLink(hidden: Set<String>): Boolean {
     val address = url?.trimEnd('/') ?: return false
     return hidden.any { it.trimEnd('/') == address }
 }
+
+/**
+ * O nome do anexo numa prévia de texto (resposta, última mensagem, busca): o [AttachmentDto.displayName], ou, num spoiler, a
+ * máscara ([Markdown.SPOILER_MASK]), porque o nome também diz o que o anexo esconde.
+ */
+fun AttachmentDto.previewName(): String = if (isSpoiler) Markdown.SPOILER_MASK else displayName

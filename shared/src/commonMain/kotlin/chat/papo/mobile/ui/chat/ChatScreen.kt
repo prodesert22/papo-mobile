@@ -160,6 +160,7 @@ import chat.papo.mobile.chat.isSpoilered
 import chat.papo.mobile.chat.mentionQueryAt
 import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
+import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.suggestMentions
 import chat.papo.mobile.chat.toggleSpoiler
 import chat.papo.mobile.core.dayKey
@@ -920,6 +921,7 @@ fun ChatScreen(
                 onPickMention = viewModel::pickMention,
                 onAddFiles = viewModel::addFiles,
                 onRemoveFile = viewModel::removeFile,
+                onToggleSpoiler = viewModel::toggleSpoiler,
                 onCompressVideos = viewModel::compressVideos,
                 onCancelCompression = viewModel::cancelCompression,
                 onCancelCompressions = viewModel::cancelCompressions,
@@ -961,12 +963,12 @@ fun ChatScreen(
             onShowReactors = { message.reactions.firstOrNull()?.let { reactorsOf = ReactorsRequest(message.id, it) } },
             videos = message.attachments.filter(::isSavableVideo),
             onSaveVideo = { attachment ->
-                transfers.start("save:${message.id}:${attachment.id}", attachment.fileName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
+                transfers.start("save:${message.id}:${attachment.id}", attachment.displayName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
                     saveAttachment(filePlatform, session, message.id, attachment, onProgress)
                 }
             },
             onShareVideo = { attachment ->
-                transfers.start("share:${message.id}:${attachment.id}", attachment.fileName, done = null, failed = Res.string.viewer_share_failed) { onProgress ->
+                transfers.start("share:${message.id}:${attachment.id}", attachment.displayName, done = null, failed = Res.string.viewer_share_failed) { onProgress ->
                     shareAttachment(filePlatform, session, message.id, attachment, onProgress)
                 }
             },
@@ -1021,7 +1023,9 @@ fun ChatScreen(
     }
     viewing?.let { current ->
         // Sem a mensagem (apagada, ou ainda carregando depois de girar) o visualizador não aparece.
-        byId[current.messageId]?.let { message -> MediaViewer(session, message, current) { viewing = null } }
+        byId[current.messageId]?.let { message ->
+            MediaViewer(session, message, current, shownSpoilers = viewModel.spoilers.filesOf(message.id)) { viewing = null }
+        }
     }
     previewing?.let { file -> PendingImageViewer(file) { previewing = null } }
     playing?.let { current ->
@@ -1317,6 +1321,7 @@ private fun Composer(
     onPickMention: (username: String, userId: String) -> Unit,
     onAddFiles: (List<OutgoingFile>) -> Unit,
     onRemoveFile: (OutgoingFile) -> Unit,
+    onToggleSpoiler: (OutgoingFile) -> Unit,
     onCompressVideos: (List<OutgoingFile>, CompressionTarget) -> Unit,
     onCancelCompression: (OutgoingFile) -> Unit,
     onCancelCompressions: () -> Unit,
@@ -1542,7 +1547,7 @@ private fun Composer(
                 cancelAll = onCancelCompressions,
                 restore = onRestoreVideo,
             )
-            AttachmentTray(state.files, state.compressions, compression, onRemoveFile, onPreviewFile)
+            AttachmentTray(state.files, state.compressions, compression, onRemoveFile, onPreviewFile, state.spoilerFiles, onToggleSpoiler)
 
             // Com uma gravação de voz desta conversa, a barra dela toma o lugar do campo de texto.
             // Só o fato de haver gravação aqui recompõe o compositor; o tempo que corre fica dentro da barra.
@@ -1873,7 +1878,7 @@ private fun MessageActionsSheet(
             }
             // Um par por vídeo; com mais de um, o nome do arquivo diz qual é.
             for (video in videos) {
-                val suffix = if (videos.size > 1) " · ${video.fileName}" else ""
+                val suffix = if (videos.size > 1) " · ${video.displayName}" else ""
                 SheetAction(Icons.Filled.Download, stringResource(Res.string.msg_save_video) + suffix) { onSaveVideo(video); onDismiss() }
                 SheetAction(Icons.Filled.Share, stringResource(Res.string.msg_share_video) + suffix) { onShareVideo(video); onDismiss() }
             }
@@ -1971,7 +1976,7 @@ private fun PinnedSheet(session: AccountSession, pinned: List<Message>, users: M
                                 session, message.content, users, serverEmojis.idByName,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 4,
-                                fallback = message.attachments.firstOrNull()?.fileName.orEmpty(),
+                                fallback = message.attachments.firstOrNull()?.previewName().orEmpty(),
                             )
                         }
                     }

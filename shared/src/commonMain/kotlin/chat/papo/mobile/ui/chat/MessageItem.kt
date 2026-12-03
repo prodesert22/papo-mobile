@@ -95,6 +95,7 @@ import chat.papo.mobile.chat.TextSpan
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.hidesDestination
+import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.previewPieces
 import chat.papo.mobile.chat.previewsHiddenLink
 import chat.papo.mobile.core.formatTime
@@ -587,7 +588,7 @@ internal fun MessageItem(
                 }
                 message.attachments.forEach { attachment ->
                     Spacer(Modifier.height(6.dp))
-                    MessageAttachment(session, message, attachment, onOpenImage, videos)
+                    MessageAttachment(session, message, attachment, onOpenImage, videos, spoilers)
                 }
                 val hiddenLinks = remember(message.content, revealedText, message.embeds.isEmpty()) {
                     if (message.embeds.isEmpty()) emptySet() else Markdown.hiddenLinks(message.content, revealedText)
@@ -868,7 +869,7 @@ private fun ReplyPreview(
                 style = style,
                 color = color,
                 prefix = "$name: ",
-                fallback = replied.attachments.firstOrNull()?.fileName.orEmpty(),
+                fallback = replied.attachments.firstOrNull()?.previewName().orEmpty(),
             )
         } else {
             Text(

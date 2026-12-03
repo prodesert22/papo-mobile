@@ -281,6 +281,10 @@
     <string name="chat_today">Hoy</string>
     <string name="chat_yesterday">Ayer</string>
     <string name="chat_sensitive">Contenido sensible. Toca para ver.</string>
+    <string name="chat_spoiler_cover">Spoiler. Toca para ver.</string>
+    <string name="attach_spoiler_mark">Marcar como spoiler</string>
+    <string name="attach_spoiler_unmark">Quitar la marca de spoiler</string>
+    <string name="attach_spoiler_badge">Spoiler</string>
     <string name="chat_pinned">Mensajes fijados</string>
     <string name="chat_pinned_empty">No hay nada fijado en este canal.</string>
     <string name="chat_pinned_filter">Filtrar fijados</string>

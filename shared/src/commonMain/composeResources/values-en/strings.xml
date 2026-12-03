@@ -281,6 +281,10 @@
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
     <string name="chat_sensitive">Sensitive content. Tap to view.</string>
+    <string name="chat_spoiler_cover">Spoiler. Tap to view.</string>
+    <string name="attach_spoiler_mark">Mark as spoiler</string>
+    <string name="attach_spoiler_unmark">Remove spoiler mark</string>
+    <string name="attach_spoiler_badge">Spoiler</string>
     <string name="chat_pinned">Pinned messages</string>
     <string name="chat_pinned_empty">Nothing pinned in this channel.</string>
     <string name="chat_pinned_filter">Filter pinned</string>

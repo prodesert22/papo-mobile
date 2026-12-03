@@ -799,9 +799,18 @@ class ChatStore(
     /** Leva ao banco a fila de envio que ainda espera gravação; a sessão chama antes de fechar o banco ([Outbox.flush]). */
     suspend fun flushOutbox() = queue.flush()
 
-    /** Põe a mensagem na fila de envio do canal, que segue mesmo se a tela sair. Devolve o id local dela. */
-    fun enqueue(channelId: String, content: String, replyTo: String?, files: List<OutgoingFile>, embeds: List<OutgoingEmbed> = emptyList()): String =
-        queue.enqueue(channelId, content, replyTo, files, embeds)
+    /**
+     * Põe a mensagem na fila de envio do canal, que segue mesmo se a tela sair. Devolve o id local dela. [spoilers] são as
+     * posições de [files] marcadas como spoiler.
+     */
+    fun enqueue(
+        channelId: String,
+        content: String,
+        replyTo: String?,
+        files: List<OutgoingFile>,
+        embeds: List<OutgoingEmbed> = emptyList(),
+        spoilers: Set<Int> = emptySet(),
+    ): String = queue.enqueue(channelId, content, replyTo, files, embeds, spoilers)
 
     /** Manda de novo o que falhou. Uma mensagem incerta só vai com [confirmedDuplicate]: ela pode sair duplicada. */
     fun retry(localId: String, confirmedDuplicate: Boolean = false): Boolean = queue.retry(localId, confirmedDuplicate)
@@ -811,7 +820,7 @@ class ChatStore(
 
     private suspend fun deliver(message: PendingMessage, onProgress: (sent: Long, total: Long?) -> Unit) {
         val sent = reportingForbidden {
-            api.sendMessage(message.channelId, message.content, message.replyToId, message.files, onProgress, message.embeds)
+            api.sendMessage(message.channelId, message.content, message.replyToId, message.files, onProgress, message.embeds, message.spoilers)
         }
         retention.recentConversations()
         val away = storing(listOf(sent.id)) {
@@ -1398,7 +1407,7 @@ class ChatStore(
         val ACTIVITY_THROTTLE = 15.seconds
 
         fun preview(content: String?, attachments: List<AttachmentDto>): String =
-            content?.takeIf { it.isNotBlank() } ?: if (attachments.isNotEmpty()) "📎 ${attachments.first().fileName}" else ""
+            content?.takeIf { it.isNotBlank() } ?: if (attachments.isNotEmpty()) "📎 ${attachments.first().previewName()}" else ""
 
         fun microsOf(iso: String): Long {
             val instant = parseInstant(iso) ?: return 0

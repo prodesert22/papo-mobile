@@ -68,7 +68,8 @@ sealed interface PendingStatus {
  * Uma mensagem em saída. [content] já vem aparado e com as menções no formato do servidor.
  * [progress] vai de 0 a 1 enquanto ela sai com anexos; null quando não há o que medir (sem anexos,
  * ou com algum de tamanho desconhecido: a tela mostra uma barra indeterminada). [embeds] são os embeds customizados
- * que saem com ela; uma mensagem só de embed tem [content] vazio.
+ * que saem com ela; uma mensagem só de embed tem [content] vazio. [spoilers] são as posições de [files] que o remetente marcou como
+ * spoiler. Só a memória as guarda: os arquivos não vão para o disco ([OutboxStore]), então nem o que os marca.
  */
 data class PendingMessage(
     val localId: String,
@@ -80,6 +81,7 @@ data class PendingMessage(
     val status: PendingStatus = PendingStatus.Queued,
     val progress: Float? = null,
     val embeds: List<OutgoingEmbed> = emptyList(),
+    val spoilers: Set<Int> = emptySet(),
 ) {
     /** Pode já existir no servidor sem o app saber: é a única que uma mensagem recebida pode confirmar. */
     internal val mayExist: Boolean get() = status == PendingStatus.Sending || status == PendingStatus.Uncertain
@@ -225,9 +227,10 @@ class Outbox(
         replyToId: String?,
         files: List<OutgoingFile>,
         embeds: List<OutgoingEmbed> = emptyList(),
+        spoilers: Set<Int> = emptySet(),
     ): String {
         // Aleatório: o id também vai para o disco, e um contador que recomeça a cada sessão repetiria os de antes.
-        val entry = PendingMessage("local-${Uuid.random()}", channelId, content.trim(), replyToId, files, now(), embeds = embeds)
+        val entry = PendingMessage("local-${Uuid.random()}", channelId, content.trim(), replyToId, files, now(), embeds = embeds, spoilers = spoilers)
         _pending.update { it + entry }
         persist()
         pump(channelId)

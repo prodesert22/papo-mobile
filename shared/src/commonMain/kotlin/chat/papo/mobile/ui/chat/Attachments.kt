@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -68,6 +69,7 @@ import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.attachment_blocked
 import chat.papo.mobile.resources.attachment_gif_badge
 import chat.papo.mobile.resources.chat_sensitive
+import chat.papo.mobile.resources.chat_spoiler_cover
 import chat.papo.mobile.resources.msg_download
 import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -85,7 +87,8 @@ import org.jetbrains.compose.resources.stringResource
  * Um anexo da [message]: imagem com miniatura (um GIF anima), áudio que o player toca (cartão com ▶ e barra de busca), vídeo
  * que o player toca (cartão com ▶) ou, para o resto, o cartão de arquivo com **Baixar**. O áudio vem antes do vídeo, como no
  * web: uma gravação de voz que o servidor farejou como `video/webm` é um áudio. Um anexo que a moderação bloqueou
- * ([ModerationView.Blocked]) vira o aviso e nada é pedido ao servidor.
+ * ([ModerationView.Blocked]) vira o aviso e nada é pedido ao servidor. Um spoiler ([AttachmentDto.isSpoiler]) fica
+ * coberto ([SpoilerCover]) até o toque, qualquer que seja o tipo, e só então aparece como o anexo que é.
  */
 @Composable
 internal fun MessageAttachment(
@@ -94,9 +97,15 @@ internal fun MessageAttachment(
     attachment: AttachmentDto,
     onOpenImage: (AttachmentDto) -> Unit,
     videos: VideoHost,
+    spoilers: SpoilerReveals,
 ) {
     if (moderationView(attachment.moderationStatus) == ModerationView.Blocked) {
         BlockedAttachment()
+        return
+    }
+    // Um anexo de spoiler fica coberto, sem pedir nada ao servidor, até o toque; o que foi mostrado segue mostrado ao rolar.
+    if (attachment.isSpoiler && attachment.id !in spoilers.filesOf(message.id)) {
+        SpoilerCover(attachment) { spoilers.revealFile(message.id, attachment.id) }
         return
     }
     // Sem motor de áudio na plataforma o áudio cai no cartão de arquivo.
@@ -110,6 +119,36 @@ internal fun MessageAttachment(
         audio != null && audioMedia != null -> AudioAttachment(session, message, attachment, audioMedia, audio)
         video != null -> VideoAttachment(session, message.id, attachment, video, videos)
         else -> FileAttachment(session, attachment)
+    }
+}
+
+/**
+ * O lugar de um anexo de spoiler até o toque, com o aspecto do anexo sensível escondido: o olho cortado e o aviso. Imagem e vídeo
+ * ocupam o quadro que o anexo teria (pelas medidas dele); áudio e arquivo, a linha de um cartão de arquivo. Nada do anexo
+ * é pedido nem desenhado (nem a miniatura, nem o nome do arquivo) antes de [onShow].
+ */
+@Composable
+private fun SpoilerCover(attachment: AttachmentDto, onShow: () -> Unit) {
+    val label = stringResource(Res.string.chat_spoiler_cover)
+    val visual = attachment.isImage || attachment.isVideo
+    val shape = RoundedCornerShape(12.dp)
+    val base = Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(role = Role.Button, onClick = onShow)
+    if (visual) {
+        val ratio = aspectOrNull(attachment.thumbnailWidth, attachment.thumbnailHeight) ?: aspectOrNull(attachment.width, attachment.height)
+            ?: if (attachment.isVideo) 16f / 9f else 4f / 3f
+        Box(base.widthIn(max = 280.dp).heightIn(max = 320.dp).aspectRatio(ratio), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
+                Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    } else {
+        Row(base.widthIn(max = 320.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -207,13 +246,13 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            image != null -> Image(image.rememberedPainter(), attachment.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             blocked -> AutoDownloadPlaceholder(attachment.sizeBytes)
             // Conferindo se já está no aparelho: o quadro fica vazio por um instante.
             thumbnailLoad == null && thumbnailCached == null -> Unit
             thumbnailLoad == PainterLoad.Loading -> LoadingImage()
             // Não veio: o quadro fica com o ícone, e o toque ainda abre a tela cheia, que tenta o original.
-            else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Icon(Icons.Filled.Image, contentDescription = attachment.displayName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (isGif) GifBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
     }
@@ -306,13 +345,13 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            image != null -> Image(image.rememberedPainter(), attachment.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            image != null -> Image(image.rememberedPainter(), attachment.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             blocked -> AutoDownloadPlaceholder(attachment.sizeBytes)
             // Conferindo se o original já está no aparelho: o quadro fica vazio por um instante.
             wanted && !fetches && cached == null -> Unit
             // Só gira o que está vindo da rede; a imagem grande que só abre no toque fica com o ícone.
             fetches && load == OriginalLoad.Loading -> LoadingImage()
-            else -> Icon(Icons.Filled.Image, contentDescription = attachment.fileName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Icon(Icons.Filled.Image, contentDescription = attachment.displayName, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -354,7 +393,7 @@ internal fun FileAttachment(session: AccountSession, attachment: AttachmentDto) 
         Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f, fill = false)) {
-            Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(attachment.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(
                 formatBytes(attachment.sizeBytes),
                 style = MaterialTheme.typography.labelSmall,
@@ -376,5 +415,5 @@ internal fun FileAttachment(session: AccountSession, attachment: AttachmentDto) 
  */
 internal fun isSavableVideo(attachment: AttachmentDto): Boolean =
     attachment.mimeType.substringBefore(';').trim().lowercase().startsWith("video/") &&
-        !isAudioAttachment(attachment.mimeType, attachment.fileName) &&
+        !isAudioAttachment(attachment.mimeType, attachment.displayName) &&
         moderationView(attachment.moderationStatus) != ModerationView.Blocked

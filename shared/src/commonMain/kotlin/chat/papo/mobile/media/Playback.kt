@@ -34,7 +34,7 @@ fun playableAttachment(server: ServerUrl, attachment: AttachmentDto): PlayableMe
         key = "attachment:${attachment.id}",
         url = server.endpoint("/attachments/${attachment.id}"),
         mimeType = attachment.mimeType,
-        title = attachment.fileName,
+        title = attachment.displayName,
         width = attachment.width,
         height = attachment.height,
     )

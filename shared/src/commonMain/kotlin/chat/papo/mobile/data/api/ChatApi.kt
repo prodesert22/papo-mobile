@@ -175,6 +175,10 @@ class ChatApi(private val client: PapoClient) {
      * [embeds] vão no campo `embeds`, um array JSON em texto ([encodeEmbeds]). O servidor lê `attachment_name` de um embed
      * entre os arquivos do campo `attachments`, pelo nome do arquivo (e deixa de mostrá-lo como anexo): por isso os
      * [OutgoingEmbed.files] seguem no mesmo campo, depois de [files].
+     *
+     * [spoilers] são as posições (a partir de zero) de [files] que o remetente marcou como spoiler: vão no campo
+     * `spoiler_attachments`, um array JSON de índices em texto (omitido sem nenhum), e o nome do arquivo sai com o [SPOILER_PREFIX],
+     * como o Discord marca, para valer também num servidor que ainda não lê o campo. Uma posição que não é de [files] é ignorada.
      */
     suspend fun sendMessage(
         channelId: String,
@@ -183,8 +187,10 @@ class ChatApi(private val client: PapoClient) {
         files: List<OutgoingFile>,
         onProgress: ((sent: Long, total: Long?) -> Unit)? = null,
         embeds: List<OutgoingEmbed> = emptyList(),
+        spoilers: Set<Int> = emptySet(),
     ): MessageDto {
         val opened = OpenedFiles()
+        val spoilerIndexes = spoilers.filter { it in files.indices }.sorted()
         try {
             val sent: MessageDto = http.submitFormWithBinaryData(
                 url = path("/messages"),
@@ -193,13 +199,15 @@ class ChatApi(private val client: PapoClient) {
                     if (content.isNotEmpty()) append("content", content)
                     replyTo?.let { append("reply_to", it) }
                     if (embeds.isNotEmpty()) append("embeds", encodeEmbeds(embeds.map { it.input }))
-                    (files + embeds.flatMap { it.files }).forEach { file ->
+                    if (spoilerIndexes.isNotEmpty()) append("spoiler_attachments", spoilerIndexes.joinToString(",", "[", "]"))
+                    (files + embeds.flatMap { it.files }).forEachIndexed { index, file ->
+                        val name = if (index in spoilerIndexes) spoilerFileName(file.name) else file.name
                         append(
                             "attachments",
                             ChannelProvider(file.size) { opened.open(file) },
                             Headers.build {
                                 append(HttpHeaders.ContentType, file.mimeType)
-                                append(HttpHeaders.ContentDisposition, "filename=\"${file.name.replace("\"", "")}\"")
+                                append(HttpHeaders.ContentDisposition, "filename=\"${name.replace("\"", "")}\"")
                             },
                         )
                     }

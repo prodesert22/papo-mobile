@@ -13,11 +13,19 @@ import androidx.compose.runtime.setValue
 @Stable
 class SpoilerReveals {
     private var text by mutableStateOf<Map<String, Set<Int>>>(emptyMap())
+    private var files by mutableStateOf<Map<String, Set<String>>>(emptyMap())
 
     /** Os números ([chat.papo.mobile.chat.TextSpan.spoiler]) dos spoilers de texto já mostrados da mensagem [messageId]. */
     fun textOf(messageId: String): Set<Int> = text[messageId].orEmpty()
 
     fun revealText(messageId: String, spoiler: Int) {
         text = text + (messageId to textOf(messageId) + spoiler)
+    }
+
+    /** Os ids dos anexos marcados como spoiler que já foram mostrados da mensagem [messageId]. */
+    fun filesOf(messageId: String): Set<String> = files[messageId].orEmpty()
+
+    fun revealFile(messageId: String, attachmentId: String) {
+        files = files + (messageId to filesOf(messageId) + attachmentId)
     }
 }

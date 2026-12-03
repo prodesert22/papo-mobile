@@ -216,8 +216,14 @@ internal class ViewingMedia(
  * sobrou nenhum), ele também se fecha.
  */
 @Composable
-internal fun MediaViewer(session: AccountSession, message: Message, viewing: ViewingMedia, onDismiss: () -> Unit) {
-    val shown = remember(message, viewing.openedKey) { viewerItems(session.client.server, message, viewing.openedKey) }
+internal fun MediaViewer(
+    session: AccountSession,
+    message: Message,
+    viewing: ViewingMedia,
+    shownSpoilers: Set<String> = emptySet(),
+    onDismiss: () -> Unit,
+) {
+    val shown = remember(message, viewing.openedKey, shownSpoilers) { viewerItems(session.client.server, message, viewing.openedKey, shownSpoilers) }
     val items = shown.items
     // Nada a mostrar (o anexo foi bloqueado, ou a mensagem perdeu os anexos): o visualizador se fecha.
     if (items.isEmpty()) {
@@ -496,14 +502,14 @@ private suspend fun exportFile(
     onProgress: (received: Long, total: Long?) -> Unit,
 ): ExportFile? = when (item) {
     is ViewerItem.Image -> originalBytes(session, messageId, item.attachment.id, item.attachment.withKnownSize(onProgress))
-        ?.let { ExportFile(item.attachment.fileName, item.attachment.mimeType, it) }
+        ?.let { ExportFile(item.attachment.displayName, item.attachment.mimeType, it) }
     is ViewerItem.EmbedImage -> embedImageBytes(session, item.embed.id)?.let { bytes ->
         val file = embedImageFile(item.embed, bytes)
         ExportFile(file.fileName, file.mimeType, bytes)
     }
     // O vídeo vem inteiro do servidor, como o Baixar do cartão de arquivo, e só vai para a memória: sem cópia no cache nem em disco.
     is ViewerItem.Video ->
-        ExportFile(item.attachment.fileName, item.attachment.mimeType, attachmentBytes(session, messageId, item.attachment, onProgress))
+        ExportFile(item.attachment.displayName, item.attachment.mimeType, attachmentBytes(session, messageId, item.attachment, onProgress))
 }
 
 /** A imagem do embed [embedId], do cache cifrado da conta (o cartão a pôs lá) ou, se saiu dele, do servidor. */
@@ -575,7 +581,7 @@ private fun MessageImagePage(session: AccountSession, messageId: String, attachm
     } else {
         null
     }
-    ImagePage(load, attachment.fileName, preview)
+    ImagePage(load, attachment.displayName, preview)
 }
 
 /** A página da imagem de um embed: a que o servidor serve em `GET /embeds/{id}`, a mesma do cartão, até [VIEWER_IMAGE_PX]; um GIF anima. */
