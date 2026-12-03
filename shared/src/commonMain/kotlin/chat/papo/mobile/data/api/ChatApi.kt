@@ -178,7 +178,8 @@ class ChatApi(private val client: PapoClient) {
      *
      * [spoilers] são as posições (a partir de zero) de [files] que o remetente marcou como spoiler: vão no campo
      * `spoiler_attachments`, um array JSON de índices em texto (omitido sem nenhum), e o nome do arquivo sai com o [SPOILER_PREFIX],
-     * como o Discord marca, para valer também num servidor que ainda não lê o campo. Uma posição que não é de [files] é ignorada.
+     * como o Discord marca, para valer também num servidor que ainda não lê o campo. Um arquivo de [files] que não foi marcado
+     * sai sem esse prefixo, que o faria spoiler mesmo assim. Uma posição que não é de [files] é ignorada.
      */
     suspend fun sendMessage(
         channelId: String,
@@ -201,7 +202,12 @@ class ChatApi(private val client: PapoClient) {
                     if (embeds.isNotEmpty()) append("embeds", encodeEmbeds(embeds.map { it.input }))
                     if (spoilerIndexes.isNotEmpty()) append("spoiler_attachments", spoilerIndexes.joinToString(",", "[", "]"))
                     (files + embeds.flatMap { it.files }).forEachIndexed { index, file ->
-                        val name = if (index in spoilerIndexes) spoilerFileName(file.name) else file.name
+                        val name = when {
+                            index in spoilerIndexes -> spoilerFileName(file.name)
+                            // Os arquivos dos embeds ficam como estão: o servidor os acha pelo nome.
+                            index < files.size -> file.name.removePrefix(SPOILER_PREFIX).ifEmpty { file.name }
+                            else -> file.name
+                        }
                         append(
                             "attachments",
                             ChannelProvider(file.size) { opened.open(file) },

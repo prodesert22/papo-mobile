@@ -290,6 +290,8 @@ private fun InboxRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (item.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
+                    // O servidor corta o texto da linha em 512 caracteres: o `||` do fim de um spoiler pode ter ficado de fora.
+                    cut = true,
                 )
             }
         }

@@ -60,8 +60,8 @@ sealed interface MarkdownBlock {
  * Tabelas ficam como texto. O que não fecha vira texto literal, como no Markdown.
  *
  * Além disso, os spoilers: `||texto||` (que pode ter outro Markdown e várias linhas) e o rótulo `spoiler:` seguido de espaço,
- * no começo da mensagem ou depois de um espaço, com ou sem ênfase (`**spoiler:**`, como a ponte do Discord escreve), que
- * esconde tudo o que vem depois dele até o fim. O spoiler não é do Markdown do servidor: é só como o app mostra o texto,
+ * que esconde tudo o que vem depois dele até o fim: sem ênfase só no começo da mensagem, com ênfase (`**spoiler:**`, como a
+ * ponte do Discord escreve) também depois de um espaço. O spoiler não é do Markdown do servidor: é só como o app mostra o texto,
  * que continua o mesmo no servidor, na cópia e na edição ([TextSpan.spoiler]).
  */
 object Markdown {
@@ -87,9 +87,12 @@ object Markdown {
     private val rule = Regex("""^ {0,3}(?:(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})$""")
     private val setextUnderline = Regex("""^ {0,3}(?:=+|-+)[ \t]*$""")
 
-    /** O texto sem a estrutura de blocos: listas e réguas ficam como o autor digitou. */
-    fun parse(content: String): List<TextSpan> {
-        val marked = withSpoilerMarks(content)
+    /**
+     * O texto sem a estrutura de blocos: listas e réguas ficam como o autor digitou. [cut] é para o texto que o servidor
+     * corta (o da caixa de notificações, do `new_notification` e do push, ver [withSpoilerMarks]).
+     */
+    fun parse(content: String, cut: Boolean = false): List<TextSpan> {
+        val marked = withSpoilerMarks(content, cut)
         val paragraph = Scanner(structured = false).scan(logicalLines(marked)).firstOrNull() as? MarkdownBlock.Paragraph
         val spans = paragraph?.spans.orEmpty()
         return if (marked == content) spans else SpoilerAssigner().assignSpans(spans)
@@ -125,10 +128,11 @@ object Markdown {
 
     /**
      * [content] com cada spoiler trocado por [mask]: o texto de uma prévia, de uma notificação ou de um resultado de busca,
-     * que não pode mostrar o que o spoiler esconde. O resto fica como foi escrito (a marcação e as menções também).
+     * que não pode mostrar o que o spoiler esconde. O resto fica como foi escrito (a marcação e as menções também). [cut] é
+     * para o texto que o servidor corta ([withSpoilerMarks]).
      */
-    fun maskSpoilers(content: String, mask: String = SPOILER_MASK): String {
-        val marked = withSpoilerMarks(content)
+    fun maskSpoilers(content: String, mask: String = SPOILER_MASK, cut: Boolean = false): String {
+        val marked = withSpoilerMarks(content, cut)
         if (marked == content) return content
         val out = StringBuilder(marked.length)
         var depth = 0
@@ -427,9 +431,10 @@ object Markdown {
     private const val SPOILER_LABEL = "spoiler:"
 
     /**
-     * O rótulo `spoiler:` que esconde o resto da mensagem: no começo do texto ou depois de um espaço, em maiúsculas ou
-     * minúsculas, com ou sem ênfase em volta (`**spoiler:**`, `*spoiler:*`, `__spoiler:__`: é assim que a ponte do Discord
-     * escreve o `||texto||` de lá), seguido de espaço e de algo mais. O grupo 1 é a ênfase, se há.
+     * O rótulo `spoiler:` que esconde o resto da mensagem, em maiúsculas ou minúsculas, com ou sem ênfase em volta
+     * (`**spoiler:**`, `*spoiler:*`, `__spoiler:__`: é assim que a ponte do Discord escreve o `||texto||` de lá), seguido de
+     * espaço e de algo mais. O grupo 1 é a ênfase, se há. Acha também o rótulo sem ênfase depois de um espaço, mas ele só vale
+     * no começo da mensagem ([labelEdits]): no meio de uma frase ("sem spoiler: o filme é ótimo") é só texto.
      */
     private val spoilerLabel = Regex("""(?<!\S)(?:(\*\*|__|\*|_)$SPOILER_LABEL\1|$SPOILER_LABEL)\s+(?=\S)""", RegexOption.IGNORE_CASE)
 
@@ -444,8 +449,11 @@ object Markdown {
      * um rótulo `spoiler:` ([spoilerLabel]), o resto da mensagem depois dele. Nada muda sem spoiler. O rótulo some, como no
      * Discord, e o marcador do fim vem antes do espaço que sobra no final. Quem chama compara com o original para
      * saber se há o que atribuir.
+     *
+     * Com [cut], o texto é um que o servidor corta em 512 caracteres sem avisar (a linha da caixa de notificações, o
+     * `new_notification` e o push): o `||` do fim de um spoiler pode ter ficado de fora, então um `||` sem par esconde até o fim.
      */
-    private fun withSpoilerMarks(content: String): String {
+    private fun withSpoilerMarks(content: String, cut: Boolean = false): String {
         // Um marcador que já viesse no texto seria lido como spoiler: vira o caractere de substituição.
         val safe = if (SPOILER_OPEN in content || SPOILER_CLOSE in content) {
             content.replace(SPOILER_OPEN, '�').replace(SPOILER_CLOSE, '�')
@@ -455,11 +463,12 @@ object Markdown {
         val pipes = "||" in safe
         if (!pipes && !safe.contains(SPOILER_LABEL, ignoreCase = true)) return safe
         val literal = literalMask(safe)
-        val pairs = if (pipes) spoilerPairs(safe, literal) else emptyList()
+        val pairs = if (pipes) spoilerPairs(safe, literal, cut) else emptyList()
         val edits = ArrayList<MarkEdit>()
         for (pair in pairs) {
             edits += MarkEdit(pair.first, 2, SPOILER_OPEN)
-            edits += MarkEdit(pair.last, 2, SPOILER_CLOSE)
+            // Um par sem o `||` do fim (só com [cut]) fecha no fim do texto.
+            edits += MarkEdit(pair.last, if (pair.last < safe.length) 2 else 0, SPOILER_CLOSE)
         }
         labelEdits(safe, literal, pairs, edits)
         if (edits.isEmpty()) return safe
@@ -475,14 +484,16 @@ object Markdown {
 
     /**
      * Junta em [edits] a abertura e o fim do spoiler do primeiro rótulo `spoiler:` que vale: fora de código, de link e de endereço
-     * e do que o `\` protege ([literal]), e fora de um spoiler de `||` ([pairs]), onde ele é só texto. Os `||` depois dele ficam
+     * e do que o `\` protege ([literal]), e fora de um spoiler de `||` ([pairs]), onde ele é só texto. Sem ênfase, só no começo
+     * da mensagem. Os `||` depois dele ficam
      * dentro do spoiler dele, que é um só. Com uma quebra no espaço do rótulo, o spoiler abre antes dela: o marcador no começo
      * da linha de baixo faria a primeira linha de uma lista deixar de ser item.
      */
     private fun labelEdits(text: String, literal: BooleanArray, pairs: List<IntRange>, edits: MutableList<MarkEdit>) {
         val label = spoilerLabel.findAll(text).firstOrNull { match ->
             val at = match.range.first
-            !literal[at] && pairs.none { at > it.first && at < it.last }
+            val emphasized = match.groups[1] != null
+            !literal[at] && pairs.none { at > it.first && at < it.last } && (emphasized || text.substring(0, at).isBlank())
         } ?: return
         val labelEnd = label.range.first + (label.groups[1]?.value.orEmpty().length * 2) + SPOILER_LABEL.length
         val opens = if ('\n' in text.substring(labelEnd, label.range.last + 1)) labelEnd else label.range.last + 1
@@ -513,9 +524,10 @@ object Markdown {
 
     /**
      * Os pares de `||` de [text] que cercam algo que não é só espaço, cada um de onde abre até onde fecha (a posição dos
-     * dois `||`). Fora do que é [literal]. Um `||` que não fecha, ou que fecha sobre nada (`||||`), fica como texto.
+     * dois `||`). Fora do que é [literal]. Um `||` que não fecha, ou que fecha sobre nada (`||||`), fica como texto; com [cut]
+     * ([withSpoilerMarks]), o que não fecha vai até o fim, que fica no lugar do `||` do fim.
      */
-    private fun spoilerPairs(text: String, literal: BooleanArray): List<IntRange> {
+    private fun spoilerPairs(text: String, literal: BooleanArray, cut: Boolean): List<IntRange> {
         fun pipesAt(at: Int) = text.startsWith("||", at) && !literal[at] && !literal[at + 1]
         val pairs = ArrayList<IntRange>()
         var i = 0
@@ -526,7 +538,10 @@ object Markdown {
             }
             var close = i + 2
             while (close < text.length && !pipesAt(close)) close++
-            if (close >= text.length) break
+            if (close >= text.length) {
+                if (cut && text.substring(i + 2).isNotBlank()) pairs += i..text.length
+                break
+            }
             if (text.substring(i + 2, close).isBlank()) {
                 i = close
                 continue
@@ -541,15 +556,29 @@ object Markdown {
      * Dá o número do spoiler aos trechos entre um [SPOILER_OPEN] e o [SPOILER_CLOSE] dele, na ordem do texto, e tira os
      * marcadores (um trecho que os tem é cortado neles). Um spoiler dentro de outro (o do rótulo `spoiler:` com `||` no
      * resto) vale como um só, o de fora. Uma instância por mensagem: o número segue de um bloco para o outro.
+     *
+     * Um spoiler que abre numa linha sem mais nada (o rótulo `spoiler:` seguido de quebra, ver [labelEdits]) não deixa uma
+     * linha vazia: a quebra logo depois da abertura sai, e um parágrafo que só tinha marcadores some.
      */
     private class SpoilerAssigner {
         private var depth = 0
         private var next = 0
         private var current = 0
 
-        fun assignBlocks(blocks: List<MarkdownBlock>): List<MarkdownBlock> = blocks.map { block ->
+        /** Nada visível desde o começo da linha. */
+        private var lineStart = true
+
+        /** O spoiler acabou de abrir no começo de uma linha: uma quebra logo depois sai. */
+        private var dropBreak = false
+
+        fun assignBlocks(blocks: List<MarkdownBlock>): List<MarkdownBlock> = blocks.mapNotNull { block ->
+            lineStart = true
+            dropBreak = false
             when (block) {
-                is MarkdownBlock.Paragraph -> block.copy(spans = assignSpans(block.spans))
+                is MarkdownBlock.Paragraph -> {
+                    val spans = assignSpans(block.spans)
+                    if (spans.isEmpty() && block.spans.isNotEmpty()) null else block.copy(spans = spans)
+                }
                 is MarkdownBlock.ListItem -> block.copy(spans = assignSpans(block.spans))
                 MarkdownBlock.Rule -> block
             }
@@ -561,12 +590,24 @@ object Markdown {
                 var from = 0
                 for (at in span.text.indices) {
                     val c = span.text[at]
-                    if (c != SPOILER_OPEN && c != SPOILER_CLOSE) continue
+                    if (dropBreak) {
+                        dropBreak = false
+                        if (c == '\n') {
+                            add(out, span, from, at)
+                            from = at + 1
+                            continue
+                        }
+                    }
+                    if (c != SPOILER_OPEN && c != SPOILER_CLOSE) {
+                        lineStart = c == '\n'
+                        continue
+                    }
                     add(out, span, from, at)
                     if (c == SPOILER_CLOSE) {
                         if (depth > 0) depth--
                     } else if (depth++ == 0) {
                         current = next++
+                        dropBreak = lineStart
                     }
                     from = at + 1
                 }

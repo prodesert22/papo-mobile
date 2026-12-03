@@ -18,7 +18,8 @@ private val whitespace = Regex("""\s+""")
  * foi enviado ([attachmentLabel]: "📷 Foto", "🎤 Mensagem de voz", "📄 nome.pdf"); um anexo que o servidor marcou como sensível ou
  * bloqueou é só "Anexo". Sem texto nem anexo a mensagem só pode ter embed (o `message` do tempo real não traz embeds, que chegam
  * depois no `message_embeds_update`): vale o título do primeiro ([embedLabel]), ou "Embed". Nunca devolve um texto vazio.
- * Um spoiler vira [Markdown.SPOILER_MASK]: a notificação não mostra o que ele esconde.
+ * Um spoiler vira [Markdown.SPOILER_MASK]: a notificação não mostra o que ele esconde. [cut] diz que [content] é um texto que o
+ * servidor corta em 512 caracteres (o do push): um `||` sem par esconde até o fim, porque o do fim pode ter ficado de fora.
  */
 fun notificationText(
     content: String?,
@@ -26,9 +27,10 @@ fun notificationText(
     embeds: List<EmbedDto>,
     nameOf: (String) -> String?,
     texts: NotificationTexts,
+    cut: Boolean = false,
 ): String {
     var previous: Int? = null
-    val plain = Markdown.parse(content.orEmpty()).joinToString("") { span ->
+    val plain = Markdown.parse(content.orEmpty(), cut).joinToString("") { span ->
         val mentioned = span.mentionUserId
         val spoiler = span.spoiler
         val shown = when {
@@ -57,10 +59,11 @@ private fun embedText(text: String?): String? = text?.let { ellipsize(clean(it),
 /**
  * O texto que o servidor montou para um push, como está, limpo como o texto de uma mensagem (uma linha, sem controle, cortado
  * em [MAX_TEXT]), para o app sem sessão: sem os nomes da conta não há como desfazer a marcação nem as menções. [fallback] se não sobra nada.
- * Um spoiler vira [Markdown.SPOILER_MASK], como em [notificationText].
+ * Um spoiler vira [Markdown.SPOILER_MASK], como em [notificationText]; o servidor corta o texto em 512 caracteres, então um `||`
+ * sem par esconde até o fim.
  */
 fun notificationPreview(text: String?, fallback: String): String =
-    text?.let { ellipsize(clean(Markdown.maskSpoilers(it)), MAX_TEXT) }?.takeIf { it.isNotEmpty() } ?: fallback
+    text?.let { ellipsize(clean(Markdown.maskSpoilers(it, cut = true)), MAX_TEXT) }?.takeIf { it.isNotEmpty() } ?: fallback
 
 /** O nome de quem escreveu, limpo como o texto, ou [fallback] se não sobra nada. */
 fun notificationName(name: String?, fallback: String): String =

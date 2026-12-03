@@ -201,8 +201,7 @@ class MarkdownSpoilerTest {
         val blocks = Markdown.blocks("spoiler:\n- a\n- b")
         assertEquals(
             listOf(
-                // A linha do rótulo fica vazia: o spoiler abre nela, e o primeiro item continua item.
-                MarkdownBlock.Paragraph(emptyList()),
+                // O spoiler abre na linha do rótulo, que some sem deixar uma linha vazia, e o primeiro item continua item.
                 MarkdownBlock.ListItem(0, "•", listOf(TextSpan("a", spoiler = 0))),
                 MarkdownBlock.ListItem(0, "•", listOf(TextSpan("b", spoiler = 0))),
             ),
@@ -244,11 +243,63 @@ class MarkdownSpoilerTest {
     }
 
     @Test
-    fun rotuloDepoisDeUmSpoilerDeBarrasEscondeOResto() {
+    fun rotuloComEnfaseDepoisDeUmSpoilerDeBarrasEscondeOResto() {
         assertEquals(
             listOf(TextSpan("a", spoiler = 0), TextSpan(" "), TextSpan("b", spoiler = 1)),
-            p("||a|| spoiler: b"),
+            p("||a|| **spoiler:** b"),
         )
+    }
+
+    @Test
+    fun rotuloSemEnfaseSoValeNoComecoDaMensagem() {
+        // "sem spoiler:" no meio de uma frase é só texto.
+        assertEquals(listOf(TextSpan("Sem spoiler: o filme é ótimo")), p("Sem spoiler: o filme é ótimo"))
+        assertEquals(listOf(TextSpan("a", spoiler = 0), TextSpan(" spoiler: b")), p("||a|| spoiler: b"))
+        assertEquals("Sem spoiler: o filme", mask("Sem spoiler: o filme"))
+        // Espaço antes do rótulo ainda é o começo da mensagem.
+        assertEquals(listOf(TextSpan("  "), TextSpan("fim", spoiler = 0)), p("  spoiler: fim"))
+    }
+
+    @Test
+    fun rotuloSeguidoDeQuebraNaoDeixaLinhaVazia() {
+        assertEquals(listOf(TextSpan("texto\nmais", spoiler = 0)), p("spoiler:\ntexto\nmais"))
+        assertEquals(
+            listOf(MarkdownBlock.Paragraph(listOf(TextSpan("texto", spoiler = 0)))),
+            Markdown.blocks("**spoiler:**\ntexto"),
+        )
+        // No meio de uma linha, a quebra depois do rótulo fica: o spoiler começa na linha de baixo.
+        assertEquals(listOf(TextSpan("antes "), TextSpan("\nfim", spoiler = 0)), p("antes **spoiler:**\nfim"))
+    }
+
+    @Test
+    fun linhaEmBrancoDeVerdadeContinua() {
+        // Com o spoiler, as linhas são as mesmas da mensagem sem ele: só a linha em que o spoiler abre sozinho some.
+        fun shape(blocks: List<MarkdownBlock>) = blocks.map { block ->
+            if (block is MarkdownBlock.Paragraph) block.spans.joinToString("") { it.text } else block.toString()
+        }
+        assertEquals(shape(Markdown.blocks("a\n\nb")), shape(Markdown.blocks("||a||\n\nb")))
+        assertEquals(shape(Markdown.blocks("a\n\n- b")), shape(Markdown.blocks("||a||\n\n- b")))
+    }
+
+    // --- texto que o servidor corta (caixa de notificações, `new_notification`, push)
+
+    @Test
+    fun textoCortadoEscondeDoBarrasSemParAteOFim() {
+        val cut = "olha: ||o assassino é o mord"
+        assertEquals("olha: ▇▇▇", Markdown.maskSpoilers(cut, cut = true))
+        assertEquals(listOf(TextSpan("olha: "), TextSpan("o assassino é o mord", spoiler = 0)), Markdown.parse(cut, cut = true))
+        // Sem o corte, um `||` sem par é texto, como no Discord.
+        assertEquals(cut, Markdown.maskSpoilers(cut))
+    }
+
+    @Test
+    fun textoCortadoComParesFechadosEUmAberto() {
+        assertEquals("a ▇▇▇ b ▇▇▇", Markdown.maskSpoilers("a ||x|| b ||y", cut = true))
+        // `||` no fim, sem nada depois, continua texto.
+        assertEquals("a ||", Markdown.maskSpoilers("a ||", cut = true))
+        assertEquals("a ||  ", Markdown.maskSpoilers("a ||  ", cut = true))
+        // Em código continua texto.
+        assertEquals("`||x`", Markdown.maskSpoilers("`||x`", cut = true))
     }
 
     @Test

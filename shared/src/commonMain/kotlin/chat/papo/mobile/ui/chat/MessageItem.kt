@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
@@ -371,15 +372,16 @@ fun MessagePreviewText(
     maxLines: Int = 1,
     prefix: String = "",
     fallback: String = "",
+    cut: Boolean = false,
 ) {
     // Só o que usa a lista de emojis ou os nomes depende deles: as listas chegam e mudam aos poucos, e cada mudança
     // não refaz as prévias que não têm `:` nem menção.
     val relevantIds = if (':' in content) emojiIds else emptyMap()
     val relevantUsers = if ("@mention(" in content) users else emptyMap()
     val unknownUser = stringResource(Res.string.notif_system_unknown_user)
-    val built = remember(content, prefix, fallback, relevantUsers, relevantIds, unknownUser) {
+    val built = remember(content, prefix, fallback, cut, relevantUsers, relevantIds, unknownUser) {
         val used = LinkedHashSet<String>()
-        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName ?: unknownUser }, prefix, fallback)
+        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName ?: unknownUser }, prefix, fallback, cut)
         buildAnnotatedString { appendEmojiPieces(pieces, used) } to used
     }
     val inlineContent = if (built.second.isEmpty()) emptyMap() else emojiContent(session, built.second, EMOJI_TEXT_PX, animate = false)
@@ -572,11 +574,11 @@ internal fun MessageItem(
                         )
                     }
                 }
-                val revealedText = spoilers.textOf(message.id)
+                val revealedText = spoilers.textOf(message.id, message.content)
                 if (message.content.isNotEmpty()) {
                     MessageBodyText(
                         session, message.content, users, emojiIds, unicodeEmojis, highlightEveryone,
-                        revealed = revealedText, onReveal = { spoilers.revealText(message.id, it) },
+                        revealed = revealedText, onReveal = { spoilers.revealText(message.id, message.content, it) },
                     )
                 }
                 if (message.edited) {
@@ -590,10 +592,14 @@ internal fun MessageItem(
                     Spacer(Modifier.height(6.dp))
                     MessageAttachment(session, message, attachment, onOpenImage, videos, spoilers)
                 }
-                val hiddenLinks = remember(message.content, revealedText, message.embeds.isEmpty()) {
-                    if (message.embeds.isEmpty()) emptySet() else Markdown.hiddenLinks(message.content, revealedText)
+                val links = remember(message.content, revealedText, message.embeds.isEmpty()) {
+                    if (message.embeds.isEmpty()) {
+                        emptySet<String>() to emptyList()
+                    } else {
+                        Markdown.hiddenLinks(message.content, revealedText) to Markdown.linksIn(message.content, revealedText)
+                    }
                 }
-                message.embeds.filterNot { it.previewsHiddenLink(hiddenLinks) }.forEach { embed ->
+                message.embeds.filterNot { it.previewsHiddenLink(links.first, links.second) }.forEach { embed ->
                     Spacer(Modifier.height(6.dp))
                     EmbedCard(session, message.id, embed, users, emojiIds, unicodeEmojis, videos, onOpenEmbedImage)
                 }
@@ -720,7 +726,8 @@ private val SPOILER_INSET = 1.dp
  * O texto de uma parte do corpo. Os spoilers escondidos de [part] levam uma barra arredondada de [barColor] por trás do texto,
  * que é transparente (a barra é o que se vê, o texto não aparece em lugar nenhum), uma por linha que o spoiler ocupa.
  * Para o leitor de tela o spoiler vira a palavra "spoiler" e um toque que o mostra, em vez do texto, e [onReveal] mostra
- * todos os da parte.
+ * todos os da parte. Na folha de seleção ([SelectTextSheet]) a parte fica fora da seleção enquanto tem spoiler escondido: o
+ * texto dele só está transparente, e selecionar e copiar o levaria junto. O toque na barra continua a mostrá-lo.
  */
 @Composable
 private fun SpoilerBody(part: MessagePart.Text, style: TextStyle, inlineContent: Map<String, InlineTextContent>, barColor: Color, onReveal: (Int) -> Unit) {
@@ -732,21 +739,23 @@ private fun SpoilerBody(part: MessagePart.Text, style: TextStyle, inlineContent:
     val word = stringResource(Res.string.msg_spoiler)
     val showLabel = stringResource(Res.string.msg_spoiler_show)
     val spoken = remember(part, word) { spokenText(part.text.text, part.hidden, word) }
-    Text(
-        part.text,
-        modifier = Modifier
-            .drawBehind { layout?.let { drawSpoilerBars(it, part.hidden, barColor, SPOILER_CORNER.toPx(), SPOILER_INSET.toPx()) } }
-            .semantics {
-                contentDescription = spoken
-                onClick(showLabel) {
-                    part.hidden.forEach { onReveal(it.id) }
-                    true
-                }
-            },
-        style = style,
-        inlineContent = inlineContent,
-        onTextLayout = { layout = it },
-    )
+    DisableSelection {
+        Text(
+            part.text,
+            modifier = Modifier
+                .drawBehind { layout?.let { drawSpoilerBars(it, part.hidden, barColor, SPOILER_CORNER.toPx(), SPOILER_INSET.toPx()) } }
+                .semantics {
+                    contentDescription = spoken
+                    onClick(showLabel) {
+                        part.hidden.forEach { onReveal(it.id) }
+                        true
+                    }
+                },
+            style = style,
+            inlineContent = inlineContent,
+            onTextLayout = { layout = it },
+        )
+    }
 }
 
 /** O texto de uma parte como o leitor de tela o lê: cada trecho de [hidden] trocado por [word]. */

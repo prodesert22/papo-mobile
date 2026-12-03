@@ -98,6 +98,15 @@ class SpoilerAttachmentsTest {
     }
 
     @Test
+    fun nomeComOPrefixoSemAMarcaSaiSemOPrefixo() = runTest {
+        // A pessoa tirou a marca de um arquivo que já se chamava `SPOILER_`: ele não sai como spoiler pelo nome.
+        val body = send(listOf(bytesFile("SPOILER_foto.png", "image/png", byteArrayOf(1))), emptySet())
+
+        assertNull(body.part("spoiler_attachments"))
+        assertEquals(listOf("foto.png"), body.filenames())
+    }
+
+    @Test
     fun indiceForaDosArquivosEIgnorado() = runTest {
         val body = send(three(), setOf(1, 7, -1))
 

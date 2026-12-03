@@ -311,11 +311,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   each of its links goes, and a link whose text hides its address asks before
   opening. Messages from the same person within 10 minutes show under one name.
 - Spoilers: text between `||`, as in Discord, or everything after a `spoiler:`
-  label (also `**spoiler:**`, which the Discord bridge writes) shows as a bar
-  until you tap it; the label itself is not shown, as in Discord. Links and
-  mentions inside do nothing while it is hidden, and a link preview waits for
-  its spoiler. Previews, replies, search and the notifications the app builds
-  show `▇▇▇` instead; a push that Android shows by itself, without the app,
+  label at the start of the message (or a `**spoiler:**` label anywhere, which
+  the Discord bridge writes) shows as a bar until you tap it; the label itself
+  is not shown, as in Discord. Links and mentions inside do nothing while it is
+  hidden, hidden text cannot be selected, and while a link is hidden only the
+  previews of the links in view show. Previews, replies, search, the
+  notifications inbox and the notifications the app builds show `▇▇▇` instead,
+  also when the server cut the text (512 characters) before the spoiler's end; a push that Android shows by itself, without the app,
   shows what the server sent. Other Papo clients may show the `||` as text.
 - Formatting while writing: with text selected, a bar below the message box
   adds or removes spoiler, bold, italic, strikethrough, code, code block, quote,
@@ -323,7 +325,9 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Spoiler attachments: the eye on a file in the message box marks it as a
   spoiler, and received ones stay covered until you tap them. A file whose name
   starts with `SPOILER_`, Discord's convention, counts as a spoiler too, and the
-  prefix is not shown. Marking needs a server that accepts
+  prefix is not shown; such a file starts marked in the message box, and
+  unmarking it sends it without the prefix. The message menu offers to save or
+  share a spoiler video only once it is uncovered. Marking needs a server that accepts
   `spoiler_attachments`; on an older one the file still goes with the
   `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields

@@ -27,6 +27,7 @@ import chat.papo.mobile.chat.toOutgoing
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.OutgoingEmbed
 import chat.papo.mobile.data.api.OutgoingFile
+import chat.papo.mobile.data.api.SPOILER_PREFIX
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.CameraProblem
@@ -380,7 +381,8 @@ class ChatViewModel(
     /**
      * Põe os arquivos escolhidos no compositor, um a um e na ordem: o que respeita os limites de uma mensagem entra, o
      * que não respeita fica de fora e o primeiro motivo vira [ChatUiState.attachProblem]. O texto e o que já estava
-     * anexado ficam como estavam.
+     * anexado ficam como estavam. Um arquivo cujo nome já começa com [SPOILER_PREFIX] entra marcado como spoiler, que é o que
+     * esse nome quer dizer: o olho da bandeja mostra o que vai ser enviado.
      */
     fun addFiles(picked: List<OutgoingFile>) = _state.update { state ->
         var accepted = state.files
@@ -390,7 +392,8 @@ class ChatViewModel(
             val refused = checkAddition(candidate)
             if (refused == null) accepted = candidate else if (problem == null) problem = refused
         }
-        state.copy(files = accepted, attachProblem = problem)
+        val named = (accepted - state.files.toSet()).filter { it.name.startsWith(SPOILER_PREFIX) }
+        state.copy(files = accepted, spoilerFiles = state.spoilerFiles + named, attachProblem = problem)
     }
 
     /**

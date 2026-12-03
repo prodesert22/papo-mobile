@@ -942,7 +942,7 @@ fun ChatScreen(
             users = users,
             offer = messageActionOffer(access, message, session.userId),
             pinned = isPinned,
-            revealed = viewModel.spoilers.textOf(message.id),
+            revealed = viewModel.spoilers.textOf(message.id, message.content),
             onDismiss = { actionsFor = null },
             onReact = { emojiId, unicode -> viewModel.react(message, emojiId, unicode) },
             onMoreReactions = {
@@ -955,7 +955,10 @@ fun ChatScreen(
             onTogglePin = { viewModel.setPinned(message, !isPinned) },
             onSelectText = { selecting = message },
             onShowReactors = { message.reactions.firstOrNull()?.let { reactorsOf = ReactorsRequest(message.id, it) } },
-            videos = message.attachments.filter(::isSavableVideo),
+            // Um vídeo com spoiler ainda coberto não entra: o menu diria o nome dele e deixaria salvar ou compartilhar sem mostrá-lo.
+            videos = message.attachments.filter { attachment ->
+                isSavableVideo(attachment) && (!attachment.isSpoiler || attachment.id in viewModel.spoilers.filesOf(message.id))
+            },
             onSaveVideo = { attachment ->
                 transfers.start("save:${message.id}:${attachment.id}", attachment.displayName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
                     saveAttachment(filePlatform, session, message.id, attachment, onProgress)
@@ -976,8 +979,8 @@ fun ChatScreen(
             emojiIds = serverEmojis.idByName,
             unicodeEmojis = unicodeEmojis,
             highlightEveryone = authorCanEveryone(permissions, message.authorId, message.webhookId),
-            revealed = viewModel.spoilers.textOf(message.id),
-            onReveal = { viewModel.spoilers.revealText(message.id, it) },
+            revealed = viewModel.spoilers.textOf(message.id, message.content),
+            onReveal = { viewModel.spoilers.revealText(message.id, message.content, it) },
             onDismiss = { selecting = null },
         )
     }

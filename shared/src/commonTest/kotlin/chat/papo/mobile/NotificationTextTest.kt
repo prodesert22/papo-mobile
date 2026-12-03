@@ -57,6 +57,18 @@ class NotificationTextTest {
     }
 
     @Test
+    fun textoDoServidorCortadoNoMeioDoSpoilerNaoMostraOQueEleEscondia() {
+        // O servidor corta o texto do push em 512 caracteres: o `||` do fim ficou de fora.
+        assertEquals("olha ▇▇▇", notificationPreview("olha ||o assassino é o mord", "reserva"))
+        assertEquals(
+            "olha ▇▇▇",
+            notificationText("olha ||o assassino é o mord", emptyList(), emptyList(), { null }, texts, cut = true),
+        )
+        // Uma mensagem inteira com `||` sem par mostra as barras, como no chat.
+        assertEquals("a || b", text("a || b"))
+    }
+
+    @Test
     fun marcacaoDoMarkdownSai() {
         assertEquals("negrito itálico riscado código", text("**negrito** *itálico* ~~riscado~~ `código`"))
     }

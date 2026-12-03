@@ -155,39 +155,65 @@ class SpoilerBodyTest {
     @Test
     fun spoilerMostradoFicaMostradoSoNaMensagemDele() {
         val reveals = SpoilerReveals()
-        assertTrue(reveals.textOf("m1").isEmpty())
-        reveals.revealText("m1", 0)
-        reveals.revealText("m1", 2)
-        reveals.revealText("m2", 0)
-        assertEquals(setOf(0, 2), reveals.textOf("m1"))
-        assertEquals(setOf(0), reveals.textOf("m2"))
-        assertTrue(reveals.textOf("m3").isEmpty())
+        assertTrue(reveals.textOf("m1", "t").isEmpty())
+        reveals.revealText("m1", "t", 0)
+        reveals.revealText("m1", "t", 2)
+        reveals.revealText("m2", "t", 0)
+        assertEquals(setOf(0, 2), reveals.textOf("m1", "t"))
+        assertEquals(setOf(0), reveals.textOf("m2", "t"))
+        assertTrue(reveals.textOf("m3", "t").isEmpty())
     }
 
     @Test
     fun mostrarDeNovoUmSpoilerNaoMudaNada() {
         val reveals = SpoilerReveals()
-        reveals.revealText("m1", 1)
-        reveals.revealText("m1", 1)
-        assertEquals(setOf(1), reveals.textOf("m1"))
+        reveals.revealText("m1", "t", 1)
+        reveals.revealText("m1", "t", 1)
+        assertEquals(setOf(1), reveals.textOf("m1", "t"))
+    }
+
+    @Test
+    fun mensagemEditadaEscondeDeNovoOsSpoilers() {
+        val reveals = SpoilerReveals()
+        reveals.revealText("m1", "||a|| texto", 0)
+        // A edição pôs outro spoiler na posição 0: ele não aparece mostrado.
+        assertTrue(reveals.textOf("m1", "||novo segredo|| ||a||").isEmpty())
+        // Mostrar no texto novo esquece o do antigo.
+        reveals.revealText("m1", "||novo segredo|| ||a||", 1)
+        assertEquals(setOf(1), reveals.textOf("m1", "||novo segredo|| ||a||"))
+        assertTrue(reveals.textOf("m1", "||a|| texto").isEmpty())
     }
 
     // --- a prévia de um link dentro de spoiler
 
-    private fun embed(url: String?) = EmbedDto(id = "e1", url = url)
+    private fun embed(url: String?, source: String? = null) = EmbedDto(id = "e1", url = url, sourceType = source)
 
     @Test
     fun previaDeLinkEscondidoEsperaOSpoiler() {
         val hidden = setOf("https://a.test/x")
-        assertTrue(embed("https://a.test/x").previewsHiddenLink(hidden))
-        // A barra no fim do endereço não faz diferença.
-        assertTrue(embed("https://a.test/x/").previewsHiddenLink(hidden))
-        assertFalse(embed("https://b.test").previewsHiddenLink(hidden))
+        assertTrue(embed("https://a.test/x").previewsHiddenLink(hidden, emptyList()))
+        // A barra no fim do endereço, o `www.` e as maiúsculas do servidor não fazem diferença.
+        assertTrue(embed("https://a.test/x/").previewsHiddenLink(hidden, emptyList()))
+        assertTrue(embed("https://WWW.A.test/x").previewsHiddenLink(hidden, emptyList()))
+        // Um embed que a mensagem mandou, de outro endereço, aparece.
+        assertFalse(embed("https://b.test", "custom").previewsHiddenLink(hidden, emptyList()))
+    }
+
+    @Test
+    fun previaDeLinkComOEnderecoDaPaginaEsperaSeNaoBateComUmLinkAVista() {
+        // `||https://youtu.be/abc||`: a prévia vem com o og:url da página, que não é o digitado.
+        val hidden = setOf("https://youtu.be/abc")
+        val page = embed("https://www.youtube.com/watch?v=abc", "link")
+        assertTrue(page.previewsHiddenLink(hidden, emptyList()))
+        // A prévia de um link à vista, com outro link escondido na mesma mensagem, aparece.
+        val shown = listOf("https://youtube.com/watch?v=abc")
+        assertFalse(page.previewsHiddenLink(hidden, shown))
+        assertTrue(embed(null, "link").previewsHiddenLink(hidden, shown))
     }
 
     @Test
     fun previaSemEnderecoOuSemLinkEscondidoApareceSempre() {
-        assertFalse(embed(null).previewsHiddenLink(setOf("https://a.test")))
-        assertFalse(embed("https://a.test").previewsHiddenLink(emptySet()))
+        assertFalse(embed(null).previewsHiddenLink(setOf("https://a.test"), emptyList()))
+        assertFalse(embed("https://a.test", "link").previewsHiddenLink(emptySet(), emptyList()))
     }
 }

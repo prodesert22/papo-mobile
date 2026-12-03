@@ -96,6 +96,23 @@ class ChatViewModelSpoilerTest {
     }
 
     @Test
+    fun arquivoComNomeDeSpoilerEntraMarcado() = runTest {
+        val vm = viewModel()
+        val a = photo("a.jpg")
+        vm.addFiles(listOf(a))
+        vm.toggleSpoiler(a)
+        vm.toggleSpoiler(a)
+        val named = photo("SPOILER_b.jpg")
+
+        vm.addFiles(listOf(named, photo("c.jpg")))
+
+        // O olho da bandeja mostra o que vai sair: o `SPOILER_` marcado, e os outros como estavam.
+        assertEquals(setOf(named), vm.state.value.spoilerFiles)
+        vm.toggleSpoiler(named)
+        assertTrue(vm.state.value.spoilerFiles.isEmpty())
+    }
+
+    @Test
     fun arquivoQueNaoEstaNoCompositorNaoGanhaMarca() = runTest {
         val vm = viewModel()
         vm.addFiles(listOf(photo("a.jpg")))

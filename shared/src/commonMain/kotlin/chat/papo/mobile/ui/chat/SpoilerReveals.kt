@@ -12,15 +12,21 @@ import androidx.compose.runtime.setValue
  */
 @Stable
 class SpoilerReveals {
-    private var text by mutableStateOf<Map<String, Set<Int>>>(emptyMap())
+    private var text by mutableStateOf<Map<String, TextReveals>>(emptyMap())
     private var files by mutableStateOf<Map<String, Set<String>>>(emptyMap())
 
-    /** Os números ([chat.papo.mobile.chat.TextSpan.spoiler]) dos spoilers de texto já mostrados da mensagem [messageId]. */
-    fun textOf(messageId: String): Set<Int> = text[messageId].orEmpty()
+    /**
+     * Os números ([chat.papo.mobile.chat.TextSpan.spoiler]) dos spoilers de texto já mostrados da mensagem [messageId], se o
+     * texto dela ainda é [content]. O número é a posição do spoiler no texto: depois de uma edição ele pode ser o de outro
+     * spoiler, que ninguém mostrou, então o que foi mostrado num texto não vale para outro.
+     */
+    fun textOf(messageId: String, content: String): Set<Int> = text[messageId]?.takeIf { it.content == content }?.spoilers.orEmpty()
 
-    fun revealText(messageId: String, spoiler: Int) {
-        text = text + (messageId to textOf(messageId) + spoiler)
+    fun revealText(messageId: String, content: String, spoiler: Int) {
+        text = text + (messageId to TextReveals(content, textOf(messageId, content) + spoiler))
     }
+
+    private class TextReveals(val content: String, val spoilers: Set<Int>)
 
     /** Os ids dos anexos marcados como spoiler que já foram mostrados da mensagem [messageId]. */
     fun filesOf(messageId: String): Set<String> = files[messageId].orEmpty()

@@ -310,11 +310,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   pergunta antes de abrir. Mensagens da mesma pessoa em até 10 minutos aparecem
   sob um só nome.
 - Spoilers: texto entre `||`, como no Discord, ou tudo depois de um rótulo
-  `spoiler:` (também `**spoiler:**`, que a ponte do Discord escreve) aparece como
-  uma barra até você tocar; o rótulo em si não aparece, como no Discord. Links
-  e menções dentro não fazem nada enquanto ele está escondido, e a prévia de um
-  link espera o spoiler. Prévias, respostas, busca e as notificações que o app
-  monta mostram `▇▇▇` no lugar; um push que o Android mostra sozinho, sem o app,
+  `spoiler:` no começo da mensagem (ou de um rótulo `**spoiler:**` em qualquer
+  lugar, que a ponte do Discord escreve) aparece como uma barra até você tocar;
+  o rótulo em si não aparece, como no Discord. Links e menções dentro não fazem
+  nada enquanto ele está escondido, o texto escondido não pode ser selecionado,
+  e enquanto um link está escondido só aparecem as prévias dos links à vista.
+  Prévias, respostas, busca, a caixa de notificações e as notificações que o app
+  monta mostram `▇▇▇` no lugar, também quando o servidor cortou o texto (512
+  caracteres) antes do fim do spoiler; um push que o Android mostra sozinho, sem o app,
   mostra o que o servidor mandou. Outros clientes do Papo podem mostrar os `||`
   como texto.
 - Formatação ao escrever: com um texto selecionado, uma barra abaixo do campo de
@@ -324,7 +327,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Anexos com spoiler: o olho num arquivo do campo de mensagem o marca como
   spoiler, e os recebidos ficam cobertos até você tocar. Um arquivo cujo nome
   começa com `SPOILER_`, a convenção do Discord, também conta como spoiler, e o
-  prefixo não aparece. Marcar precisa de um servidor que aceite
+  prefixo não aparece; um arquivo assim já entra marcado no campo de mensagem, e
+  desmarcá-lo o envia sem o prefixo. O menu da mensagem só oferece salvar ou
+  compartilhar um vídeo com spoiler depois de ele ser descoberto. Marcar precisa de um servidor que aceite
   `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
   `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e

@@ -52,7 +52,7 @@ import org.jetbrains.compose.resources.stringResource
 private val FORMAT_BAR_HEIGHT = 40.dp
 
 /**
- * A barra de formatação do compositor, uma fileira que rola para o lado logo acima do campo, com um botão para cada
+ * A barra de formatação do compositor, uma fileira que rola para o lado logo abaixo do campo, com um botão para cada
  * [MarkdownFormat] (na ordem do enum: spoiler, negrito, itálico, riscado, código, bloco de código, citação, link, lista com
  * marcadores e lista numerada). Quem a mostra só o faz com um trecho selecionado, de [start] até [end] em [text]. Cada botão
  * liga e desliga ([toggleFormat]): fica marcado quando a seleção já está assim ([isFormatted]), e o resultado vai para [onEdit].
