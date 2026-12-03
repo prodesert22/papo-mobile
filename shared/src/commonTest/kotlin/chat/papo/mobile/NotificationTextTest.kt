@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.captionImageLabel
 import chat.papo.mobile.chat.notificationName
 import chat.papo.mobile.chat.notificationPreview
 import chat.papo.mobile.chat.notificationText
@@ -8,6 +9,7 @@ import chat.papo.mobile.data.api.EmbedDto
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** O texto simples que a notificação mostra: sem marcação, sem controle e sem nada que o servidor marcou como sensível. */
@@ -254,5 +256,19 @@ class NotificationTextTest {
     fun nomeSaiLimpoELimitado() {
         assertEquals("Ana Maria", notificationName("Ana‮  Maria\n", "x"))
         assertEquals(65, notificationName("n".repeat(100), "x").length)
+    }
+
+    @Test
+    fun fotoComLegendaTemORotuloDaMiniaturaESemLegendaNao() {
+        val foto = AttachmentDto(id = "a1", mimeType = "image/jpeg", fileName = "f.jpg", thumbnailId = "t1")
+        assertEquals("📷 Foto", captionImageLabel("quem vai pagar pra mim", listOf(foto), { null }, texts))
+        // Sem texto, o texto da linha já é o rótulo.
+        assertNull(captionImageLabel(null, listOf(foto), { null }, texts))
+        assertNull(captionImageLabel("   ", listOf(foto), { null }, texts))
+        // Sem anexo que apareça (sem miniatura do servidor), não há imagem.
+        assertNull(captionImageLabel("oi", listOf(foto.copy(thumbnailId = null)), { null }, texts))
+        assertNull(captionImageLabel("oi", emptyList(), { null }, texts))
+        // Um spoiler é texto mascarado, e continua legenda.
+        assertEquals("📷 Foto", captionImageLabel("||segredo||", listOf(foto), { null }, texts))
     }
 }

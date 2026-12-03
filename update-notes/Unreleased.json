@@ -1,11 +1,14 @@
 {
   "pt": [
+    "Notificações de mensagens com texto e foto mostram a foto também, como no Discord",
     "Notificações de push com o app fechado agora mostram a foto de quem escreveu, também de webhooks"
   ],
   "en": [
+    "Notifications of messages with text and a photo show the photo too, as in Discord",
     "Push notifications with the app closed now show the picture of who wrote, webhooks included"
   ],
   "es": [
+    "Las notificaciones de mensajes con texto y foto muestran también la foto, como en Discord",
     "Las notificaciones push con la app cerrada ahora muestran la foto de quien escribió, también de webhooks"
   ]
 }

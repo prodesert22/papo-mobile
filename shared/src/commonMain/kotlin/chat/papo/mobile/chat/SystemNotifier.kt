@@ -39,11 +39,17 @@ data class NotificationLine(
      */
     val messageId: String? = null,
     /**
-     * A miniatura do anexo (foto, GIF ou capa de vídeo) que a notificação mostra no lugar do texto da linha, que é então só o rótulo
-     * ("📷 Foto"): o Android troca o texto de uma linha pela imagem, então uma mensagem com legenda nunca leva a miniatura. Só se a
-     * mensagem tem um anexo que pode aparecer e a miniatura chegou a tempo; quem mostra só a usa se [SystemNotifier.imagesAllowed].
+     * A miniatura do anexo (foto, GIF ou capa de vídeo) que a notificação mostra. Só se a mensagem tem um anexo que pode aparecer e a
+     * miniatura chegou a tempo; quem mostra só a usa se [SystemNotifier.imagesAllowed]. O Android troca o texto de uma linha pela
+     * imagem: sem [imageLabel] o [text] é só o rótulo do anexo ("📷 Foto") e a imagem fica no lugar dele; com [imageLabel] o [text] é a
+     * legenda, e a imagem vai numa linha só dela, logo antes, como no Discord (recolhida, o Android a mostra pequena à direita).
      */
     val image: NotificationImage? = null,
+    /**
+     * O rótulo da linha só da [image] ("📷 Foto"), quando a mensagem tem texto ([captionImageLabel]): o que o Android mostra onde a
+     * imagem não aparece. Nulo quando o [text] já é o rótulo (mensagem sem texto) ou sem [image].
+     */
+    val imageLabel: String? = null,
 )
 
 /**

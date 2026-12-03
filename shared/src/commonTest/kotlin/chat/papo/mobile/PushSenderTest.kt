@@ -11,6 +11,7 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.InboxState
 import chat.papo.mobile.chat.InboxView
+import chat.papo.mobile.chat.MessageAuthor
 import chat.papo.mobile.chat.MessageParts
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
@@ -32,6 +33,7 @@ import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.ExternalAuthorDto
 import chat.papo.mobile.data.api.MessageDto
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -497,7 +499,10 @@ class PushSenderTest {
 
         override fun conversationOf(channelId: String): PushConversation? = conversation
 
-        override fun userName(userId: String): String? = null
+        /** Os nomes de exibição que a conta conhece. */
+        var names: Map<String, String> = emptyMap()
+
+        override fun userName(userId: String): String? = names[userId]
     }
 
     private class FakeAccounts(
@@ -666,6 +671,50 @@ class PushSenderTest {
         assertEquals(NotificationAvatar(byteArrayOf(9)), doBot?.line?.avatar)
         assertEquals("w:$webhook/Bot", doBot?.line?.authorKey)
         assertEquals(listOf("user:$ana", "webhook:$webhook"), account.avatars.requests)
+    }
+
+    @Test
+    fun semLinhaNemAutorNoPushOAutorVemDaMensagem() = runTest {
+        // Um servidor sem `webhook_id` no push e um canal em "todas" (sem linha na caixa): é a mensagem que diz quem escreveu.
+        val webhook = "1a2b3c4d-6666-4666-8666-666666666664"
+        val url = "https://cdn.discordapp.com/avatars/1/abc.png"
+        val account = FakeAccount(rows = emptyMap(), avatars = FakeAvatars().apply { externals[url] = byteArrayOf(7) }).apply {
+            parts = MessageParts("Teste", emptyList(), emptyList(), MessageAuthor(null, webhook, "ProDesert22", url))
+        }
+        val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
+
+        val detail = assertNotNull(resolver.detail(push.copy(title = "ProDesert22", body = "ProDesert22: Teste", notificationId = null)))
+
+        assertEquals(NotificationAvatar(byteArrayOf(7)), detail.line.avatar)
+        assertEquals("w:$webhook/ProDesert22", detail.line.authorKey)
+        assertEquals("ProDesert22", detail.line.author)
+        assertEquals(listOf("external:$url"), account.avatars.requests)
+        assertEquals(listOf(mensagem), account.partsRequests)
+    }
+
+    @Test
+    fun semLinhaNemAutorNoPushOUsuarioDaMensagemTemAFotoENomeDele() = runTest {
+        val account = FakeAccount(rows = emptyMap()).apply {
+            parts = MessageParts("oi", emptyList(), emptyList(), MessageAuthor(ana, null, null, null))
+            names = mapOf(ana to "Ana Clara")
+        }
+        val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
+
+        val detail = assertNotNull(resolver.detail(push.copy(notificationId = null)))
+
+        assertEquals(NotificationAvatar(imagem), detail.line.avatar)
+        assertEquals("u:$ana", detail.line.authorKey)
+        assertEquals("Ana Clara", detail.line.author)
+    }
+
+    @Test
+    fun oPushQueDizQuemEscreveuNaoPedeAMensagemSoPorIsso() = runTest {
+        val account = FakeAccount(rows = emptyMap())
+        val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
+
+        resolver.detail(push.copy(notificationId = null, authorId = ana))
+
+        assertEquals(emptyList(), account.partsRequests)
     }
 
     @Test
@@ -880,15 +929,46 @@ class PushSenderTest {
     }
 
     @Test
-    fun pushComTextoNaoPedeAMensagemNemAMiniatura() = runTest {
-        val account = FakeAccount().apply { parts = MessageParts(null, listOf(foto()), emptyList()) }
+    fun pushComTextoEFotoLevaAMiniaturaAntesDaLegenda() = runTest {
+        val account = FakeAccount().apply {
+            parts = MessageParts("oi", listOf(foto()), emptyList())
+            thumbnail = jpeg
+        }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { true }).detail())
+
+        assertEquals("oi", detail.line.text)
+        assertTrue(detail.line.image != null)
+        assertEquals("📷 Foto", detail.line.imageLabel)
+        assertEquals(listOf(mensagem), account.partsRequests)
+        assertEquals(listOf("a1"), account.thumbnailRequests)
+    }
+
+    @Test
+    fun pushComTextoSemImagensPermitidasNaoPedeAMensagemNemAMiniatura() = runTest {
+        val account = FakeAccount().apply { parts = MessageParts("oi", listOf(foto()), emptyList()) }
+        val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
+
+        val detail = assertNotNull(resolver(env, images = { false }).detail())
+
+        assertEquals("oi", detail.line.text)
+        assertNull(detail.line.image)
+        assertNull(detail.line.imageLabel)
+        assertEquals(emptyList(), account.partsRequests)
+        assertEquals(emptyList(), account.thumbnailRequests)
+    }
+
+    @Test
+    fun pushComTextoSemAnexoQueApareceNaoLevaImagem() = runTest {
+        val account = FakeAccount().apply { parts = MessageParts("oi", emptyList(), emptyList()) }
         val env = FakeEnv(lockEnabled = false, serving = accountsWith(account))
 
         val detail = assertNotNull(resolver(env, images = { true }).detail())
 
         assertEquals("oi", detail.line.text)
         assertNull(detail.line.image)
-        assertEquals(emptyList(), account.partsRequests)
+        assertNull(detail.line.imageLabel)
         assertEquals(emptyList(), account.thumbnailRequests)
     }
 

@@ -102,8 +102,26 @@ fun previewAttachment(attachments: List<AttachmentDto>): AttachmentDto? = attach
 
 private val PREVIEW_KINDS = setOf(AttachmentKind.Photo, AttachmentKind.Gif, AttachmentKind.Video)
 
-/** O que uma mensagem tem, para a notificação a descrever: o texto, os anexos e os embeds (que chegam depois, no `message_embeds_update`). */
-data class MessageParts(val content: String?, val attachments: List<AttachmentDto>, val embeds: List<EmbedDto>)
+/**
+ * O que uma mensagem tem, para a notificação a descrever: o texto, os anexos e os embeds (que chegam depois, no `message_embeds_update`).
+ * Lida do servidor para um push, também quem a escreveu ([author]): o push de um servidor antigo não diz, e um canal em "todas" não
+ * tem linha na caixa que diga.
+ */
+data class MessageParts(
+    val content: String?,
+    val attachments: List<AttachmentDto>,
+    val embeds: List<EmbedDto>,
+    val author: MessageAuthor? = null,
+)
+
+/** Quem escreveu uma mensagem: o usuário, ou o webhook com o nome e o `avatar_url` do autor externo. */
+data class MessageAuthor(val authorId: String?, val webhookId: String?, val externalName: String?, val externalAvatarUrl: String?) {
+    /** A chave de [authorKeyOf]; nula sem usuário nem webhook. */
+    val key: String? get() = authorKeyOf(authorId, webhookId, externalName)
+
+    /** De onde vem a imagem, pela regra de sempre ([avatarSourceOf]). */
+    val source: AvatarSource? get() = avatarSourceOf(authorId, webhookId, externalAvatarUrl)
+}
 
 /** O mais que a miniatura de uma notificação pode ter: a miniatura do servidor passa de longe disso; um GIF animado enorme não vale a memória. */
 const val MAX_NOTIFICATION_IMAGE_BYTES = 1024 * 1024

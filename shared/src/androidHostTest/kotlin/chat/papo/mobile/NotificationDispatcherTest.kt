@@ -2157,17 +2157,33 @@ class NotificationDispatcherTest {
     }
 
     @Test
-    fun fotoComLegendaMantemOTextoESemMiniaturaPoisOAndroidTrocariaOTextoPelaImagem() = runTest {
+    fun fotoComLegendaLevaAMiniaturaAntesDoTextoComoNoDiscord() = runTest {
         val f = fixture()
         f.thumbnails.images["a1"] = jpeg
 
         f.send(message("m1", channel = "d1", content = "olha isto", attachments = listOf(photo())))
         runCurrent()
 
+        // O texto fica como legenda; a miniatura vai numa linha só dela, com o rótulo do anexo.
         val line = f.notifier.posts.single().messages.single()
         assertEquals("olha isto", line.text)
-        assertNull(line.image)
-        assertTrue(f.thumbnails.requests.isEmpty())
+        assertTrue(line.image != null)
+        assertEquals("📷 Foto", line.imageLabel)
+        assertEquals(1, f.thumbnails.requests.size)
+    }
+
+    @Test
+    fun fotoSemLegendaFicaNoLugarDoRotulo() = runTest {
+        val f = fixture()
+        f.thumbnails.images["a1"] = jpeg
+
+        f.send(message("m1", channel = "d1", content = null, attachments = listOf(photo())))
+        runCurrent()
+
+        val line = f.notifier.posts.single().messages.single()
+        assertEquals("📷 Foto", line.text)
+        assertTrue(line.image != null)
+        assertNull(line.imageLabel)
     }
 
     @Test

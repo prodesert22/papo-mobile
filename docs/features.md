@@ -504,9 +504,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   webhook shows its picture from its first push. Hiding the notification
   content turns the cache off and erases it. A message without text says what it brings
   ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
-  embed's title), and a photo, GIF or video without text shows its picture in
-  the notification, kept only in the app's memory and not shown once the app
-  locks; sensitive attachments never show it. A push without text that the app
+  embed's title). A photo, GIF or video shows its picture in the notification:
+  in place of the label when the message has no text, and above the text when
+  it has, as in Discord (collapsed, a small picture on the right). The picture
+  is kept only in the app's memory and not shown once the app locks; sensitive
+  attachments never show it. When a push does not say who wrote (a server
+  without that in the push, and no line in the inbox), the app reads the
+  message itself to find the author's picture, if a session is open. A push without text that the app
   cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping a
   notification opens the message, after the unlock when the app lock is on. Each
   account has its own Android notification channels (mentions and replies,
@@ -704,8 +708,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   lost when the app locks or closes; only text messages are kept.
 - The media auto-download choices cover what conversations show. Avatars, server
   icons and the server's emoji always download, the full-screen viewer downloads
-  what you open in it (and the images you swipe to), and notifications of
-  messages without text still show the photo's thumbnail. Audio, videos and
+  what you open in it (and the images you swipe to), and notifications still
+  show the photo's thumbnail. Audio, videos and
   files already downloaded only on a tap.
 - Files shared from another app are read from that app when the message is
   sent, and only while Papo stays open: closing it with Back before they go

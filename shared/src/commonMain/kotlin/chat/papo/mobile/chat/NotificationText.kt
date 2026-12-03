@@ -29,6 +29,33 @@ fun notificationText(
     texts: NotificationTexts,
     cut: Boolean = false,
 ): String {
+    val text = captionOf(content, nameOf, texts, cut)
+    return when {
+        text.isNotEmpty() -> ellipsize(text, MAX_TEXT)
+        attachments.isNotEmpty() -> attachmentLabel(attachments, texts)
+        else -> embedLabel(embeds, texts)
+    }
+}
+
+/**
+ * O rótulo da miniatura de uma mensagem com texto: o do anexo que a notificação mostra ([previewAttachment]), "📷 Foto". A linha
+ * fica com o texto como legenda e a miniatura entra numa linha só dela, logo antes ([NotificationLine.imageLabel]). Nulo se a
+ * mensagem não tem texto que apareça (então o texto da linha já é o rótulo e a miniatura fica no lugar dele) ou anexo que
+ * possa aparecer.
+ */
+fun captionImageLabel(
+    content: String?,
+    attachments: List<AttachmentDto>,
+    nameOf: (String) -> String?,
+    texts: NotificationTexts,
+    cut: Boolean = false,
+): String? {
+    if (captionOf(content, nameOf, texts, cut).isEmpty()) return null
+    return previewAttachment(attachments)?.let { attachmentLabel(listOf(it), texts) }
+}
+
+/** O texto de [content] como a notificação o mostra (sem marcação, menções pelo nome, spoiler mascarado, limpo); vazio se não sobra nada. */
+private fun captionOf(content: String?, nameOf: (String) -> String?, texts: NotificationTexts, cut: Boolean): String {
     var previous: Int? = null
     val plain = Markdown.parse(content.orEmpty(), cut).joinToString("") { span ->
         val mentioned = span.mentionUserId
@@ -42,12 +69,7 @@ fun notificationText(
         previous = spoiler
         shown
     }
-    val text = clean(plain)
-    return when {
-        text.isNotEmpty() -> ellipsize(text, MAX_TEXT)
-        attachments.isNotEmpty() -> attachmentLabel(attachments, texts)
-        else -> embedLabel(embeds, texts)
-    }
+    return clean(plain)
 }
 
 /** O título do primeiro embed que tem um (ou a descrição, sem título), limpo como o texto; sem nenhum dos dois, "Embed". */

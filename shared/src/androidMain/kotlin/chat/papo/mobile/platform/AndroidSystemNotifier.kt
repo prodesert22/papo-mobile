@@ -158,7 +158,7 @@ class AndroidSystemNotifier(
             val shortcut = publishShortcut(update.accountId, update.conversationId, update.heading, largeIcon, visible)
             manager.notify(tag, NOTIFICATION_ID, conversation(update, channel, people, largeIcon, visible, lines, shortcut))
             // As imagens das linhas que a notificação já não mostra saem da memória.
-            NotificationImages.store.retain(tag, lines.filter { it.message.dataUri != null }.map { it.id })
+            NotificationImages.store.retain(tag, lines.filter { it.hasImage }.map { it.id })
             postSummaryIfAbsent(notification, visible)
             // A conversa tem uma notificação só: com esta, a que um push da mesma conversa deixou na barra sai (não há duas para o mesmo canal).
             // As linhas dela que o app ainda não tem já entraram em [lines].
@@ -198,7 +198,7 @@ class AndroidSystemNotifier(
         val fresh = n.messages.map { line ->
             val sender = if (line.fromMe) me else people.getValue(personKey(line))
             val message = NotificationCompat.MessagingStyle.Message(line.text, line.at?.toEpochMilliseconds() ?: now, sender)
-            ShownLine(line.messageId.orEmpty(), withImage(message, owner, line.messageId, line.image))
+            shownLine(line.messageId.orEmpty(), message, owner, line.image, line.imageLabel)
         }
         val joined = earlier?.let { joinedIds(it.notification.extras) }.orEmpty()
         val previous = if (joined.isEmpty() || earlier == null) emptyList() else historyOf(earlier).lines
@@ -229,6 +229,24 @@ class AndroidSystemNotifier(
         if (image == null || lineId.isNullOrEmpty()) return message
         NotificationImages.uriOf(app, owner, lineId, image.mimeType, image.bytes)?.let { message.setData(image.mimeType, it) }
         return message
+    }
+
+    /**
+     * A linha [id] com [message] e a miniatura [image]. Sem [imageLabel] o texto de [message] é o rótulo do anexo e a imagem fica no
+     * lugar dele ([withImage]). Com [imageLabel] o texto é a legenda: a imagem vai numa mensagem só dela, do mesmo autor e no mesmo
+     * instante, logo antes, como no Discord; o Android mostra as duas juntas e, recolhida, a imagem pequena à direita. Sem a
+     * imagem (o depósito fechou), a linha fica só com o texto.
+     */
+    private fun shownLine(
+        id: String,
+        message: NotificationCompat.MessagingStyle.Message,
+        owner: String,
+        image: NotificationImage?,
+        imageLabel: String?,
+    ): ShownLine {
+        if (imageLabel == null || image == null || id.isEmpty()) return ShownLine(id, withImage(message, owner, id, image))
+        val picture = withImage(NotificationCompat.MessagingStyle.Message(imageLabel, message.timestamp, message.person), owner, id, image)
+        return ShownLine(id, message, picture.takeIf { it.dataUri != null })
     }
 
     /**
@@ -331,7 +349,7 @@ class AndroidSystemNotifier(
             val person = shownLine.message.person
             person != null && person.key != SELF_KEY && person.name?.toString() == name
         }?.message?.person ?: return line
-        return ShownLine(line.id, NotificationCompat.MessagingStyle.Message(line.message.text, line.message.timestamp, known))
+        return ShownLine(line.id, NotificationCompat.MessagingStyle.Message(line.message.text, line.message.timestamp, known), line.picture)
     }
 
     /**
@@ -353,6 +371,7 @@ class AndroidSystemNotifier(
         val builder = NotificationCompat.Builder(app, old)
         val style = if (visible.genericAlways) null else messagingStyleOf(old)
         val ids: List<String>
+        var messageIds: List<String>? = null
         if (style == null) {
             ids = (lineIds(old.extras) + push.messageId).takeLast(NotificationDispatcher.MAX_LINES)
         } else {
@@ -361,6 +380,7 @@ class AndroidSystemNotifier(
             val last = lines.last().message
             builder.setStyle(restyled(style, lines)).setContentText(last.text).setWhen(last.timestamp)
             ids = lines.map { it.id }
+            messageIds = styleIds(lines)
         }
         val joined = (joinedIds(old.extras) + push.messageId).filter { it in ids }
         builder
@@ -368,7 +388,7 @@ class AndroidSystemNotifier(
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(NotificationIntents.open(app, accountId, newest.conversationId, target))
             .addExtras(NotificationIntents.specExtras(newest, variant))
-            .addExtras(lineExtras(ids, joined))
+            .addExtras(lineExtras(messageIds ?: ids, joined))
             .clearActions()
             .addAction(markReadAction(newest, variant, getString(Res.string.notif_action_mark_read)))
         if (offersReply(newest.canReply, visible)) builder.addAction(replyAction(newest, variant, getString(Res.string.notif_action_reply)))
@@ -392,32 +412,33 @@ class AndroidSystemNotifier(
         // A linha pode já ter a pessoa que a notificação mostra com o mesmo nome ([withKnownSender]), com chave e foto. Sem uma
         // foto nova, trocá-la por uma pessoa só com o nome separaria o mesmo autor em dois.
         val current = lines[at].message.person
-        if (authorIcon == null && current?.name?.toString() == detail.line.author) return
+        if (authorIcon == null && detail.line.image == null && current?.name?.toString() == detail.line.author) return
         val person = Person.Builder().setName(detail.line.author)
         (detail.line.authorKey ?: current?.key?.takeIf { current.name?.toString() == detail.line.author })?.let(person::setKey)
         authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
         // A foto só aparece se o Android redesenhar a linha ([refinedLineTime]).
         val shownAt = lines[at].message.timestamp
         val time = refinedLineTime(shownAt, shownAt, gainsPicture = authorIcon != null && current?.icon == null)
-        val message = withImage(
-            NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()),
-            tag, push.messageId, detail.line.image,
+        val refinedLine = shownLine(
+            push.messageId, NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()), tag, detail.line.image, detail.line.imageLabel,
         )
-        val refined = lines.toMutableList().also { it[at] = ShownLine(push.messageId, message) }
+        val message = refinedLine.message
+        val refined = lines.toMutableList().also { it[at] = refinedLine }
         val builder = NotificationCompat.Builder(app, old)
             .setStyle(restyled(style, refined))
+            .addExtras(lineExtras(styleIds(refined), joinedIds(old.extras)))
             .setOnlyAlertOnce(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         if (at == refined.lastIndex) builder.setContentText(message.text)
         manager.notify(tag, active.id, builder.build())
-        NotificationImages.store.retain(tag, refined.filter { it.message.dataUri != null }.map { it.id })
+        NotificationImages.store.retain(tag, refined.filter { it.hasImage }.map { it.id })
     }
 
     /** O estilo de [old] com [lines] no lugar das linhas dele: quem a conta é, o título da conversa e se é de grupo ficam. */
     private fun restyled(old: NotificationCompat.MessagingStyle, lines: List<ShownLine>): NotificationCompat.MessagingStyle {
         val style = NotificationCompat.MessagingStyle(old.user).setGroupConversation(old.isGroupConversation)
         old.conversationTitle?.let { style.setConversationTitle(it) }
-        for (line in lines) style.addMessage(line.message)
+        addLines(style, lines)
         return style
     }
 
@@ -457,11 +478,11 @@ class AndroidSystemNotifier(
                 shown.timestamp,
                 gainsPicture = authorIcon != null && shown.person?.icon == null,
             )
-            val message = withImage(
-                NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()),
-                push.tag, push.messageId, detail.line.image,
+            val refinedLine = shownLine(
+                push.messageId, NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()), push.tag, detail.line.image,
+                detail.line.imageLabel,
             )
-            val lines = mergeLine(history.lines, ShownLine(push.messageId, message))
+            val lines = mergeLine(history.lines, refinedLine)
             val header = PushHeader(
                 title = detail.heading,
                 conversationTitle = detail.heading,
@@ -472,7 +493,7 @@ class AndroidSystemNotifier(
             val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
             val shortcut = publishShortcut(detail.accountId, push.channelId, detail.heading, largeIcon, visible)
             manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, shortcut, alert = false))
-            NotificationImages.store.retain(push.tag, lines.filter { it.message.dataUri != null }.map { it.id })
+            NotificationImages.store.retain(push.tag, lines.filter { it.hasImage }.map { it.id })
         }
         shortcuts.hideFromLauncher(detail.accountId, push.channelId)
     }
@@ -481,7 +502,30 @@ class AndroidSystemNotifier(
      * Uma linha de notificação: o id da mensagem (para trocá-la no lugar e saber se a mensagem já está lá; vazio se a notificação
      * não o guardou) e a linha do estilo.
      */
-    private class ShownLine(val id: String, val message: NotificationCompat.MessagingStyle.Message)
+    private class ShownLine(
+        val id: String,
+        val message: NotificationCompat.MessagingStyle.Message,
+        /** A mensagem só da imagem, que vai logo antes de [message] quando ele é a legenda ([shownLine]); nula sem ela. */
+        val picture: NotificationCompat.MessagingStyle.Message? = null,
+    ) {
+        /** A linha mostra uma imagem do depósito ([NotificationImages]): no lugar do texto ou na mensagem só dela. */
+        val hasImage: Boolean get() = message.dataUri != null || picture?.dataUri != null
+    }
+
+    /** Põe [lines] em [style], cada uma com a mensagem só da imagem antes da legenda, se tem. */
+    private fun addLines(style: NotificationCompat.MessagingStyle, lines: List<ShownLine>) {
+        for (line in lines) {
+            line.picture?.let(style::addMessage)
+            style.addMessage(line.message)
+        }
+    }
+
+    /**
+     * Os ids das mensagens do estilo de [lines], na ordem delas, para [EXTRA_LINE_IDS]: a mensagem só da imagem leva o id da linha
+     * com [PICTURE_SUFFIX], e [shownLines] a junta de novo à legenda.
+     */
+    private fun styleIds(lines: List<ShownLine>): List<String> =
+        lines.flatMap { line -> if (line.picture != null) listOf(line.id + PICTURE_SUFFIX, line.id) else listOf(line.id) }
 
     private fun mergeLine(lines: List<ShownLine>, added: ShownLine): List<ShownLine> =
         mergePushLines(lines, added, NotificationDispatcher.MAX_LINES) { it.id.ifEmpty { null } }
@@ -518,7 +562,21 @@ class AndroidSystemNotifier(
     private fun shownLines(notification: android.app.Notification, style: NotificationCompat.MessagingStyle): List<ShownLine> {
         val messages = style.messages
         val ids = notification.extras.getStringArray(EXTRA_LINE_IDS)?.takeIf { it.size == messages.size }
-        return messages.mapIndexed { index, message -> ShownLine(ids?.get(index).orEmpty(), message) }
+            ?: return messages.map { ShownLine("", it) }
+        val lines = ArrayList<ShownLine>(messages.size)
+        var index = 0
+        while (index < messages.size) {
+            val id = ids[index]
+            // A mensagem só da imagem e a legenda logo depois dela são uma linha.
+            if (id.endsWith(PICTURE_SUFFIX) && ids.getOrNull(index + 1) == id.removeSuffix(PICTURE_SUFFIX)) {
+                lines += ShownLine(ids[index + 1], messages[index + 1], messages[index])
+                index += 2
+            } else {
+                lines += ShownLine(id.takeUnless { it.endsWith(PICTURE_SUFFIX) }.orEmpty(), messages[index])
+                index++
+            }
+        }
+        return lines
     }
 
     /** O que a notificação da barra já mostra: as linhas (com o id da mensagem de cada uma) e o cabeçalho, se uma sessão o refez. */
@@ -573,7 +631,7 @@ class AndroidSystemNotifier(
     ): android.app.Notification {
         val style = NotificationCompat.MessagingStyle(me).setGroupConversation(header?.group ?: true)
         header?.conversationTitle?.let { style.setConversationTitle(it) }
-        for (line in lines) style.addMessage(line.message)
+        addLines(style, lines)
         val last = lines.last().message
         val builder = pushBuilder(push, variant, visible)
             .setContentTitle(header?.title ?: last.person?.name)
@@ -583,7 +641,7 @@ class AndroidSystemNotifier(
             .setWhen(last.timestamp)
             .setShowWhen(true)
             .setOnlyAlertOnce(!alert)
-            .addExtras(lineExtras(lines.map { it.id }, emptyList()))
+            .addExtras(lineExtras(styleIds(lines), emptyList()))
             .addExtras(Bundle().apply { putBoolean(EXTRA_PUSH_REFINED, header != null) })
         header?.subText?.let(builder::setSubText)
         header?.largeIcon?.let(builder::setLargeIcon)
@@ -716,7 +774,7 @@ class AndroidSystemNotifier(
         val me = people.getValue(SELF_KEY)
         // De grupo também numa conversa direta: assim o nome de quem escreveu tem a linha dele, abaixo do título.
         val style = NotificationCompat.MessagingStyle(me).setConversationTitle(n.heading).setGroupConversation(true)
-        for (line in lines) style.addMessage(line.message)
+        addLines(style, lines)
         val last = lines.last().message
         val spec = n.actionSpec()
         val own = n.messages.mapNotNullTo(HashSet()) { it.messageId }
@@ -738,7 +796,7 @@ class AndroidSystemNotifier(
             .setAutoCancel(true)
             .setContentIntent(NotificationIntents.open(app, n))
             .addExtras(NotificationIntents.specExtras(spec, ActionVariant.Receiver))
-            .addExtras(lineExtras(lines.map { it.id }, lines.map { it.id }.filter { it.isNotEmpty() && it !in own }))
+            .addExtras(lineExtras(styleIds(lines), lines.map { it.id }.filter { it.isNotEmpty() && it !in own }))
             .addAction(markReadAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_mark_read)))
         if (offersReply(n.canReply, visible)) builder.addAction(replyAction(spec, ActionVariant.Receiver, getString(Res.string.notif_action_reply)))
         if (n.mentionCount > 0) builder.setNumber(n.mentionCount)
@@ -891,7 +949,12 @@ class AndroidSystemNotifier(
         /** Nos extras da notificação do app: os ids das linhas que vieram de um push e que o app ainda não trouxe pelo WebSocket. */
         const val EXTRA_JOINED_IDS = "chat.papo.mobile.JOINED_IDS"
 
-        fun lineIds(extras: Bundle?): List<String> = extras?.getStringArray(EXTRA_LINE_IDS)?.filter { it.isNotEmpty() }.orEmpty()
+        /** Os ids das mensagens das linhas, sem as mensagens só da imagem ([PICTURE_SUFFIX]). */
+        fun lineIds(extras: Bundle?): List<String> =
+            extras?.getStringArray(EXTRA_LINE_IDS)?.filter { it.isNotEmpty() && !it.endsWith(PICTURE_SUFFIX) }.orEmpty()
+
+        /** O fim do id, em [EXTRA_LINE_IDS], da mensagem só da imagem que vai antes da legenda da mesma linha. */
+        const val PICTURE_SUFFIX = "#picture"
 
         fun joinedIds(extras: Bundle?): List<String> = extras?.getStringArray(EXTRA_JOINED_IDS)?.toList().orEmpty()
 
