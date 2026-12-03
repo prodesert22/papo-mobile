@@ -56,6 +56,27 @@ class MarkdownFormatTest {
     }
 
     @Test
+    fun marcadorDeForaPassaPorOutrosFormatosColadosNaSelecao() {
+        // O spoiler posto antes do negrito sai com um segundo toque, sem cercar o texto de novo por dentro.
+        assertTrue(formatted(MarkdownFormat.Spoiler, "O final foi ||**⟦surpresa⟧**||"))
+        check(MarkdownFormat.Spoiler, "O final foi ||**⟦surpresa⟧**||", "O final foi **⟦surpresa⟧**")
+        check(MarkdownFormat.Strike, "a ~~`⟦b⟧`~~ c", "a `⟦b⟧` c")
+        check(MarkdownFormat.Bold, "**||⟦x⟧||**", "||⟦x⟧||")
+        check(MarkdownFormat.Italic, "*~~⟦x⟧~~*", "~~⟦x⟧~~")
+        assertTrue(formatted(MarkdownFormat.Bold, "**||⟦x⟧||**"))
+        // Ida e volta: o spoiler e o negrito ligam e desligam em qualquer ordem.
+        check(MarkdownFormat.Bold, "||⟦x⟧||", "||**⟦x⟧**||")
+        check(MarkdownFormat.Spoiler, "**||⟦x⟧||**", "**⟦x⟧**")
+    }
+
+    @Test
+    fun marcadorSoltoLongeDaSelecaoNaoConta() {
+        assertFalse(formatted(MarkdownFormat.Spoiler, "|| a ⟦b⟧ ||"))
+        assertFalse(formatted(MarkdownFormat.Spoiler, "||a|| ⟦b⟧"))
+        assertFalse(formatted(MarkdownFormat.Bold, "** a ⟦b⟧ **"))
+    }
+
+    @Test
     fun spoilerTiraAsBarrasColadasForaDaSelecao() {
         check(MarkdownFormat.Spoiler, "||⟦hello⟧|| world", "⟦hello⟧ world")
         check(MarkdownFormat.Spoiler, "a ||⟦hello⟧|| b", "a ⟦hello⟧ b")

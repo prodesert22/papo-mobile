@@ -95,19 +95,37 @@ private class Wrap(val left: Int, val right: Int)
 /**
  * Os [marker] que cercam [start] até [end]: o da esquerda dentro da seleção (ela começa por ele) ou colado antes dela, e o da
  * direita do mesmo jeito; cada lado pode ser de um jeito. Dentro da seleção os dois lados não podem ser os mesmos caracteres
- * (`|||` não tem dois pares). Um marcador de um caractere que faz parte de uma sequência maior (as três crases de um bloco
- * de código) não conta. Nulo se falta um dos lados.
+ * (`|||` não tem dois pares). Fora da seleção o marcador pode estar depois de marcadores de outros formatos colados nela
+ * ([INLINE_MARKS]): em `||**x**||`, com `x` selecionado, o spoiler é o `||` de fora. Um marcador de um caractere que faz parte
+ * de uma sequência maior (as três crases de um bloco de código) não conta. Nulo se falta um dos lados.
  */
 private fun wrapped(text: String, start: Int, end: Int, marker: String): Wrap? {
     val m = marker.length
     val leftInside = text.startsWith(marker, start) && start + m <= end
-    val leftOutside = start >= m && text.startsWith(marker, start - m)
-    val left = if (leftInside) start else if (leftOutside) start - m else return null
+    val left = if (leftInside) start else markerBefore(text, start, marker) ?: return null
     val rightInside = end - m >= max(left + m, start) && text.startsWith(marker, end - m)
-    val rightOutside = text.startsWith(marker, end)
-    val right = if (rightInside) end - m else if (rightOutside) end else return null
+    val right = if (rightInside) end - m else markerAfter(text, end, marker) ?: return null
     if (m == 1 && (partOfRun(text, left, marker[0]) || partOfRun(text, right, marker[0]))) return null
     return Wrap(left, right)
+}
+
+/** Os caracteres dos marcadores de formato em linha: negrito e itálico, riscado, spoiler e código. */
+private const val INLINE_MARKS = "*~|`"
+
+/** Onde começa o [marker] mais perto de [start] na sequência de marcadores ([INLINE_MARKS]) colada antes dele. */
+private fun markerBefore(text: String, start: Int, marker: String): Int? {
+    var from = start
+    while (from > 0 && text[from - 1] in INLINE_MARKS) from--
+    val at = text.lastIndexOf(marker, start - marker.length)
+    return at.takeIf { it >= from }
+}
+
+/** Onde começa o [marker] mais perto de [end] na sequência de marcadores ([INLINE_MARKS]) colada depois dele. */
+private fun markerAfter(text: String, end: Int, marker: String): Int? {
+    var to = end
+    while (to < text.length && text[to] in INLINE_MARKS) to++
+    val at = text.indexOf(marker, end)
+    return at.takeIf { it >= 0 && it + marker.length <= to }
 }
 
 /** O caractere [c] em [at] tem outro igual colado, antes ou depois: faz parte de uma sequência. */
@@ -122,7 +140,9 @@ private fun toggleWrap(text: String, start: Int, end: Int, marker: String): Form
             end + m,
         )
     val out = text.substring(0, wrap.left) + text.substring(wrap.left + m, wrap.right) + text.substring(wrap.right + m)
-    return FormatEdit(out, wrap.left, wrap.right - m)
+    // A seleção continua sobre o mesmo texto: cada posição recua o que foi tirado antes dela.
+    fun shifted(at: Int) = at - (if (wrap.left < at) m else 0) - (if (wrap.right < at) m else 0)
+    return FormatEdit(out, shifted(start), shifted(end))
 }
 
 // --- Negrito e itálico: os dois usam `*`, e `***` é os dois
@@ -134,7 +154,15 @@ private const val ITALIC_STARS = 1
  * Os asteriscos que ficam junto da seleção: [leftOut] colados antes dela e [leftIn] no começo dela, [rightIn] no fim dela e
  * [rightOut] colados depois. A sequência da esquerda ([leftOut] + [leftIn]) e a da direita são a ênfase do texto de dentro.
  */
-private class Stars(val leftOut: Int, val leftIn: Int, val rightIn: Int, val rightOut: Int) {
+private class Stars(
+    val leftOut: Int,
+    val leftIn: Int,
+    val rightIn: Int,
+    val rightOut: Int,
+    /** Marcadores de outros formatos (`||`, `~~`, `` ` ``) entre a seleção e os asteriscos de fora, à esquerda e à direita. */
+    val leftGap: Int = 0,
+    val rightGap: Int = 0,
+) {
     /** Quantos asteriscos cada lado tem a menos: 1 é itálico, 2 é negrito e 3 os dois (`***`). */
     val level: Int get() = min(leftOut + leftIn, rightIn + rightOut)
 }
@@ -144,12 +172,31 @@ private fun stars(text: String, start: Int, end: Int): Stars {
     val leftIn = selected.takeWhile { it == '*' }.length
     // Uma seleção só de asteriscos não tem um lado de dentro à direita.
     val rightIn = if (leftIn == selected.length) 0 else selected.takeLastWhile { it == '*' }.length
+    // Sem asteriscos na ponta da seleção, os de fora podem vir depois de outros marcadores: `**||x||**`.
+    val leftGap = if (leftIn == 0) gapBefore(text, start) else 0
+    val rightGap = if (rightIn == 0) gapAfter(text, end) else 0
     var leftOut = 0
-    while (start - 1 - leftOut >= 0 && text[start - 1 - leftOut] == '*') leftOut++
+    while (start - leftGap - 1 - leftOut >= 0 && text[start - leftGap - 1 - leftOut] == '*') leftOut++
     var rightOut = 0
-    while (end + rightOut < text.length && text[end + rightOut] == '*') rightOut++
-    return Stars(leftOut, leftIn, rightIn, rightOut)
+    while (end + rightGap + rightOut < text.length && text[end + rightGap + rightOut] == '*') rightOut++
+    return Stars(leftOut, leftIn, rightIn, rightOut, leftGap, rightGap)
 }
+
+/** Quantos marcadores que não são asteriscos (`|`, `~`, `` ` ``) estão colados antes de [start]. */
+private fun gapBefore(text: String, start: Int): Int {
+    var n = 0
+    while (start - 1 - n >= 0 && text[start - 1 - n] in OTHER_MARKS) n++
+    return n
+}
+
+/** Quantos marcadores que não são asteriscos (`|`, `~`, `` ` ``) estão colados depois de [end]. */
+private fun gapAfter(text: String, end: Int): Int {
+    var n = 0
+    while (end + n < text.length && text[end + n] in OTHER_MARKS) n++
+    return n
+}
+
+private const val OTHER_MARKS = "~|`"
 
 /**
  * Põe ou tira [width] asteriscos (2 do negrito, 1 do itálico) dos dois lados do texto de dentro, que é a seleção sem os
@@ -167,8 +214,8 @@ private fun toggleStars(text: String, start: Int, end: Int, width: Int): FormatE
         return FormatEdit(out, coreStart + width, coreEnd + width)
     }
     // Tira do começo da sequência da esquerda e do fim da da direita: o texto sobra igual, e o de dentro não se mexe.
-    val leftFrom = start - stars.leftOut
-    val rightTo = end + stars.rightOut
+    val leftFrom = start - stars.leftGap - stars.leftOut
+    val rightTo = end + stars.rightGap + stars.rightOut
     val out = text.substring(0, leftFrom) + text.substring(leftFrom + width, coreStart) + text.substring(coreStart, coreEnd) +
         text.substring(coreEnd, rightTo - width) + text.substring(rightTo)
     return FormatEdit(out, coreStart - width, coreEnd - width)

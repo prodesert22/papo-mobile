@@ -1549,19 +1549,6 @@ private fun Composer(
                 (voice?.state ?: IDLE_VOICE).map { it.owner == voiceOwner }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(false)
             val cameraInCall by LocalCameraInCall.current.collectAsStateWithLifecycle()
-            // Com um trecho selecionado, a barra de formatação aparece logo acima do campo, no lugar dele ficam os botões de sempre.
-            val selection = draft.selection
-            if (!selection.collapsed && !state.savingEdit && !(voice != null && voiceHere)) {
-                FormatBar(draft.text, selection.min, selection.max) { edit ->
-                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
-                    // O toque na barra não pode tirar o campo de foco: a seleção continua à vista sobre o mesmo trecho.
-                    try {
-                        focus.requestFocus()
-                    } catch (e: IllegalStateException) {
-                        // campo fora da composição
-                    }
-                }
-            }
             if (voice != null && voiceHere) {
                 VoiceRecorderBar(voice, onSendVoice)
             } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
@@ -1639,6 +1626,20 @@ private fun Composer(
                                 tint = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+            // Com um trecho selecionado, a barra de formatação aparece logo abaixo do campo: acima dele fica o menu de seleção do
+            // sistema (recortar, copiar), que a cobriria.
+            val selection = draft.selection
+            if (!selection.collapsed && !state.savingEdit && !(voice != null && voiceHere)) {
+                FormatBar(draft.text, selection.min, selection.max) { edit ->
+                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
+                    // O toque na barra não pode tirar o campo de foco: a seleção continua à vista sobre o mesmo trecho.
+                    try {
+                        focus.requestFocus()
+                    } catch (e: IllegalStateException) {
+                        // campo fora da composição
                     }
                 }
             }
