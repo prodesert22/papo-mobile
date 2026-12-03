@@ -137,6 +137,14 @@ fun <T> mergePushLines(existing: List<T>, added: T, max: Int, idOf: (T) -> Strin
 }
 
 /**
+ * O horário da linha de um push refeita com a foto de quem escreveu ([gainsPicture]). O Android não redesenha o avatar de uma
+ * linha trocada por outra com o mesmo texto, o mesmo horário e o mesmo nome: reaproveita o desenho de antes, com a inicial, e a
+ * foto nunca aparece. Um milissegundo de diferença basta para ele desenhar a linha de novo, sem tocar nem piscar. Sem foto
+ * nova, ou se o horário já é outro que o da linha na barra ([shownAt]), fica [at].
+ */
+fun refinedLineTime(at: Long, shownAt: Long?, gainsPicture: Boolean): Long = if (gainsPicture && shownAt == at) at + 1 else at
+
+/**
  * A marca (`tag`) da notificação que o app monta, com o tempo real, para a conversa [conversationId] da conta [accountId]:
  * `papo.<conta>/c:<conversa>`. É a que o push procura para não abrir uma segunda notificação da mesma conversa.
  */

@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.chat.readPush
 import chat.papo.mobile.chat.AvatarSource
+import chat.papo.mobile.chat.refinedLineTime
 import chat.papo.mobile.chat.splitPush
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -227,6 +228,17 @@ class PushNotificationTest {
         val lines = merge(listOf("m1=oi", "m2=tudo bem"), "m1=oi (com foto)")
 
         assertEquals(listOf("m1=oi (com foto)", "m2=tudo bem"), lines)
+    }
+
+    @Test
+    fun aLinhaRefeitaComAFotoMudaDeHorarioParaOAndroidRedesenhar() {
+        // Mesmo horário da linha que está na barra e uma foto nova: um milissegundo adiante.
+        assertEquals(1_001L, refinedLineTime(1_000L, shownAt = 1_000L, gainsPicture = true))
+        // Sem foto nova a linha fica como está.
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = 1_000L, gainsPicture = false))
+        // O horário já é outro (ou não há linha na barra): o Android redesenha de qualquer jeito.
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = 900L, gainsPicture = true))
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = null, gainsPicture = true))
     }
 
     @Test

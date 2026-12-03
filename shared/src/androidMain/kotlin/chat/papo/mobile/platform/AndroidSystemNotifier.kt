@@ -42,6 +42,7 @@ import chat.papo.mobile.chat.notificationPreview
 import chat.papo.mobile.chat.offersReply
 import chat.papo.mobile.chat.placePush
 import chat.papo.mobile.chat.pushTag
+import chat.papo.mobile.chat.refinedLineTime
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.app_name
 import chat.papo.mobile.resources.notif_action_mark_read
@@ -395,8 +396,11 @@ class AndroidSystemNotifier(
         val person = Person.Builder().setName(detail.line.author)
         (detail.line.authorKey ?: current?.key?.takeIf { current.name?.toString() == detail.line.author })?.let(person::setKey)
         authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
+        // A foto só aparece se o Android redesenhar a linha ([refinedLineTime]).
+        val shownAt = lines[at].message.timestamp
+        val time = refinedLineTime(shownAt, shownAt, gainsPicture = authorIcon != null && current?.icon == null)
         val message = withImage(
-            NotificationCompat.MessagingStyle.Message(detail.line.text, lines[at].message.timestamp, person.build()),
+            NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()),
             tag, push.messageId, detail.line.image,
         )
         val refined = lines.toMutableList().also { it[at] = ShownLine(push.messageId, message) }
@@ -446,8 +450,15 @@ class AndroidSystemNotifier(
             val person = Person.Builder().setName(detail.line.author)
             detail.line.authorKey?.let(person::setKey)
             authorIcon?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
+            // A foto só aparece se o Android redesenhar a linha ([refinedLineTime]).
+            val shown = history.lines.last().message
+            val time = refinedLineTime(
+                detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(),
+                shown.timestamp,
+                gainsPicture = authorIcon != null && shown.person?.icon == null,
+            )
             val message = withImage(
-                NotificationCompat.MessagingStyle.Message(detail.line.text, detail.line.at?.toEpochMilliseconds() ?: System.currentTimeMillis(), person.build()),
+                NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()),
                 push.tag, push.messageId, detail.line.image,
             )
             val lines = mergeLine(history.lines, ShownLine(push.messageId, message))
