@@ -358,8 +358,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   mensagem os emojis do servidor também aparecem como imagem, e o texto continua
   `:nome:`: é o que se envia, se guarda e se copia, e cada emoji conta como um
   caractere ao mover o cursor, apagar ou selecionar.
-- Emojis favoritos e ocultos: segure um emoji no seletor para adicioná-lo aos
-  favoritos ou tirá-lo de lá (estrela) e para ocultá-lo ou mostrá-lo.
+- Emojis favoritos e ocultos: segure um emoji no seletor para ver o nome dele
+  como se digita (`:joy:`, ou `:nome:` num emoji do servidor), adicioná-lo aos
+  favoritos ou tirá-lo de lá (estrela) e ocultá-lo ou mostrá-lo.
   "Favoritos" fica logo acima de "Usados recentemente", e cada favorito leva uma
   pequena estrela amarela, também na sua própria categoria. Os ocultos saem de
   todas as categorias e das reações rápidas e ficam em "Ocultos", no fim; a busca

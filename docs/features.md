@@ -355,8 +355,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   the message box the server's emoji show as images too, and the text stays
   `:name:`: that is what is sent, saved and copied, and each emoji counts as one
   character when you move the cursor, delete or select.
-- Favorite and hidden emoji: hold an emoji in the picker to add it to or remove
-  it from the favorites (star) and to hide or show it. "Favoritos" sits right
+- Favorite and hidden emoji: hold an emoji in the picker to see its name as you
+  type it (`:joy:`, or `:name:` for a server emoji), add it to or remove it
+  from the favorites (star) and hide or show it. "Favoritos" sits right
   above "Usados recentemente", and every favorite carries a small yellow star,
   in its own category too. Hidden emoji leave every category and the quick
   reactions and are kept in "Ocultos", at the end; a search by name still finds

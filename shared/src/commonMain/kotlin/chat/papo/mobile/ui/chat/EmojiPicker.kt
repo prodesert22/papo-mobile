@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -68,14 +70,15 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -378,6 +381,7 @@ private fun EmojiGrid(
                     val ref = EmojiRef.Unicode(cell.emoji.char)
                     EmojiCell(
                         label = cell.emoji.name,
+                        title = cell.emoji.shortcodes.firstOrNull()?.let { ":$it:" } ?: cell.emoji.name,
                         favorite = cell.favorite,
                         hidden = cell.hidden,
                         dimmed = cell.hidden && cell.section != PickerSection.Hidden,
@@ -394,6 +398,7 @@ private fun EmojiGrid(
                     val ref = EmojiRef.Custom(cell.emoji.id)
                     EmojiCell(
                         label = ":${cell.emoji.name}:",
+                        title = ":${cell.emoji.name}:",
                         favorite = cell.favorite,
                         hidden = cell.hidden,
                         dimmed = cell.hidden && cell.section != PickerSection.Hidden,
@@ -451,12 +456,13 @@ private fun ServerFailed(session: AccountSession) {
 }
 
 /**
- * Uma célula do seletor. Tocar escolhe o emoji; segurar abre o menu dele ([onFavorite] e [onHidden] trocam a marca).
- * [favorite] põe a estrela no canto e [dimmed] apaga o emoji: é o oculto que a busca achou.
+ * Uma célula do seletor. Tocar escolhe o emoji; segurar abre o menu dele, com [title] em cima ([onFavorite] e [onHidden]
+ * trocam a marca). [favorite] põe a estrela no canto e [dimmed] apaga o emoji: é o oculto que a busca achou.
  */
 @Composable
 private fun EmojiCell(
     label: String,
+    title: String,
     favorite: Boolean,
     hidden: Boolean,
     dimmed: Boolean,
@@ -499,6 +505,7 @@ private fun EmojiCell(
         }
         EmojiMenu(
             expanded = menu,
+            title = title,
             favorite = favorite,
             hidden = hidden,
             onDismiss = { menu = false },
@@ -514,10 +521,14 @@ private fun EmojiCell(
     }
 }
 
-/** O menu de um emoji, junto da célula: favoritar ou desfavoritar, ocultar ou mostrar. */
+/**
+ * O menu de um emoji, junto da célula: em cima o nome dele como se digita no campo ([title], o `:atalho:` principal de um
+ * emoji Unicode ou o `:nome:` de um do servidor), e depois favoritar ou desfavoritar, ocultar ou mostrar.
+ */
 @Composable
 private fun EmojiMenu(
     expanded: Boolean,
+    title: String,
     favorite: Boolean,
     hidden: Boolean,
     onDismiss: () -> Unit,
@@ -525,6 +536,15 @@ private fun EmojiMenu(
     onHidden: () -> Unit,
 ) {
     PapoAnchoredMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 240.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        HorizontalDivider()
         DropdownMenuItem(
             text = { Text(stringResource(if (favorite) Res.string.emoji_favorite_remove else Res.string.emoji_favorite_add)) },
             leadingIcon = {
