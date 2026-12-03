@@ -1,5 +1,6 @@
 package chat.papo.mobile.account
 
+import chat.papo.mobile.chat.DoubleTapEmojiStore
 import chat.papo.mobile.media.LocalThumbnails
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
@@ -131,7 +132,13 @@ class AccountSession(
     private val db = AccountDb(driver)
     /** Os emojis que a pessoa favoritou e os que ocultou no seletor; no banco cifrado da conta. */
     val emojiMarks = EmojiMarkStore(db.metaQueries, scope, io)
-    val emojis = EmojiCatalog(api, media, db.metaQueries, scope, io, background, onFullRead = emojiMarks::keepCustom)
+
+    /** O emoji do toque duplo só nesta conta (pode ser um do servidor); sem ele, vale o do app. */
+    val doubleTapEmoji = DoubleTapEmojiStore(db.metaQueries, scope, io)
+    val emojis = EmojiCatalog(api, media, db.metaQueries, scope, io, background, onFullRead = { existing ->
+        emojiMarks.keepCustom(existing)
+        doubleTapEmoji.keepCustom(existing)
+    })
     val recentEmojis = RecentEmojis(db.metaQueries, scope, io)
     val drafts = Drafts(db.metaQueries, scope, io)
     /** A última conversa que o painel abriu nesta conta; a abertura do app volta a ela. No banco cifrado da conta. */

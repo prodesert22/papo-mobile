@@ -756,6 +756,12 @@
     <string name="double_tap_off">Nada</string>
     <string name="double_tap_emoji">Emoji de la reacción</string>
     <string name="double_tap_emoji_hint">%1$s · toca para elegir otro</string>
+    <string name="double_tap_server_emoji">un emoji del servidor</string>
+    <string name="double_tap_all_servers">Todos los servidores</string>
+    <string name="double_tap_account_same">Igual que los demás servidores (%1$s)</string>
+    <string name="double_tap_account_own">%1$s · solo en este servidor</string>
+    <string name="double_tap_account_reset">Usar el emoji de todos los servidores</string>
+    <string name="double_tap_emoji_body">Cada servidor puede tener su propio emoji, también uno de los emojis del servidor.</string>
     <string name="settings_about">Acerca de Papo Mobile</string>
     <string name="settings_profile">Perfil</string>
     <string name="settings_account_local_summary">Apodo y color en la lista de servidores</string>

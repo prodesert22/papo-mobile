@@ -281,9 +281,12 @@ release notes in [releases/](../releases/) describe each version's changes.
 - Tap a reply to go to the original message, swipe a message to reply to it and
   double tap it to react with 👍. Copy a message or select part of its text.
 - Choose what a double tap on a message does, in the app settings ("Toque duplo
-  na mensagem"): react with 👍 or any other Unicode emoji, reply, copy the text
-  or nothing. The choice is for the whole app, so server emoji cannot be picked
-  for it, and where you cannot react or reply a double tap does nothing.
+  na mensagem"): react with an emoji, reply, copy the text or nothing. The
+  reaction emoji is 👍 or any other Unicode emoji for all servers, and each
+  signed-in server can have its own, including one of that server's emoji,
+  kept in that account's encrypted database; a server emoji that was deleted
+  falls back to the one for all servers. Where you cannot react or reply, a
+  double tap does nothing.
 - The conversation is a panel over the channel list, as in Discord. Swipe it to
   the right to see the channels, and the conversation hides completely; swipe
   the channel list to the left to return to it. The panel

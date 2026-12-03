@@ -1,6 +1,7 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.EmojiRef
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.ui.chat.ChatViewModel
@@ -318,11 +319,25 @@ class ChatViewModelReplyTest {
         val vm = viewModel(server)
         vm.loaded()
 
-        vm.quickReact(vm.message("m3"), "🔥")
+        vm.quickReact(vm.message("m3"), EmojiRef.Unicode("🔥"))
         server.reactionArrived.receive()
         vm.messages.first { list -> list.first { it.id == "m3" }.userReactions.isNotEmpty() }
 
         assertTrue(server.reactions.single().let { it.startsWith("POST m3 ") && "🔥" in it && "👍" !in it }, server.reactions.toString())
+    }
+
+    @Test
+    fun toqueDuploReageComUmEmojiDoServidor() = runTest {
+        val server = PagedChannel(3)
+        val vm = viewModel(server)
+        vm.loaded()
+
+        vm.quickReact(vm.message("m3"), EmojiRef.Custom("0b5f6a48-0000-4000-8000-000000000001"))
+        server.reactionArrived.receive()
+        vm.messages.first { list -> list.first { it.id == "m3" }.userReactions.isNotEmpty() }
+
+        val sent = server.reactions.single()
+        assertTrue(sent.startsWith("POST m3 ") && "0b5f6a48-0000-4000-8000-000000000001" in sent && "emoji_id" in sent, sent)
     }
 
     @Test

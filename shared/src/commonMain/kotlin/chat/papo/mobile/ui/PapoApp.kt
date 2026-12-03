@@ -605,7 +605,7 @@ private fun Unlocked(
             DeviceDataScreen(graph.autoDownload, onBack = { navController.popBackStack() })
         }
         composable<DoubleTapRoute> {
-            DoubleTapScreen(graph.doubleTap, onBack = { navController.popBackStack() })
+            DoubleTapScreen(graph.doubleTap, session, onBack = { navController.popBackStack() })
         }
         composable<AccountLocalRoute> { entry ->
             val route = entry.toRoute<AccountLocalRoute>()

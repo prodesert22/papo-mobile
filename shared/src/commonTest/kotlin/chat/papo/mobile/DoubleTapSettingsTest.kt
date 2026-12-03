@@ -3,6 +3,10 @@ package chat.papo.mobile
 import chat.papo.mobile.chat.DoubleTapAction
 import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.chat.DoubleTapSettings
+import chat.papo.mobile.chat.EmojiRef
+import chat.papo.mobile.chat.ServerEmoji
+import chat.papo.mobile.chat.ServerEmojis
+import chat.papo.mobile.chat.doubleTapEmoji
 import chat.papo.mobile.security.AppPrefs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,6 +67,29 @@ class DoubleTapSettingsTest {
         assertEquals(DoubleTapChoice.Default, DoubleTapSettings(prefs).choice.value)
         prefs.values["messages.doubleTap.emoji"] = "x".repeat(33)
         assertEquals("👍", DoubleTapSettings(prefs).choice.value.emoji)
+    }
+
+    // --- o emoji com que a conta reage
+
+    private val custom = EmojiRef.Custom("0b5f6a48-0000-4000-8000-000000000001")
+    private val listed = ServerEmojis(list = listOf(ServerEmoji(custom.id, "teste")), complete = true)
+
+    @Test
+    fun aContaSemEmojiProprioUsaODoApp() {
+        assertEquals(EmojiRef.Unicode("🔥"), doubleTapEmoji(null, "🔥", listed))
+    }
+
+    @Test
+    fun oEmojiDaContaValeNoLugarDoDoApp() {
+        assertEquals(EmojiRef.Unicode("😂"), doubleTapEmoji(EmojiRef.Unicode("😂"), "🔥", listed))
+        assertEquals(custom, doubleTapEmoji(custom, "🔥", listed))
+        // Com a lista do servidor ainda por ler, o emoji dele vale: não se sabe que sumiu.
+        assertEquals(custom, doubleTapEmoji(custom, "🔥", ServerEmojis()))
+    }
+
+    @Test
+    fun umEmojiDoServidorQueSumiuVoltaAoDoApp() {
+        assertEquals(EmojiRef.Unicode("🔥"), doubleTapEmoji(custom, "🔥", ServerEmojis(complete = true)))
     }
 
     @Test

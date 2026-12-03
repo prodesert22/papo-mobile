@@ -280,10 +280,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   respondê-la e toque duas vezes para reagir com 👍. Copie uma mensagem ou
   selecione parte do texto.
 - Escolha o que o toque duplo numa mensagem faz, nas configurações do app ("Toque
-  duplo na mensagem"): reagir com 👍 ou com qualquer outro emoji Unicode,
-  responder, copiar o texto ou nada. A escolha vale para o app inteiro, então
-  emojis do servidor não podem ser escolhidos, e onde você não pode reagir ou
-  responder o toque duplo não faz nada.
+  duplo na mensagem"): reagir com um emoji, responder, copiar o texto ou nada. O
+  emoji da reação é 👍 ou qualquer outro emoji Unicode em todos os servidores, e
+  cada servidor conectado pode ter o seu, também um emoji do próprio servidor,
+  guardado no banco cifrado daquela conta; um emoji do servidor que foi apagado
+  volta ao de todos os servidores. Onde você não pode reagir ou responder, o
+  toque duplo não faz nada.
 - A conversa é um painel por cima da lista de canais, como no Discord. Deslize-a
   para a direita para ver os canais, e a conversa se esconde por completo;
   deslize a lista de canais para a esquerda para voltar a ela. O painel

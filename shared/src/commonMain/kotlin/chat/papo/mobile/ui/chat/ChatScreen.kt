@@ -150,6 +150,7 @@ import chat.papo.mobile.chat.authorsByRecency
 import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.completeMention
 import chat.papo.mobile.chat.continuesGroup
+import chat.papo.mobile.chat.doubleTapEmoji
 import chat.papo.mobile.chat.emojiInsertText
 import chat.papo.mobile.chat.emojiSuggestions
 import chat.papo.mobile.chat.filterPinned
@@ -245,6 +246,7 @@ import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.AuthorAvatar
 import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.emojiLabel
 import chat.papo.mobile.ui.media.ChatTransfers
 import chat.papo.mobile.ui.media.LocalChatTransfers
 import chat.papo.mobile.ui.media.TransferPopup
@@ -394,8 +396,12 @@ fun ChatScreen(
     }
     // O toque duplo faz o que as configurações do app escolheram (reagir com um emoji, responder, copiar ou nada).
     val doubleTap by (LocalDoubleTap.current?.choice ?: remember { MutableStateFlow(DoubleTapChoice.Default) }).collectAsStateWithLifecycle()
+    // O emoji da reação: o desta conta (pode ser um do servidor), ou o do app.
+    val accountTapEmoji by session.doubleTapEmoji.emoji.collectAsStateWithLifecycle()
+    val tapServerEmojis by session.emojis.state.collectAsStateWithLifecycle()
+    val tapEmoji = doubleTapEmoji(accountTapEmoji, doubleTap.emoji, tapServerEmojis)
     val doubleTapLabel = when (doubleTap.action) {
-        DoubleTapAction.React -> stringResource(Res.string.msg_quick_react, doubleTap.emoji)
+        DoubleTapAction.React -> stringResource(Res.string.msg_quick_react, emojiLabel(tapEmoji, tapServerEmojis))
         DoubleTapAction.Copy -> stringResource(Res.string.msg_copy)
         // Responder já é uma ação de acessibilidade da linha (a de deslizar); nada não tem ação.
         DoubleTapAction.Reply, DoubleTapAction.Off -> null
@@ -761,7 +767,7 @@ fun ChatScreen(
                                 // da ação que faz (sem reação não reage, sem envio não responde, sem texto não copia).
                                 onReply = { startReply(message) }.takeIf { access.send },
                                 onDoubleTap = when (doubleTap.action) {
-                                    DoubleTapAction.React -> { { viewModel.quickReact(message, doubleTap.emoji) }.takeIf { access.react } }
+                                    DoubleTapAction.React -> { { viewModel.quickReact(message, tapEmoji) }.takeIf { access.react } }
                                     DoubleTapAction.Reply -> { { startReply(message) }.takeIf { access.send } }
                                     DoubleTapAction.Copy -> {
                                         { listClipboard.setText(AnnotatedString(copyableText(message.content, users))) }

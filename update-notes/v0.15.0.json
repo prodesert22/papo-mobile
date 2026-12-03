@@ -5,7 +5,7 @@
     "Marque anexos como spoiler no olho do arquivo; anexos com spoiler ficam cobertos até o toque",
     "Segure um emoji para ver o nome (:joy:) e favoritá-lo: os favoritos ficam acima dos recentes, com uma estrelinha amarela",
     "Segure um emoji para ocultá-lo do seletor; os ocultos ficam na categoria Ocultos",
-    "Escolha nas configurações o que o toque duplo numa mensagem faz: reagir com qualquer emoji, responder, copiar ou nada"
+    "Escolha nas configurações o que o toque duplo numa mensagem faz: reagir com um emoji, até do servidor, responder, copiar ou nada"
   ],
   "en": [
     "Spoilers: text between || or after spoiler: stays hidden under a bar until you tap it",
@@ -13,7 +13,7 @@
     "Mark attachments as spoilers with the eye on the file; spoiler attachments stay covered until tapped",
     "Hold an emoji to see its name (:joy:) and favorite it: favorites sit above recent ones, with a small yellow star",
     "Hold an emoji to hide it from the picker; hidden ones go to the Hidden category",
-    "Choose in settings what a double tap on a message does: react with any emoji, reply, copy or nothing"
+    "Choose in settings what a double tap on a message does: react with an emoji, even a server one, reply, copy or nothing"
   ],
   "es": [
     "Spoilers: el texto entre || o después de spoiler: queda oculto bajo una barra hasta que lo tocas",
@@ -21,6 +21,6 @@
     "Marca adjuntos como spoiler con el ojo del archivo; los adjuntos con spoiler quedan cubiertos hasta tocarlos",
     "Mantén pulsado un emoji para ver su nombre (:joy:) y hacerlo favorito: van sobre los recientes, con una estrellita amarilla",
     "Mantén pulsado un emoji para ocultarlo del selector; los ocultos van a la categoría Ocultos",
-    "Elige en los ajustes qué hace el doble toque en un mensaje: reaccionar con cualquier emoji, responder, copiar o nada"
+    "Elige en los ajustes qué hace el doble toque en un mensaje: reaccionar con un emoji, incluso del servidor, responder, copiar o nada"
   ]
 }
