@@ -84,7 +84,9 @@ import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalAutoDownload
+import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalNotificationPermission
+import chat.papo.mobile.ui.settings.DoubleTapScreen
 import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.NotificationPermissionExplainer
@@ -176,6 +178,10 @@ private data object BackgroundNotificationsRoute
 /** O que fica guardado neste aparelho e como. */
 @Serializable
 private data object DeviceDataRoute
+
+/** O que o toque duplo numa mensagem faz. */
+@Serializable
+private data object DoubleTapRoute
 
 /** Apelido e cor da conta [accountId] neste aparelho. */
 @Serializable
@@ -280,6 +286,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
         LocalAppLanguage provides graph.language,
         LocalUriHandler provides uriHandler,
         LocalAutoDownload provides graph.autoDownload,
+        LocalDoubleTap provides graph.doubleTap,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----
       val globalTheme by graph.theme.spec.collectAsStateWithLifecycle()
@@ -564,6 +571,7 @@ private fun Unlocked(
                     security = { navController.navigate(SecurityRoute) },
                     backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
+                    doubleTap = { navController.navigate(DoubleTapRoute) },
                     updates = { navController.navigate(UpdatesRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
@@ -595,6 +603,9 @@ private fun Unlocked(
         }
         composable<DeviceDataRoute> {
             DeviceDataScreen(graph.autoDownload, onBack = { navController.popBackStack() })
+        }
+        composable<DoubleTapRoute> {
+            DoubleTapScreen(graph.doubleTap, onBack = { navController.popBackStack() })
         }
         composable<AccountLocalRoute> { entry ->
             val route = entry.toRoute<AccountLocalRoute>()

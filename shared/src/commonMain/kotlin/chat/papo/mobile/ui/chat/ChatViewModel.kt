@@ -10,9 +10,9 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ConversationAccess
 import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.chat.Draft
 import chat.papo.mobile.chat.EmbedForm
-import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.IncomingShare
 import chat.papo.mobile.chat.Located
 import chat.papo.mobile.chat.Message
@@ -294,14 +294,17 @@ class ChatViewModel(
 
     private fun noteMissing(id: String) = _state.update { it.copy(missingReplies = it.missingReplies.plusBounded(id)) }
 
-    /** Duplo toque: alterna o 👍 padrão na mensagem. Ignorado enquanto a reação anterior dela ainda está em voo. */
-    fun quickReact(message: Message) {
+    /**
+     * Toque duplo que reage: alterna o [emoji] (👍 até a pessoa escolher outro nas configurações) na mensagem. Ignorado enquanto
+     * a reação anterior dela ainda está em voo.
+     */
+    fun quickReact(message: Message, emoji: String = DoubleTapChoice.Default.emoji) {
         if (!reacting.add(message.id)) return
         viewModelScope.launch {
             try {
                 // A linha da tela pode estar um passo atrás do banco: decide o "já reagi" pelo que está guardado.
                 val current = messages.value.firstOrNull { it.id == message.id } ?: message
-                attempt { chat.toggleReaction(current, null, EmojiPickerModel.DEFAULT_REACTIONS.first()) }
+                attempt { chat.toggleReaction(current, null, emoji) }
             } finally {
                 reacting.remove(message.id)
             }

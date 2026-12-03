@@ -86,7 +86,6 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.EmojiCatalog
-import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.EmojiPiece
 import chat.papo.mobile.chat.EmojiText
 import chat.papo.mobile.chat.Markdown
@@ -112,7 +111,6 @@ import chat.papo.mobile.chat.UNKNOWN_MENTION
 import chat.papo.mobile.resources.chat_reply_unloaded
 import chat.papo.mobile.resources.chat_unknown_user
 import chat.papo.mobile.resources.msg_pinned
-import chat.papo.mobile.resources.msg_quick_react
 import chat.papo.mobile.resources.msg_reactors_label
 import chat.papo.mobile.resources.msg_reply
 import chat.papo.mobile.resources.msg_spoiler
@@ -446,9 +444,10 @@ fun EmojiImage(
  * quando está carregada; senão avisa que [replyMissing] (o servidor não a tem mais) ou convida a
  * procurá-la com [onOpenReply].
  *
- * Gestos: deslizar para o lado do fim da linha chama [onReply], o toque duplo chama [onQuickReact]
- * e o toque longo, [onLongPress]. Os dois primeiros também são ações de acessibilidade. Nulos (sem permissão
- * para enviar ou reagir), o gesto e a ação de acessibilidade correspondentes não existem.
+ * Gestos: deslizar para o lado do fim da linha chama [onReply], o toque duplo chama [onDoubleTap] (o que as configurações
+ * escolheram) e o toque longo, [onLongPress]. Os dois primeiros também são ações de acessibilidade, a do toque duplo com
+ * [doubleTapLabel] (sem ele, não há ação: a de responder já existe). Nulos (sem permissão para o que fariam), o gesto e a
+ * ação de acessibilidade correspondentes não existem.
  *
  * [canReact] e [canRemoveOwnReaction] dizem quais bolinhas de reação respondem ao toque: com [canReact] todas;
  * sem ele, só a minha, e só com [canRemoveOwnReaction] (ver [reactionToggleable]). O toque longo numa bolinha chama
@@ -492,7 +491,8 @@ internal fun MessageItem(
     canRemoveOwnReaction: Boolean,
     onOpenReply: () -> Unit,
     onReply: (() -> Unit)?,
-    onQuickReact: (() -> Unit)?,
+    onDoubleTap: (() -> Unit)?,
+    doubleTapLabel: String?,
     onLongPress: () -> Unit,
     onReact: (ReactionSummaryDto) -> Unit,
     onOpenImage: (AttachmentDto) -> Unit,
@@ -516,7 +516,6 @@ internal fun MessageItem(
     // Recortado antes do toque: a ondulação acompanha o círculo do avatar.
     val openAvatar = Modifier.clip(CircleShape).then(openAuthor)
     val replyLabel = stringResource(Res.string.msg_reply)
-    val reactLabel = stringResource(Res.string.msg_quick_react, EmojiPickerModel.DEFAULT_REACTIONS.first())
     val papoColors = LocalPapoColors.current
     val background = when {
         highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -531,11 +530,11 @@ internal fun MessageItem(
                 .background(background)
                 .then(if (focusLight != null) Modifier.focusFlash(MaterialTheme.colorScheme.onSurface.copy(alpha = FOCUS_FLASH_ALPHA), focusLight) else Modifier)
                 .then(if (addressedToMe) Modifier.startBar(papoColors.highlightBar, HighlightBarWidth) else Modifier)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onQuickReact)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
                 .semantics {
                     customActions = listOfNotNull(
                         onReply?.let { reply -> CustomAccessibilityAction(replyLabel) { reply(); true } },
-                        onQuickReact?.let { react -> CustomAccessibilityAction(reactLabel) { react(); true } },
+                        onDoubleTap?.let { tap -> doubleTapLabel?.let { CustomAccessibilityAction(it) { tap(); true } } },
                     )
                 }
                 .padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 8.dp, bottom = 1.dp),

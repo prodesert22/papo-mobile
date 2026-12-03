@@ -130,6 +130,8 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ChannelType
+import chat.papo.mobile.chat.DoubleTapAction
+import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.chat.EVERYONE_MENTION
 import chat.papo.mobile.chat.EVERYONE_NAME
 import chat.papo.mobile.chat.EmojiCompletion
@@ -217,6 +219,7 @@ import chat.papo.mobile.resources.msg_delete_body
 import chat.papo.mobile.resources.msg_delete_title
 import chat.papo.mobile.resources.msg_edit
 import chat.papo.mobile.resources.msg_pin
+import chat.papo.mobile.resources.msg_quick_react
 import chat.papo.mobile.resources.msg_react_more
 import chat.papo.mobile.resources.msg_reply
 import chat.papo.mobile.resources.msg_save_video
@@ -240,6 +243,7 @@ import chat.papo.mobile.ui.channel.ChannelTopicSheet
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.AuthorAvatar
+import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.media.ChatTransfers
 import chat.papo.mobile.ui.media.LocalChatTransfers
@@ -273,6 +277,7 @@ import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -387,6 +392,15 @@ fun ChatScreen(
         viewModel.startReply(message)
         replyFocus++
     }
+    // O toque duplo faz o que as configurações do app escolheram (reagir com um emoji, responder, copiar ou nada).
+    val doubleTap by (LocalDoubleTap.current?.choice ?: remember { MutableStateFlow(DoubleTapChoice.Default) }).collectAsStateWithLifecycle()
+    val doubleTapLabel = when (doubleTap.action) {
+        DoubleTapAction.React -> stringResource(Res.string.msg_quick_react, doubleTap.emoji)
+        DoubleTapAction.Copy -> stringResource(Res.string.msg_copy)
+        // Responder já é uma ação de acessibilidade da linha (a de deslizar); nada não tem ação.
+        DoubleTapAction.Reply, DoubleTapAction.Off -> null
+    }
+    val listClipboard = LocalClipboardManager.current
     var reactingTo by remember { mutableStateOf<Message?>(null) }
     var selecting by remember { mutableStateOf<Message?>(null) }
     var columnPx by remember { mutableIntStateOf(0) }
@@ -743,9 +757,19 @@ fun ChatScreen(
                                 canReact = access.react,
                                 canRemoveOwnReaction = access.removeOwnReaction,
                                 onOpenReply = { viewModel.openReply(message) },
-                                // Sem envio não se responde, nem deslizando nem pela acessibilidade; sem reação, nem o toque duplo.
+                                // Sem envio não se responde, nem deslizando nem pela acessibilidade; o toque duplo segue a mesma regra
+                                // da ação que faz (sem reação não reage, sem envio não responde, sem texto não copia).
                                 onReply = { startReply(message) }.takeIf { access.send },
-                                onQuickReact = { viewModel.quickReact(message) }.takeIf { access.react },
+                                onDoubleTap = when (doubleTap.action) {
+                                    DoubleTapAction.React -> { { viewModel.quickReact(message, doubleTap.emoji) }.takeIf { access.react } }
+                                    DoubleTapAction.Reply -> { { startReply(message) }.takeIf { access.send } }
+                                    DoubleTapAction.Copy -> {
+                                        { listClipboard.setText(AnnotatedString(copyableText(message.content, users))) }
+                                            .takeIf { message.content.isNotBlank() }
+                                    }
+                                    DoubleTapAction.Off -> null
+                                },
+                                doubleTapLabel = doubleTapLabel,
                                 // A folha só abre se tiver o que oferecer (copiar não existe numa mensagem só de anexo).
                                 onLongPress = {
                                     if (messageActionOffer(access, message, session.userId).any) {

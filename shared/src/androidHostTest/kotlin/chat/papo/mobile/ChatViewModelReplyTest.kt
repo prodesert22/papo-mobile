@@ -313,6 +313,19 @@ class ChatViewModelReplyTest {
     }
 
     @Test
+    fun toqueDuploReageComOEmojiEscolhido() = runTest {
+        val server = PagedChannel(3)
+        val vm = viewModel(server)
+        vm.loaded()
+
+        vm.quickReact(vm.message("m3"), "🔥")
+        server.reactionArrived.receive()
+        vm.messages.first { list -> list.first { it.id == "m3" }.userReactions.isNotEmpty() }
+
+        assertTrue(server.reactions.single().let { it.startsWith("POST m3 ") && "🔥" in it && "👍" !in it }, server.reactions.toString())
+    }
+
+    @Test
     fun toqueDuploEmMensagemForaDaJanelaUsaAQueATelaTem() = runTest {
         val server = PagedChannel(100)
         val vm = viewModel(server)

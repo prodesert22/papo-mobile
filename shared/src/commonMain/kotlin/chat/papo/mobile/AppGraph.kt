@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.DoubleTapSettings
 import chat.papo.mobile.core.BuildInfo
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.account.AccountManager
@@ -456,6 +457,9 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /** O que a conversa baixa sozinha em cada rede, e a rede de agora; a tela de armazenamento muda, as conversas leem. */
     val autoDownload = AutoDownloadSettings(platform.prefs, platform.network)
+
+    /** O que o toque duplo numa mensagem faz; a tela das configurações muda, as conversas leem. */
+    val doubleTap = DoubleTapSettings(platform.prefs)
 
     /** A tela está visível; só serve para saber, quando o serviço para, se o tempo real ainda tem quem o veja. */
     private var visible = false

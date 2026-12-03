@@ -83,10 +83,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.EmojiMarks
 import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.EmojiRef
 import chat.papo.mobile.chat.PickerCell
 import chat.papo.mobile.chat.PickerSection
+import chat.papo.mobile.chat.ServerEmojis
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
 import chat.papo.mobile.resources.Res
@@ -120,6 +122,7 @@ import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.PapoAnchoredMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
@@ -207,10 +210,13 @@ private fun PlaceholderCell(pulse: State<Float>) {
  * [headerModifier] vai na área de cima (alça, busca e abas): a gaveta usa para arrastar.
  * [gridModifier] vai em volta da grade (a gaveta põe ali a rolagem aninhada).
  * A escolha entra nos recentes da conta antes de chegar em [onPick].
+ *
+ * Sem [session] (uma escolha do app, que vale para todas as contas, como o emoji do toque duplo) só há os emojis Unicode:
+ * sem os do servidor, sem recentes, favoritos e ocultos, e sem o menu de segurar.
  */
 @Composable
 fun EmojiPickerContent(
-    session: AccountSession,
+    session: AccountSession?,
     onPick: (EmojiRef) -> Unit,
     modifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier,
@@ -219,9 +225,10 @@ fun EmojiPickerContent(
     onSearchFocusChange: (Boolean) -> Unit = {},
 ) {
     val unicode = rememberDrawableEmojis()
-    val server by session.emojis.state.collectAsStateWithLifecycle()
-    val recents by session.recentEmojis.items.collectAsStateWithLifecycle()
-    val marks by session.emojiMarks.marks.collectAsStateWithLifecycle()
+    // Sem conta, uma lista do servidor já completa e vazia: nem a seção nem os lugares reservados aparecem.
+    val server by (session?.emojis?.state ?: remember { MutableStateFlow(ServerEmojis(complete = true)) }).collectAsStateWithLifecycle()
+    val recents by (session?.recentEmojis?.items ?: remember { MutableStateFlow(emptyList<EmojiRef>()) }).collectAsStateWithLifecycle()
+    val marks by (session?.emojiMarks?.marks ?: remember { MutableStateFlow(EmojiMarks.None) }).collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -236,7 +243,7 @@ fun EmojiPickerContent(
     }
 
     // Abrir o seletor relê a lista do servidor se ela estiver velha (a carga é espaçada).
-    LaunchedEffect(session) { session.emojis.start() }
+    LaunchedEffect(session) { session?.emojis?.start() }
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
     Column(modifier) {
@@ -314,7 +321,7 @@ fun EmojiPickerContent(
             }
         }
 
-        if (server.failed) ServerFailed(session)
+        if (server.failed && session != null) ServerFailed(session)
 
         Box(gridModifier.weight(1f).fillMaxWidth()) {
             val shown = cells
@@ -327,7 +334,7 @@ fun EmojiPickerContent(
                     modifier = Modifier.padding(24.dp),
                 )
                 else -> EmojiGrid(session, shown, gridState, pulse) { ref ->
-                    session.recentEmojis.used(ref)
+                    session?.recentEmojis?.used(ref)
                     onPick(ref)
                 }
             }
@@ -337,7 +344,7 @@ fun EmojiPickerContent(
 
 @Composable
 private fun EmojiGrid(
-    session: AccountSession,
+    session: AccountSession?,
     cells: List<PickerCell>,
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
     pulse: State<Float>,
@@ -349,7 +356,8 @@ private fun EmojiGrid(
     // Os textos que cada célula usa são lidos uma vez aqui, não uma vez por célula.
     val optionsLabel = stringResource(Res.string.emoji_options)
     val favoriteLabel = stringResource(Res.string.emoji_favorite_state)
-    val marks = session.emojiMarks
+    // Sem conta não há onde guardar favoritos e ocultos: as células não têm menu.
+    val marks = session?.emojiMarks
     // Grade preguiçosa: só as células na tela (e um pouco em volta) existem de fato.
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CELL),
@@ -387,14 +395,15 @@ private fun EmojiGrid(
                         dimmed = cell.hidden && cell.section != PickerSection.Hidden,
                         optionsLabel = optionsLabel,
                         favoriteLabel = favoriteLabel,
-                        onFavorite = { marks.setFavorite(ref, !cell.favorite) },
-                        onHidden = { marks.setHidden(ref, !cell.hidden) },
+                        onFavorite = marks?.let { { it.setFavorite(ref, !cell.favorite) } },
+                        onHidden = marks?.let { { it.setHidden(ref, !cell.hidden) } },
                         onClick = { pick(ref) },
                     ) {
                         EmojiGlyph(cell.emoji.char, measurer, glyphStyle)
                     }
                 }
-                is PickerCell.Server -> {
+                // Só há emoji do servidor com uma conta.
+                is PickerCell.Server -> if (session != null) {
                     val ref = EmojiRef.Custom(cell.emoji.id)
                     EmojiCell(
                         label = ":${cell.emoji.name}:",
@@ -404,8 +413,8 @@ private fun EmojiGrid(
                         dimmed = cell.hidden && cell.section != PickerSection.Hidden,
                         optionsLabel = optionsLabel,
                         favoriteLabel = favoriteLabel,
-                        onFavorite = { marks.setFavorite(ref, !cell.favorite) },
-                        onHidden = { marks.setHidden(ref, !cell.hidden) },
+                        onFavorite = marks?.let { { it.setFavorite(ref, !cell.favorite) } },
+                        onHidden = marks?.let { { it.setHidden(ref, !cell.hidden) } },
                         onClick = { pick(ref) },
                     ) {
                         EmojiImage(session, cell.emoji.id, Modifier.size(32.dp), placeholder = pulse)
@@ -457,7 +466,8 @@ private fun ServerFailed(session: AccountSession) {
 
 /**
  * Uma célula do seletor. Tocar escolhe o emoji; segurar abre o menu dele, com [title] em cima ([onFavorite] e [onHidden]
- * trocam a marca). [favorite] põe a estrela no canto e [dimmed] apaga o emoji: é o oculto que a busca achou.
+ * trocam a marca; nulos, sem conta, não há menu). [favorite] põe a estrela no canto e [dimmed] apaga o emoji: é o oculto
+ * que a busca achou.
  */
 @Composable
 private fun EmojiCell(
@@ -468,8 +478,8 @@ private fun EmojiCell(
     dimmed: Boolean,
     optionsLabel: String,
     favoriteLabel: String,
-    onFavorite: () -> Unit,
-    onHidden: () -> Unit,
+    onFavorite: (() -> Unit)?,
+    onHidden: (() -> Unit)?,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -485,8 +495,8 @@ private fun EmojiCell(
                 indication = ripple(bounded = false, radius = CELL / 2),
                 onClickLabel = label,
                 onClick = onClick,
-                onLongClickLabel = optionsLabel,
-                onLongClick = { menu = true },
+                onLongClickLabel = optionsLabel.takeIf { onFavorite != null },
+                onLongClick = if (onFavorite != null && onHidden != null) ({ menu = true }) else null,
             )
             .semantics {
                 contentDescription = label
@@ -503,7 +513,7 @@ private fun EmojiCell(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(12.dp),
             )
         }
-        EmojiMenu(
+        if (onFavorite != null && onHidden != null) EmojiMenu(
             expanded = menu,
             title = title,
             favorite = favorite,
@@ -588,7 +598,7 @@ private fun EmojiGlyph(char: String, measurer: TextMeasurer, style: TextStyle) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EmojiPickerSheet(session: AccountSession, onPick: (EmojiRef) -> Unit, onDismiss: () -> Unit) {
+fun EmojiPickerSheet(session: AccountSession?, onPick: (EmojiRef) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

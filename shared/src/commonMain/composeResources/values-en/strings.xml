@@ -749,6 +749,13 @@
     <string name="settings_android_notifications_summary">Sound, vibration and channels in the system</string>
     <string name="settings_privacy_summary">Lock, screenshots and notifications</string>
     <string name="settings_storage_summary">Media auto-download and stored data</string>
+    <string name="settings_double_tap">Double tap on a message</string>
+    <string name="double_tap_body">What happens when you tap a message twice. Where you can’t react or reply, a double tap does nothing.</string>
+    <string name="double_tap_reply_hint">Like swiping the message aside</string>
+    <string name="double_tap_copy_hint">Like Copy text in the message menu</string>
+    <string name="double_tap_off">Nothing</string>
+    <string name="double_tap_emoji">Reaction emoji</string>
+    <string name="double_tap_emoji_hint">%1$s · tap to choose another</string>
     <string name="settings_about">About Papo Mobile</string>
     <string name="settings_profile">Profile</string>
     <string name="settings_account_local_summary">Nickname and color in the server list</string>

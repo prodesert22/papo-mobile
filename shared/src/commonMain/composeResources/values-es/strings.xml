@@ -749,6 +749,13 @@
     <string name="settings_android_notifications_summary">Sonido, vibración y canales en el sistema</string>
     <string name="settings_privacy_summary">Bloqueo, capturas de pantalla y notificaciones</string>
     <string name="settings_storage_summary">Descarga automática de multimedia y datos guardados</string>
+    <string name="settings_double_tap">Doble toque en un mensaje</string>
+    <string name="double_tap_body">Qué pasa cuando tocas dos veces un mensaje. Donde no puedes reaccionar ni responder, el doble toque no hace nada.</string>
+    <string name="double_tap_reply_hint">Como deslizar el mensaje hacia un lado</string>
+    <string name="double_tap_copy_hint">Como Copiar texto en el menú del mensaje</string>
+    <string name="double_tap_off">Nada</string>
+    <string name="double_tap_emoji">Emoji de la reacción</string>
+    <string name="double_tap_emoji_hint">%1$s · toca para elegir otro</string>
     <string name="settings_about">Acerca de Papo Mobile</string>
     <string name="settings_profile">Perfil</string>
     <string name="settings_account_local_summary">Apodo y color en la lista de servidores</string>
