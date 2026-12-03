@@ -60,8 +60,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -156,13 +154,11 @@ import chat.papo.mobile.chat.filterPinned
 import chat.papo.mobile.chat.findEveryone
 import chat.papo.mobile.chat.findMentions
 import chat.papo.mobile.chat.isHighlightedFor
-import chat.papo.mobile.chat.isSpoilered
 import chat.papo.mobile.chat.mentionQueryAt
 import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
 import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.suggestMentions
-import chat.papo.mobile.chat.toggleSpoiler
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.data.api.OutgoingFile
@@ -207,8 +203,6 @@ import chat.papo.mobile.resources.chat_replying_to
 import chat.papo.mobile.resources.chat_retry_connection
 import chat.papo.mobile.resources.chat_search
 import chat.papo.mobile.resources.chat_send
-import chat.papo.mobile.resources.chat_spoiler_add
-import chat.papo.mobile.resources.chat_spoiler_remove
 import chat.papo.mobile.resources.chat_today
 import chat.papo.mobile.resources.chat_typing_many
 import chat.papo.mobile.resources.chat_typing_one
@@ -1555,6 +1549,19 @@ private fun Composer(
                 (voice?.state ?: IDLE_VOICE).map { it.owner == voiceOwner }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(false)
             val cameraInCall by LocalCameraInCall.current.collectAsStateWithLifecycle()
+            // Com um trecho selecionado, a barra de formatação aparece logo acima do campo, no lugar dele ficam os botões de sempre.
+            val selection = draft.selection
+            if (!selection.collapsed && !state.savingEdit && !(voice != null && voiceHere)) {
+                FormatBar(draft.text, selection.min, selection.max) { edit ->
+                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
+                    // O toque na barra não pode tirar o campo de foco: a seleção continua à vista sobre o mesmo trecho.
+                    try {
+                        focus.requestFocus()
+                    } catch (e: IllegalStateException) {
+                        // campo fora da composição
+                    }
+                }
+            }
             if (voice != null && voiceHere) {
                 VoiceRecorderBar(voice, onSendVoice)
             } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
@@ -1611,23 +1618,6 @@ private fun Composer(
                         .onFocusChanged { if (it.isFocused && panel.isOpen) panel.toKeyboard() }
                         .then(if (canAttach && state.editing == null) receiveMedia else Modifier),
                 )
-                // Com um trecho selecionado, o olho cerca a seleção com `||` (spoiler) ou, se já está cercada, tira os `||`.
-                val selection = draft.selection
-                if (!selection.collapsed && !state.savingEdit) {
-                    val spoilered = isSpoilered(draft.text, selection.min, selection.max)
-                    IconButton(
-                        onClick = {
-                            toggleSpoiler(draft.text, selection.min, selection.max)?.let { edit ->
-                                onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
-                            }
-                        },
-                    ) {
-                        Icon(
-                            if (spoilered) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                            contentDescription = stringResource(if (spoilered) Res.string.chat_spoiler_remove else Res.string.chat_spoiler_add),
-                        )
-                    }
-                }
                 IconButton(onClick = toggleEmoji, enabled = !state.savingEdit) {
                     if (panel.isOpen) {
                         Icon(Icons.Filled.Keyboard, contentDescription = stringResource(Res.string.chat_keyboard))
