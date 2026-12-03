@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +85,9 @@ import chat.papo.mobile.resources.attach_preview_open
 import chat.papo.mobile.resources.attach_problem_file_too_large
 import chat.papo.mobile.resources.attach_problem_too_many
 import chat.papo.mobile.resources.attach_problem_total_too_large
+import chat.papo.mobile.resources.attach_spoiler_badge
+import chat.papo.mobile.resources.attach_spoiler_mark
+import chat.papo.mobile.resources.attach_spoiler_unmark
 import chat.papo.mobile.resources.attach_unavailable
 import chat.papo.mobile.resources.attach_video
 import chat.papo.mobile.resources.attach_video_in_call
@@ -259,7 +264,8 @@ private fun AttachTile(action: AttachAction, onPick: () -> Unit) {
  * Os arquivos escolhidos e ainda não enviados, numa fileira que rola: prévia de 72 dp para foto e vídeo, nome e tamanho
  * para o resto. Tocar na prévia de uma imagem chama [onOpen], que a mostra inteira. A de um vídeo traz um selo com o tamanho e
  * abre o que [compression] faz com ele, e acima da fileira fica o que vale para todos ([CompressionHeader]); [compressions] diz em que
- * ponto está cada um.
+ * ponto está cada um. Cada arquivo leva o olho que o marca como spoiler ([spoilers] são os marcados, [onToggleSpoiler] liga e
+ * desliga): marcado, a prévia escurece e o cartão mostra "Spoiler".
  */
 @Composable
 internal fun AttachmentTray(
@@ -268,6 +274,8 @@ internal fun AttachmentTray(
     compression: CompressionActions,
     onRemove: (OutgoingFile) -> Unit,
     onOpen: (OutgoingFile) -> Unit,
+    spoilers: Set<OutgoingFile>,
+    onToggleSpoiler: (OutgoingFile) -> Unit,
 ) {
     if (files.isEmpty()) return
     CompressionHeader(files, compressions, compression)
@@ -279,9 +287,12 @@ internal fun AttachmentTray(
             // O vídeo comprimido continua no cartão do original, com a mesma prévia.
             key(file.source) {
                 if (file.isVisualMedia() && !file.unavailable) {
-                    PictureCard(file, compressions[file], compression, onRemove = { onRemove(file) }, onOpen = { onOpen(file) })
+                    PictureCard(
+                        file, compressions[file], compression, file in spoilers,
+                        onRemove = { onRemove(file) }, onOpen = { onOpen(file) }, onToggleSpoiler = { onToggleSpoiler(file) },
+                    )
                 } else {
-                    FileCard(file, onRemove = { onRemove(file) })
+                    FileCard(file, file in spoilers, onRemove = { onRemove(file) }, onToggleSpoiler = { onToggleSpoiler(file) })
                 }
             }
         }
@@ -312,8 +323,10 @@ private fun PictureCard(
     file: OutgoingFile,
     compressionState: CompressionState?,
     compression: CompressionActions,
+    spoiler: Boolean,
     onRemove: () -> Unit,
     onOpen: () -> Unit,
+    onToggleSpoiler: () -> Unit,
 ) {
     val previewPx = with(LocalDensity.current) { PREVIEW_SIZE.roundToPx() }
     val image by rememberPreview(file.source, previewPx)
@@ -334,8 +347,14 @@ private fun PictureCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Marcada como spoiler, a prévia escurece e diz o porquê; o olho fica sempre à vista para desmarcar.
+            if (spoiler) {
+                Box(Modifier.matchParentSize().background(PreviewScrim))
+                SpoilerBadge(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
+            }
             if (file.isGif()) GifBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
             if (file.compressible) VideoCompressionOverlay(file, compressionState, compression, Modifier.matchParentSize())
+            SpoilerButton(spoiler, onToggleSpoiler, Modifier.align(Alignment.TopStart).padding(4.dp))
             RemoveButton(onRemove, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         if (hasLocation) {
@@ -349,19 +368,38 @@ private fun PictureCard(
 
 /** Qualquer outro arquivo, ou o que o provedor já perdeu: nome e tamanho (ou o aviso de que ficou indisponível) e o ✕. */
 @Composable
-private fun FileCard(file: OutgoingFile, onRemove: () -> Unit) {
+private fun FileCard(file: OutgoingFile, spoiler: Boolean, onRemove: () -> Unit, onToggleSpoiler: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 10.dp),
+        Modifier.clip(RoundedCornerShape(10.dp)).background(if (spoiler) scheme.primaryContainer else scheme.surfaceContainerHigh).padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.width(140.dp)) {
             Text(file.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             if (file.unavailable) {
-                Text(stringResource(Res.string.attach_unavailable), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                Text(stringResource(Res.string.attach_unavailable), style = MaterialTheme.typography.labelSmall, color = scheme.error)
+            } else if (spoiler) {
+                Text(
+                    stringResource(Res.string.attach_spoiler_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onPrimaryContainer,
+                )
             } else {
                 file.size?.let {
-                    Text(formatBytes(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(formatBytes(it), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                 }
+            }
+        }
+        // Um arquivo que o provedor perdeu não vai: marcá-lo não serve.
+        if (!file.unavailable) {
+            IconButton(onClick = onToggleSpoiler) {
+                Icon(
+                    if (spoiler) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = stringResource(if (spoiler) Res.string.attach_spoiler_unmark else Res.string.attach_spoiler_mark),
+                    modifier = Modifier.size(18.dp),
+                    tint = if (spoiler) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                )
             }
         }
         IconButton(onClick = onRemove) {
@@ -391,6 +429,43 @@ private fun RemoveButton(onClick: () -> Unit, modifier: Modifier) {
     ) {
         Icon(Icons.Filled.Close, contentDescription = label, modifier = Modifier.size(16.dp), tint = Color.White)
     }
+}
+
+/**
+ * O olho de uma prévia: desligado, o de olho aberto sobre o fundo escuro; ligado (o arquivo vai como spoiler), o de olho cortado
+ * na cor de destaque do tema, que se vê sobre qualquer foto. O fundo escuro e o ícone branco valem nos dois temas, como em [RemoveButton].
+ */
+@Composable
+private fun SpoilerButton(on: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(if (on) Res.string.attach_spoiler_unmark else Res.string.attach_spoiler_mark)
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(if (on) scheme.primary else PreviewScrim)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (on) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+            contentDescription = label,
+            modifier = Modifier.size(16.dp),
+            tint = if (on) scheme.onPrimary else Color.White,
+        )
+    }
+}
+
+/** O selo "Spoiler" na prévia de um arquivo marcado: texto branco sobre o fundo escuro, legível sobre qualquer foto. */
+@Composable
+private fun SpoilerBadge(modifier: Modifier) {
+    Text(
+        stringResource(Res.string.attach_spoiler_badge),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(PreviewScrim).padding(horizontal = 4.dp, vertical = 1.dp),
+    )
 }
 
 /** O fundo do que fica por cima de uma prévia, que pode ter qualquer cor. */

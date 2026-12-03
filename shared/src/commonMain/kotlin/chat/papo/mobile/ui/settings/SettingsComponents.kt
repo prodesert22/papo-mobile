@@ -48,7 +48,8 @@ val SettingsPadding = 20.dp
 
 /**
  * Uma linha da lista de configurações, como no Android: ícone, título e um resumo de uma linha do que há dentro. Tocar
- * abre o detalhe. [danger] pinta o título e o ícone com a cor de erro (sair da conta).
+ * abre o detalhe. [danger] pinta o título e o ícone com a cor de erro (sair da conta). [trailing] vai no fim da linha (um botão
+ * que faz outra coisa que o toque na linha).
  */
 @Composable
 fun SettingsItem(
@@ -58,6 +59,7 @@ fun SettingsItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     danger: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
@@ -86,6 +88,7 @@ fun SettingsItem(
                 )
             }
         }
+        trailing?.invoke()
     }
 }
 

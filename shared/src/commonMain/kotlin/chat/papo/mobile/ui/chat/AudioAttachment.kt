@@ -179,7 +179,7 @@ private fun AudioPlayerCard(
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    attachment.fileName.ifBlank { stringResource(Res.string.audio_default_title) },
+                    attachment.displayName.ifBlank { stringResource(Res.string.audio_default_title) },
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,

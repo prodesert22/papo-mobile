@@ -55,6 +55,7 @@ import chat.papo.mobile.chat.SendFailure
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.pendingContinuesGroup
+import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.renderMentions
 import chat.papo.mobile.data.api.EmbedInput
 import chat.papo.mobile.data.api.OutgoingFile
@@ -270,7 +271,7 @@ private fun ReplyLine(session: AccountSession, replied: Message, users: Map<Stri
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             prefix = "$name: ",
-            fallback = replied.attachments.firstOrNull()?.fileName.orEmpty(),
+            fallback = replied.attachments.firstOrNull()?.previewName().orEmpty(),
         )
     }
 }

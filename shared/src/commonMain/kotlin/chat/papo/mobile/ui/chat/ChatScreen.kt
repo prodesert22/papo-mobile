@@ -130,6 +130,8 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ChannelType
+import chat.papo.mobile.chat.DoubleTapAction
+import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.chat.EVERYONE_MENTION
 import chat.papo.mobile.chat.EVERYONE_NAME
 import chat.papo.mobile.chat.EmojiCompletion
@@ -148,6 +150,7 @@ import chat.papo.mobile.chat.authorsByRecency
 import chat.papo.mobile.chat.canManageChannels
 import chat.papo.mobile.chat.completeMention
 import chat.papo.mobile.chat.continuesGroup
+import chat.papo.mobile.chat.doubleTapEmoji
 import chat.papo.mobile.chat.emojiInsertText
 import chat.papo.mobile.chat.emojiSuggestions
 import chat.papo.mobile.chat.filterPinned
@@ -157,6 +160,7 @@ import chat.papo.mobile.chat.isHighlightedFor
 import chat.papo.mobile.chat.mentionQueryAt
 import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
+import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.suggestMentions
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
@@ -216,6 +220,7 @@ import chat.papo.mobile.resources.msg_delete_body
 import chat.papo.mobile.resources.msg_delete_title
 import chat.papo.mobile.resources.msg_edit
 import chat.papo.mobile.resources.msg_pin
+import chat.papo.mobile.resources.msg_quick_react
 import chat.papo.mobile.resources.msg_react_more
 import chat.papo.mobile.resources.msg_reply
 import chat.papo.mobile.resources.msg_save_video
@@ -239,7 +244,9 @@ import chat.papo.mobile.ui.channel.ChannelTopicSheet
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.AuthorAvatar
+import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.emojiLabel
 import chat.papo.mobile.ui.media.ChatTransfers
 import chat.papo.mobile.ui.media.LocalChatTransfers
 import chat.papo.mobile.ui.media.TransferPopup
@@ -272,6 +279,7 @@ import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -386,6 +394,19 @@ fun ChatScreen(
         viewModel.startReply(message)
         replyFocus++
     }
+    // O toque duplo faz o que as configurações do app escolheram (reagir com um emoji, responder, copiar ou nada).
+    val doubleTap by (LocalDoubleTap.current?.choice ?: remember { MutableStateFlow(DoubleTapChoice.Default) }).collectAsStateWithLifecycle()
+    // O emoji da reação: o desta conta (pode ser um do servidor), ou o do app.
+    val accountTapEmoji by session.doubleTapEmoji.emoji.collectAsStateWithLifecycle()
+    val tapServerEmojis by session.emojis.state.collectAsStateWithLifecycle()
+    val tapEmoji = doubleTapEmoji(accountTapEmoji, doubleTap.emoji, tapServerEmojis)
+    val doubleTapLabel = when (doubleTap.action) {
+        DoubleTapAction.React -> stringResource(Res.string.msg_quick_react, emojiLabel(tapEmoji, tapServerEmojis))
+        DoubleTapAction.Copy -> stringResource(Res.string.msg_copy)
+        // Responder já é uma ação de acessibilidade da linha (a de deslizar); nada não tem ação.
+        DoubleTapAction.Reply, DoubleTapAction.Off -> null
+    }
+    val listClipboard = LocalClipboardManager.current
     var reactingTo by remember { mutableStateOf<Message?>(null) }
     var selecting by remember { mutableStateOf<Message?>(null) }
     var columnPx by remember { mutableIntStateOf(0) }
@@ -742,9 +763,19 @@ fun ChatScreen(
                                 canReact = access.react,
                                 canRemoveOwnReaction = access.removeOwnReaction,
                                 onOpenReply = { viewModel.openReply(message) },
-                                // Sem envio não se responde, nem deslizando nem pela acessibilidade; sem reação, nem o toque duplo.
+                                // Sem envio não se responde, nem deslizando nem pela acessibilidade; o toque duplo segue a mesma regra
+                                // da ação que faz (sem reação não reage, sem envio não responde, sem texto não copia).
                                 onReply = { startReply(message) }.takeIf { access.send },
-                                onQuickReact = { viewModel.quickReact(message) }.takeIf { access.react },
+                                onDoubleTap = when (doubleTap.action) {
+                                    DoubleTapAction.React -> { { viewModel.quickReact(message, tapEmoji) }.takeIf { access.react } }
+                                    DoubleTapAction.Reply -> { { startReply(message) }.takeIf { access.send } }
+                                    DoubleTapAction.Copy -> {
+                                        { listClipboard.setText(AnnotatedString(copyableText(message.content, users))) }
+                                            .takeIf { message.content.isNotBlank() }
+                                    }
+                                    DoubleTapAction.Off -> null
+                                },
+                                doubleTapLabel = doubleTapLabel,
                                 // A folha só abre se tiver o que oferecer (copiar não existe numa mensagem só de anexo).
                                 onLongPress = {
                                     if (messageActionOffer(access, message, session.userId).any) {
@@ -766,6 +797,7 @@ fun ChatScreen(
                                     reactorsOf = ReactorsRequest(message.id, it)
                                 },
                                 videos = videoHost,
+                                spoilers = viewModel.spoilers,
                                 onOpenAuthor = profileId?.let { id ->
                                     {
                                         leaveComposer()
@@ -913,6 +945,7 @@ fun ChatScreen(
                 onPickMention = viewModel::pickMention,
                 onAddFiles = viewModel::addFiles,
                 onRemoveFile = viewModel::removeFile,
+                onToggleSpoiler = viewModel::toggleSpoiler,
                 onCompressVideos = viewModel::compressVideos,
                 onCancelCompression = viewModel::cancelCompression,
                 onCancelCompressions = viewModel::cancelCompressions,
@@ -939,6 +972,7 @@ fun ChatScreen(
             users = users,
             offer = messageActionOffer(access, message, session.userId),
             pinned = isPinned,
+            revealed = viewModel.spoilers.textOf(message.id, message.content),
             onDismiss = { actionsFor = null },
             onReact = { emojiId, unicode -> viewModel.react(message, emojiId, unicode) },
             onMoreReactions = {
@@ -951,14 +985,17 @@ fun ChatScreen(
             onTogglePin = { viewModel.setPinned(message, !isPinned) },
             onSelectText = { selecting = message },
             onShowReactors = { message.reactions.firstOrNull()?.let { reactorsOf = ReactorsRequest(message.id, it) } },
-            videos = message.attachments.filter(::isSavableVideo),
+            // Um vídeo com spoiler ainda coberto não entra: o menu diria o nome dele e deixaria salvar ou compartilhar sem mostrá-lo.
+            videos = message.attachments.filter { attachment ->
+                isSavableVideo(attachment) && (!attachment.isSpoiler || attachment.id in viewModel.spoilers.filesOf(message.id))
+            },
             onSaveVideo = { attachment ->
-                transfers.start("save:${message.id}:${attachment.id}", attachment.fileName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
+                transfers.start("save:${message.id}:${attachment.id}", attachment.displayName, done = Res.string.viewer_saved, failed = Res.string.viewer_save_failed) { onProgress ->
                     saveAttachment(filePlatform, session, message.id, attachment, onProgress)
                 }
             },
             onShareVideo = { attachment ->
-                transfers.start("share:${message.id}:${attachment.id}", attachment.fileName, done = null, failed = Res.string.viewer_share_failed) { onProgress ->
+                transfers.start("share:${message.id}:${attachment.id}", attachment.displayName, done = null, failed = Res.string.viewer_share_failed) { onProgress ->
                     shareAttachment(filePlatform, session, message.id, attachment, onProgress)
                 }
             },
@@ -972,6 +1009,8 @@ fun ChatScreen(
             emojiIds = serverEmojis.idByName,
             unicodeEmojis = unicodeEmojis,
             highlightEveryone = authorCanEveryone(permissions, message.authorId, message.webhookId),
+            revealed = viewModel.spoilers.textOf(message.id, message.content),
+            onReveal = { viewModel.spoilers.revealText(message.id, message.content, it) },
             onDismiss = { selecting = null },
         )
     }
@@ -1011,7 +1050,9 @@ fun ChatScreen(
     }
     viewing?.let { current ->
         // Sem a mensagem (apagada, ou ainda carregando depois de girar) o visualizador não aparece.
-        byId[current.messageId]?.let { message -> MediaViewer(session, message, current) { viewing = null } }
+        byId[current.messageId]?.let { message ->
+            MediaViewer(session, message, current, shownSpoilers = viewModel.spoilers.filesOf(message.id)) { viewing = null }
+        }
     }
     previewing?.let { file -> PendingImageViewer(file) { previewing = null } }
     playing?.let { current ->
@@ -1307,6 +1348,7 @@ private fun Composer(
     onPickMention: (username: String, userId: String) -> Unit,
     onAddFiles: (List<OutgoingFile>) -> Unit,
     onRemoveFile: (OutgoingFile) -> Unit,
+    onToggleSpoiler: (OutgoingFile) -> Unit,
     onCompressVideos: (List<OutgoingFile>, CompressionTarget) -> Unit,
     onCancelCompression: (OutgoingFile) -> Unit,
     onCancelCompressions: () -> Unit,
@@ -1532,7 +1574,7 @@ private fun Composer(
                 cancelAll = onCancelCompressions,
                 restore = onRestoreVideo,
             )
-            AttachmentTray(state.files, state.compressions, compression, onRemoveFile, onPreviewFile)
+            AttachmentTray(state.files, state.compressions, compression, onRemoveFile, onPreviewFile, state.spoilerFiles, onToggleSpoiler)
 
             // Com uma gravação de voz desta conversa, a barra dela toma o lugar do campo de texto.
             // Só o fato de haver gravação aqui recompõe o compositor; o tempo que corre fica dentro da barra.
@@ -1617,6 +1659,20 @@ private fun Composer(
                                 tint = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+            // Com um trecho selecionado, a barra de formatação aparece logo abaixo do campo: acima dele fica o menu de seleção do
+            // sistema (recortar, copiar), que a cobriria.
+            val selection = draft.selection
+            if (!selection.collapsed && !state.savingEdit && !(voice != null && voiceHere)) {
+                FormatBar(draft.text, selection.min, selection.max) { edit ->
+                    onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
+                    // O toque na barra não pode tirar o campo de foco: a seleção continua à vista sobre o mesmo trecho.
+                    try {
+                        focus.requestFocus()
+                    } catch (e: IllegalStateException) {
+                        // campo fora da composição
                     }
                 }
             }
@@ -1775,6 +1831,8 @@ private fun MessageActionsSheet(
     users: Map<String, User>,
     offer: MessageActionOffer,
     pinned: Boolean,
+    /** Os spoilers de texto da mensagem já mostrados: os links dos que continuam escondidos não entram na lista. */
+    revealed: Set<Int>,
     onDismiss: () -> Unit,
     onReact: (emojiId: String?, unicode: String?) -> Unit,
     onMoreReactions: () -> Unit,
@@ -1792,8 +1850,9 @@ private fun MessageActionsSheet(
     val clipboard = LocalClipboardManager.current
     val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     val recents by session.recentEmojis.items.collectAsStateWithLifecycle()
-    val quick = remember(recents, serverEmojis) { EmojiPickerModel.quickReactions(recents, serverEmojis) }
-    val links = remember(message.content) { Markdown.linksIn(message.content) }
+    val marks by session.emojiMarks.marks.collectAsStateWithLifecycle()
+    val quick = remember(recents, serverEmojis, marks) { EmojiPickerModel.quickReactions(recents, serverEmojis, marks = marks) }
+    val links = remember(message.content, revealed) { Markdown.linksIn(message.content, revealed) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 16.dp)) {
@@ -1843,7 +1902,7 @@ private fun MessageActionsSheet(
             }
             // Um par por vídeo; com mais de um, o nome do arquivo diz qual é.
             for (video in videos) {
-                val suffix = if (videos.size > 1) " · ${video.fileName}" else ""
+                val suffix = if (videos.size > 1) " · ${video.displayName}" else ""
                 SheetAction(Icons.Filled.Download, stringResource(Res.string.msg_save_video) + suffix) { onSaveVideo(video); onDismiss() }
                 SheetAction(Icons.Filled.Share, stringResource(Res.string.msg_share_video) + suffix) { onShareVideo(video); onDismiss() }
             }
@@ -1941,7 +2000,7 @@ private fun PinnedSheet(session: AccountSession, pinned: List<Message>, users: M
                                 session, message.content, users, serverEmojis.idByName,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 4,
-                                fallback = message.attachments.firstOrNull()?.fileName.orEmpty(),
+                                fallback = message.attachments.firstOrNull()?.previewName().orEmpty(),
                             )
                         }
                     }

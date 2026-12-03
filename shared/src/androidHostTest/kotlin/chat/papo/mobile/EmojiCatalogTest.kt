@@ -86,10 +86,11 @@ class EmojiCatalogTest {
         api: ChatApi,
         delay: Duration = Duration.ZERO,
         meta: MetaQueries = AccountDb(TestResources.driver()).metaQueries,
+        onFullRead: (Set<String>) -> Unit = {},
     ): Pair<EmojiCatalog, chat.papo.mobile.media.MediaCache> {
         val resources = TestResources.inMemory(Dispatchers.IO)
         // A espera depois de um 429 fica curta no teste; a regra (esperar e repetir a mesma página) é a mesma.
-        val catalog = EmojiCatalog(api, resources.media, meta, scope, Dispatchers.IO, pageInterval = delay, rateLimitBackoff = 20.milliseconds)
+        val catalog = EmojiCatalog(api, resources.media, meta, scope, Dispatchers.IO, pageInterval = delay, rateLimitBackoff = 20.milliseconds, onFullRead = onFullRead)
         return catalog to resources.media
     }
 
@@ -321,5 +322,28 @@ class EmojiCatalogTest {
         val failed = catalog.await { it.failed }
         assertTrue(failed.complete)
         assertEquals(setOf("old1", "old2"), failed.byId.keys)
+    }
+
+    @Test
+    fun umaLeituraCompletaEntregaOsIdsDaListaInteira() = runBlocking {
+        val seen = CopyOnWriteArrayList<Set<String>>()
+        val (catalog, _) = catalog(api(total = 3), onFullRead = { seen += it.toSet() })
+        catalog.start()
+        catalog.await { it.complete && !it.loading }
+        idle()
+        assertEquals(listOf(setOf("e1", "e2", "e3")), seen.toList())
+    }
+
+    @Test
+    fun umaLeituraQueFalhaNaoEntregaListaNenhuma() = runBlocking {
+        // Sem a lista inteira não se sabe quais emojis sumiram: quem os guarda por id não pode esquecer nenhum.
+        val seen = CopyOnWriteArrayList<Set<String>>()
+        val meta = AccountDb(TestResources.driver()).metaQueries
+        meta.put(EmojiCatalog.CACHE_KEY, cached)
+        val (catalog, _) = catalog(api(total = 3, failAtPage = 2), meta = meta, onFullRead = { seen += it.toSet() })
+        catalog.start()
+        catalog.await { it.failed }
+        idle()
+        assertTrue(seen.isEmpty(), "entregou $seen")
     }
 }

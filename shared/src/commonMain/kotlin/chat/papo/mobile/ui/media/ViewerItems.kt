@@ -25,13 +25,13 @@ internal sealed interface ViewerItem {
 
     data class Image(val attachment: AttachmentDto) : ViewerItem {
         override val key: String get() = viewerKey(attachment.id)
-        override val title: String get() = attachment.fileName
+        override val title: String get() = attachment.displayName
     }
 
     data class Video(val attachment: AttachmentDto, val media: PlayableMedia) : ViewerItem {
         /** A mesma chave de [PlayableMedia.key], que é como o resto do app chama o vídeo anexado. */
         override val key: String get() = viewerKey(attachment.id)
-        override val title: String get() = attachment.fileName
+        override val title: String get() = attachment.displayName
     }
 
     /** A imagem que o servidor serve para [embed] (ver [hasViewableImage]); o cartão já a deixou no cache da conta. */
@@ -59,15 +59,18 @@ internal fun viewerEmbedKey(embedId: String): String = "embed-image:$embedId"
  *
  * Ficam de fora o anexo bloqueado pela moderação e o sensível que não foi o tocado: o toque que abre um sensível é o que o
  * revela, mas revelar outro no cartão é estado do cartão, que o visualizador não vê, e ele não pode mostrar o que a pessoa
- * ainda não pediu para ver (regra 6). Embed não tem estado de moderação.
+ * ainda não pediu para ver (regra 6). Com o spoiler é igual: só entra o tocado ou o que está em [shownSpoilers] (ids dos anexos
+ * de spoiler que a conversa já mostrou). Embed não tem estado de moderação.
  *
  * Se [tapped] não está entre as páginas (bloqueado, embed que saiu da mensagem, ou chave que não é de página), começa pela
  * primeira.
  */
-internal fun viewerItems(server: ServerUrl, message: Message, tapped: String): ViewerItems {
+internal fun viewerItems(server: ServerUrl, message: Message, tapped: String, shownSpoilers: Set<String> = emptySet()): ViewerItems {
     val attachments = message.attachments.mapNotNull { attachment ->
         val item = itemOf(server, attachment) ?: return@mapNotNull null
-        item.takeIf { moderationView(attachment.moderationStatus) != ModerationView.Sensitive || it.key == tapped }
+        val covered = moderationView(attachment.moderationStatus) == ModerationView.Sensitive ||
+            (attachment.isSpoiler && attachment.id !in shownSpoilers)
+        item.takeIf { !covered || it.key == tapped }
     }
     // O id vem do servidor e o pager falha com chave repetida: um embed repetido na mensagem viraria duas páginas iguais.
     val embeds = message.embeds.filter { hasViewableImage(server, it) }.distinctBy { it.id }.map { ViewerItem.EmbedImage(it) }

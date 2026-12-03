@@ -38,14 +38,14 @@ fun isAudioAttachment(mimeType: String, fileName: String): Boolean {
  * mensagem, e quem o abre usa o `PapoClient` dela (regra 4).
  */
 fun playableAudio(server: ServerUrl, attachment: AttachmentDto): PlayableMedia? {
-    if (!isAudioAttachment(attachment.mimeType, attachment.fileName)) return null
+    if (!isAudioAttachment(attachment.mimeType, attachment.displayName)) return null
     if (moderationView(attachment.moderationStatus) == ModerationView.Blocked) return null
     if (!PATH_TOKEN.matches(attachment.id)) return null
     return PlayableMedia(
         key = "attachment:${attachment.id}",
         url = server.endpoint("/attachments/${attachment.id}"),
         mimeType = attachment.mimeType,
-        title = attachment.fileName,
+        title = attachment.displayName,
         width = null,
         height = null,
     )

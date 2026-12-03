@@ -279,6 +279,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Toque numa resposta para ir à mensagem original, deslize uma mensagem para
   respondê-la e toque duas vezes para reagir com 👍. Copie uma mensagem ou
   selecione parte do texto.
+- Escolha o que o toque duplo numa mensagem faz, nas configurações do app ("Toque
+  duplo na mensagem"): reagir com um emoji, responder, copiar o texto ou nada. O
+  emoji da reação é 👍 ou qualquer outro emoji Unicode em todos os servidores, e
+  cada servidor conectado pode ter o seu, também um emoji do próprio servidor,
+  guardado no banco cifrado daquela conta; um emoji do servidor que foi apagado
+  volta ao de todos os servidores. Onde você não pode reagir ou responder, o
+  toque duplo não faz nada.
 - A conversa é um painel por cima da lista de canais, como no Discord. Deslize-a
   para a direita para ver os canais, e a conversa se esconde por completo;
   deslize a lista de canais para a esquerda para voltar a ela. O painel
@@ -309,6 +316,29 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   para ver para onde vai cada link dela, e um link cujo texto esconde o endereço
   pergunta antes de abrir. Mensagens da mesma pessoa em até 10 minutos aparecem
   sob um só nome.
+- Spoilers: texto entre `||`, como no Discord, ou tudo depois de um rótulo
+  `spoiler:` no começo da mensagem (ou de um rótulo `**spoiler:**` em qualquer
+  lugar, que a ponte do Discord escreve) aparece como uma barra até você tocar;
+  o rótulo em si não aparece, como no Discord. Links e menções dentro não fazem
+  nada enquanto ele está escondido, o texto escondido não pode ser selecionado,
+  e enquanto um link está escondido só aparecem as prévias dos links à vista.
+  Prévias, respostas, busca, a caixa de notificações e as notificações que o app
+  monta mostram `▇▇▇` no lugar, também quando o servidor cortou o texto (512
+  caracteres) antes do fim do spoiler; um push que o Android mostra sozinho, sem o app,
+  mostra o que o servidor mandou. Outros clientes do Papo podem mostrar os `||`
+  como texto.
+- Formatação ao escrever: com um texto selecionado, uma barra abaixo do campo de
+  mensagem põe ou tira spoiler, negrito, itálico, riscado, código, bloco de
+  código, citação, link e lista com marcadores ou numerada. O campo sempre mostra
+  o Markdown como texto.
+- Anexos com spoiler: o olho num arquivo do campo de mensagem o marca como
+  spoiler, e os recebidos ficam cobertos até você tocar. Um arquivo cujo nome
+  começa com `SPOILER_`, a convenção do Discord, também conta como spoiler, e o
+  prefixo não aparece; um arquivo assim já entra marcado no campo de mensagem, e
+  desmarcá-lo o envia sem o prefixo. O menu da mensagem só oferece salvar ou
+  compartilhar um vídeo com spoiler depois de ele ser descoberto. Marcar precisa de um servidor que aceite
+  `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
+  `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e
   rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
@@ -335,6 +365,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   mensagem os emojis do servidor também aparecem como imagem, e o texto continua
   `:nome:`: é o que se envia, se guarda e se copia, e cada emoji conta como um
   caractere ao mover o cursor, apagar ou selecionar.
+- Emojis favoritos e ocultos: segure um emoji no seletor para ver o nome dele
+  como se digita (`:joy:`, ou `:nome:` num emoji do servidor), adicioná-lo aos
+  favoritos ou tirá-lo de lá (estrela) e ocultá-lo ou mostrá-lo.
+  "Favoritos" fica logo acima de "Usados recentemente", e cada favorito leva uma
+  pequena estrela amarela, também na sua própria categoria. Os ocultos saem de
+  todas as categorias e das reações rápidas e ficam em "Ocultos", no fim; a busca
+  pelo nome ainda os encontra. As duas listas ficam no celular, por conta, e não
+  são sincronizadas com o servidor nem com outros aparelhos.
 
 ## Pessoas
 

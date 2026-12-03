@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.papo.mobile.AppSession
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.BackgroundNotifications
+import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.about_update_available
 import chat.papo.mobile.resources.account_blocked_users
@@ -79,6 +81,7 @@ import chat.papo.mobile.resources.settings_background_summary_off
 import chat.papo.mobile.resources.settings_background_summary_on
 import chat.papo.mobile.resources.settings_blocked_summary
 import chat.papo.mobile.resources.settings_devices_summary
+import chat.papo.mobile.resources.settings_double_tap
 import chat.papo.mobile.resources.settings_password_summary
 import chat.papo.mobile.resources.settings_privacy
 import chat.papo.mobile.resources.settings_privacy_summary
@@ -97,6 +100,7 @@ import chat.papo.mobile.resources.settings_updates_summary
 import chat.papo.mobile.resources.settings_version
 import chat.papo.mobile.ui.components.AccountAvatar
 import chat.papo.mobile.ui.admin.rememberAdminAreas
+import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalNotificationPermission
 import chat.papo.mobile.ui.settings.appearance.themeSummary
 import chat.papo.mobile.ui.theme.ThemeSpec
@@ -117,6 +121,7 @@ class SettingsNavigation(
     val security: () -> Unit,
     val backgroundNotifications: () -> Unit,
     val deviceData: () -> Unit,
+    val doubleTap: () -> Unit,
     val updates: () -> Unit,
     val about: () -> Unit,
     val editProfile: (accountId: String) -> Unit,
@@ -176,6 +181,7 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
     val permission = LocalNotificationPermission.current
     val updateState by updates.state.collectAsStateWithLifecycle()
     val backgroundOn by (background?.enabled ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
+    val doubleTap by (LocalDoubleTap.current?.choice ?: remember { MutableStateFlow(DoubleTapChoice.Default) }).collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val language = LocalAppLanguage.current
         appEntries(systemSettings = permission != null, backgroundNotifications = background != null && permission != null, language = language != null).forEach { entry ->
@@ -186,6 +192,12 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
                     stringResource(Res.string.settings_appearance),
                     themeSummary(appTheme),
                     nav.appearance,
+                )
+                AppEntry.DoubleTap -> SettingsItem(
+                    Icons.Filled.TouchApp,
+                    stringResource(Res.string.settings_double_tap),
+                    doubleTapSummary(doubleTap),
+                    nav.doubleTap,
                 )
                 AppEntry.Security -> SettingsItem(
                     Icons.Filled.Lock,

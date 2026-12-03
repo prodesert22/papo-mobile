@@ -121,7 +121,8 @@ fun pushDetailOf(
     val text = when {
         described != null -> notificationText(null, described.attachments, described.embeds, userName, texts)
         withoutText -> texts.labels.unknownContent
-        else -> notificationText(push.text.text, emptyList(), emptyList(), userName, texts)
+        // O servidor corta o texto do push em 512 caracteres.
+        else -> notificationText(push.text.text, emptyList(), emptyList(), userName, texts, cut = true)
     }
     return PushDetail(
         accountId = conversation.accountId,

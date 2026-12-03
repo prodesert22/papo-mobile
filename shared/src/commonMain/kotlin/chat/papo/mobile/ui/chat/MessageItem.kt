@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
@@ -35,14 +36,17 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -50,7 +54,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -58,6 +64,7 @@ import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -79,7 +86,6 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.EmojiCatalog
-import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.EmojiPiece
 import chat.papo.mobile.chat.EmojiText
 import chat.papo.mobile.chat.Markdown
@@ -89,7 +95,9 @@ import chat.papo.mobile.chat.TextSpan
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.hidesDestination
+import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.previewPieces
+import chat.papo.mobile.chat.previewsHiddenLink
 import chat.papo.mobile.core.formatTime
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
@@ -103,9 +111,10 @@ import chat.papo.mobile.chat.UNKNOWN_MENTION
 import chat.papo.mobile.resources.chat_reply_unloaded
 import chat.papo.mobile.resources.chat_unknown_user
 import chat.papo.mobile.resources.msg_pinned
-import chat.papo.mobile.resources.msg_quick_react
 import chat.papo.mobile.resources.msg_reactors_label
 import chat.papo.mobile.resources.msg_reply
+import chat.papo.mobile.resources.msg_spoiler
+import chat.papo.mobile.resources.msg_spoiler_show
 import chat.papo.mobile.resources.profile_open
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AuthorAvatar
@@ -118,10 +127,17 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Um pedaço do corpo da mensagem: um texto (parágrafos ou um item de lista) ou uma régua entre textos. */
 sealed interface MessagePart {
-    class Text(val text: AnnotatedString) : MessagePart
+    /** [hidden] são os trechos de [text] que são spoilers ainda escondidos; quem desenha cobre cada um com a barra. */
+    class Text(val text: AnnotatedString, val hidden: List<SpoilerRange> = emptyList()) : MessagePart
 
     data object Divider : MessagePart
 }
+
+/** O trecho de [start] até [end] de um texto é o spoiler de número [id] ([chat.papo.mobile.chat.TextSpan.spoiler]), escondido. */
+class SpoilerRange(val id: Int, val start: Int, val end: Int)
+
+/** A etiqueta do trecho de spoiler escondido, a que o toque nele responde. */
+private const val SPOILER_TAG = "spoiler:"
 
 /** Corpo já montado de uma mensagem e os emojis do servidor que ele pede como imagem. */
 class MessageText(val parts: List<MessagePart>, val emojiIds: Set<String>) {
@@ -152,6 +168,11 @@ private const val MARKER_GAP = "\u00A0"
  * Um link cujo texto esconde o destino (`[banco](https://outro.example)`, ver [hidesDestination]) não abre sozinho com
  * [onConfirmLink]: o toque chama a função com o destino, para quem mostra pedir a confirmação. Sem ela, e para os links
  * que mostram o próprio destino, o toque abre o link direto.
+ *
+ * Um spoiler (`||texto||`, ver [Markdown]) fica escondido até o toque. Escondido, o texto sai transparente e
+ * [MessagePart.Text.hidden] diz onde a barra vai (quem desenha a faz, ver [SpoilerBody]); o toque nele chama [onReveal]
+ * com o número do spoiler, e nada dentro dele (link, menção, emoji) responde ao toque, porque o trecho vira só texto. Os de
+ * [revealed] já foram mostrados: aparecem como o resto do texto, com o fundo [spoilerTint].
  */
 fun messageText(
     content: String,
@@ -162,56 +183,84 @@ fun messageText(
     emojiIds: Map<String, String> = emptyMap(),
     lists: ListMetrics = DefaultListMetrics,
     highlightEveryone: Boolean = false,
+    revealed: Set<Int> = emptySet(),
+    spoilerTint: Color = Color.Unspecified,
+    onReveal: (Int) -> Unit = {},
     onConfirmLink: ((String) -> Unit)? = null,
 ): MessageText {
     val used = LinkedHashSet<String>()
 
     fun AnnotatedString.Builder.appendEmojis(text: String) = appendEmojiText(text, emojiIds, used)
 
-    fun AnnotatedString.Builder.appendSpans(spans: List<TextSpan>) {
-        // Sem o destaque o `@everyone` volta a ser texto comum, fundido ao vizinho: o que sobra com `everyone` é menção.
-        for (span in if (highlightEveryone) spans else Markdown.withoutEveryone(spans)) {
-            val style = spanStyle(span, accent, codeBackground, muted)
-            val plain = spanText(span, nameOf)
-            when {
-                span.link != null -> {
-                    val styles = TextLinkStyles(style)
-                    val annotation = if (onConfirmLink != null && span.hidesDestination()) {
-                        LinkAnnotation.Clickable(span.link, styles) { onConfirmLink(span.link) }
-                    } else {
-                        LinkAnnotation.Url(span.link, styles)
-                    }
-                    withLink(annotation) { append(plain) }
+    fun AnnotatedString.Builder.appendSpan(span: TextSpan) {
+        val style = spanStyle(span, accent, codeBackground, muted)
+        val plain = spanText(span, nameOf)
+        when {
+            span.link != null -> {
+                val styles = TextLinkStyles(style)
+                val annotation = if (onConfirmLink != null && span.hidesDestination()) {
+                    LinkAnnotation.Clickable(span.link, styles) { onConfirmLink(span.link) }
+                } else {
+                    LinkAnnotation.Url(span.link, styles)
                 }
-                span.code || span.mentionUserId != null || span.everyone -> withStyle(style) { append(plain) }
-                else -> withStyle(style) { appendEmojis(plain) }
+                withLink(annotation) { append(plain) }
             }
+            span.code || span.mentionUserId != null || span.everyone -> withStyle(style) { append(plain) }
+            else -> withStyle(style) { appendEmojis(plain) }
+        }
+    }
+
+    // Os trechos do mesmo spoiler vão juntos: escondidos, como um texto só que o toque mostra; mostrados, com o fundo.
+    fun AnnotatedString.Builder.appendSpans(spans: List<TextSpan>, hidden: MutableList<SpoilerRange>) {
+        // Sem o destaque o `@everyone` volta a ser texto comum, fundido ao vizinho: o que sobra com `everyone` é menção.
+        val shown = if (highlightEveryone) spans else Markdown.withoutEveryone(spans)
+        var from = 0
+        while (from < shown.size) {
+            val spoiler = shown[from].spoiler
+            var to = from + 1
+            while (to < shown.size && shown[to].spoiler == spoiler) to++
+            val group = shown.subList(from, to)
+            when {
+                spoiler == null -> group.forEach { appendSpan(it) }
+                spoiler in revealed -> withStyle(SpanStyle(background = spoilerTint)) { group.forEach { appendSpan(it) } }
+                else -> {
+                    val start = length
+                    withLink(LinkAnnotation.Clickable(SPOILER_TAG + spoiler) { onReveal(spoiler) }) {
+                        withStyle(SpanStyle(color = Color.Transparent)) { group.forEach { append(spanText(it, nameOf)) } }
+                    }
+                    hidden += SpoilerRange(spoiler, start, length)
+                }
+            }
+            from = to
         }
     }
 
     // Cada linha do item é um texto à parte: a tabulação de um parágrafo vale só para a primeira linha dele (a quebra `\n`
     // abriria outra "primeira linha"), e assim o texto selecionado e lido pelo leitor de tela também traz uma quebra entre elas.
     // As linhas de continuação já começam no recuo do texto.
+    fun textPart(build: AnnotatedString.Builder.(MutableList<SpoilerRange>) -> Unit): MessagePart.Text {
+        val hidden = ArrayList<SpoilerRange>()
+        return MessagePart.Text(buildAnnotatedString { build(hidden) }, hidden)
+    }
+
     fun listItem(item: MarkdownBlock.ListItem): List<MessagePart> {
         val lead = lists.step * (item.level + 0.3f)
         val rest = (lead.value + lists.markerWidth(item.marker).value).sp
         return splitLines(item.spans).mapIndexed { index, spans ->
             val indent = if (index == 0) TextIndent(lead, rest) else TextIndent(rest, rest)
-            MessagePart.Text(
-                buildAnnotatedString {
-                    withStyle(ParagraphStyle(textIndent = indent)) {
-                        if (index == 0) append(item.marker + MARKER_GAP)
-                        appendSpans(spans)
-                    }
-                },
-            )
+            textPart { hidden ->
+                withStyle(ParagraphStyle(textIndent = indent)) {
+                    if (index == 0) append(item.marker + MARKER_GAP)
+                    appendSpans(spans, hidden)
+                }
+            }
         }
     }
 
     val parts = Markdown.blocks(content).flatMap { block ->
         when (block) {
             // Uma linha em branco entre dois blocos precisa de algo para ocupar a altura dela.
-            is MarkdownBlock.Paragraph -> listOf(MessagePart.Text(buildAnnotatedString { if (block.spans.isEmpty()) append(" ") else appendSpans(block.spans) }))
+            is MarkdownBlock.Paragraph -> listOf(textPart { hidden -> if (block.spans.isEmpty()) append(" ") else appendSpans(block.spans, hidden) })
             is MarkdownBlock.ListItem -> listItem(block)
             MarkdownBlock.Rule -> listOf(MessagePart.Divider)
         }
@@ -321,15 +370,16 @@ fun MessagePreviewText(
     maxLines: Int = 1,
     prefix: String = "",
     fallback: String = "",
+    cut: Boolean = false,
 ) {
     // Só o que usa a lista de emojis ou os nomes depende deles: as listas chegam e mudam aos poucos, e cada mudança
     // não refaz as prévias que não têm `:` nem menção.
     val relevantIds = if (':' in content) emojiIds else emptyMap()
     val relevantUsers = if ("@mention(" in content) users else emptyMap()
     val unknownUser = stringResource(Res.string.notif_system_unknown_user)
-    val built = remember(content, prefix, fallback, relevantUsers, relevantIds, unknownUser) {
+    val built = remember(content, prefix, fallback, cut, relevantUsers, relevantIds, unknownUser) {
         val used = LinkedHashSet<String>()
-        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName ?: unknownUser }, prefix, fallback)
+        val pieces = previewPieces(content, relevantIds, { relevantUsers[it]?.displayName ?: unknownUser }, prefix, fallback, cut)
         buildAnnotatedString { appendEmojiPieces(pieces, used) } to used
     }
     val inlineContent = if (built.second.isEmpty()) emptyMap() else emojiContent(session, built.second, EMOJI_TEXT_PX, animate = false)
@@ -394,9 +444,10 @@ fun EmojiImage(
  * quando está carregada; senão avisa que [replyMissing] (o servidor não a tem mais) ou convida a
  * procurá-la com [onOpenReply].
  *
- * Gestos: deslizar para o lado do fim da linha chama [onReply], o toque duplo chama [onQuickReact]
- * e o toque longo, [onLongPress]. Os dois primeiros também são ações de acessibilidade. Nulos (sem permissão
- * para enviar ou reagir), o gesto e a ação de acessibilidade correspondentes não existem.
+ * Gestos: deslizar para o lado do fim da linha chama [onReply], o toque duplo chama [onDoubleTap] (o que as configurações
+ * escolheram) e o toque longo, [onLongPress]. Os dois primeiros também são ações de acessibilidade, a do toque duplo com
+ * [doubleTapLabel] (sem ele, não há ação: a de responder já existe). Nulos (sem permissão para o que fariam), o gesto e a
+ * ação de acessibilidade correspondentes não existem.
  *
  * [canReact] e [canRemoveOwnReaction] dizem quais bolinhas de reação respondem ao toque: com [canReact] todas;
  * sem ele, só a minha, e só com [canRemoveOwnReaction] (ver [reactionToggleable]). O toque longo numa bolinha chama
@@ -415,6 +466,9 @@ fun EmojiImage(
  *
  * [videos] é de onde os cartões de vídeo da mensagem sabem qual toca na própria caixa e por onde abrem a tela cheia.
  * [onOpenImage] abre no visualizador a imagem de um anexo, e [onOpenEmbedImage] a de um embed.
+ *
+ * [spoilers] guarda quais spoilers da mensagem o usuário já mostrou, para a lista não os esconder de novo ao rolar. A prévia de
+ * um link que só aparece dentro de um spoiler escondido espera até ele ser mostrado ([Markdown.hiddenLinks]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -437,13 +491,15 @@ internal fun MessageItem(
     canRemoveOwnReaction: Boolean,
     onOpenReply: () -> Unit,
     onReply: (() -> Unit)?,
-    onQuickReact: (() -> Unit)?,
+    onDoubleTap: (() -> Unit)?,
+    doubleTapLabel: String?,
     onLongPress: () -> Unit,
     onReact: (ReactionSummaryDto) -> Unit,
     onOpenImage: (AttachmentDto) -> Unit,
     onOpenEmbedImage: (EmbedDto) -> Unit,
     onShowReactors: (ReactionSummaryDto) -> Unit,
     videos: VideoHost,
+    spoilers: SpoilerReveals,
     onOpenAuthor: (() -> Unit)? = null,
 ) {
     val authorName = message.externalAuthor?.name?.takeIf { it.isNotBlank() }
@@ -460,7 +516,6 @@ internal fun MessageItem(
     // Recortado antes do toque: a ondulação acompanha o círculo do avatar.
     val openAvatar = Modifier.clip(CircleShape).then(openAuthor)
     val replyLabel = stringResource(Res.string.msg_reply)
-    val reactLabel = stringResource(Res.string.msg_quick_react, EmojiPickerModel.DEFAULT_REACTIONS.first())
     val papoColors = LocalPapoColors.current
     val background = when {
         highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -475,11 +530,11 @@ internal fun MessageItem(
                 .background(background)
                 .then(if (focusLight != null) Modifier.focusFlash(MaterialTheme.colorScheme.onSurface.copy(alpha = FOCUS_FLASH_ALPHA), focusLight) else Modifier)
                 .then(if (addressedToMe) Modifier.startBar(papoColors.highlightBar, HighlightBarWidth) else Modifier)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onQuickReact)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
                 .semantics {
                     customActions = listOfNotNull(
                         onReply?.let { reply -> CustomAccessibilityAction(replyLabel) { reply(); true } },
-                        onQuickReact?.let { react -> CustomAccessibilityAction(reactLabel) { react(); true } },
+                        onDoubleTap?.let { tap -> doubleTapLabel?.let { CustomAccessibilityAction(it) { tap(); true } } },
                     )
                 }
                 .padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 8.dp, bottom = 1.dp),
@@ -518,8 +573,12 @@ internal fun MessageItem(
                         )
                     }
                 }
+                val revealedText = spoilers.textOf(message.id, message.content)
                 if (message.content.isNotEmpty()) {
-                    MessageBodyText(session, message.content, users, emojiIds, unicodeEmojis, highlightEveryone)
+                    MessageBodyText(
+                        session, message.content, users, emojiIds, unicodeEmojis, highlightEveryone,
+                        revealed = revealedText, onReveal = { spoilers.revealText(message.id, message.content, it) },
+                    )
                 }
                 if (message.edited) {
                     Text(
@@ -530,9 +589,16 @@ internal fun MessageItem(
                 }
                 message.attachments.forEach { attachment ->
                     Spacer(Modifier.height(6.dp))
-                    MessageAttachment(session, message, attachment, onOpenImage, videos)
+                    MessageAttachment(session, message, attachment, onOpenImage, videos, spoilers)
                 }
-                message.embeds.forEach { embed ->
+                val links = remember(message.content, revealedText, message.embeds.isEmpty()) {
+                    if (message.embeds.isEmpty()) {
+                        emptySet<String>() to emptyList()
+                    } else {
+                        Markdown.hiddenLinks(message.content, revealedText) to Markdown.linksIn(message.content, revealedText)
+                    }
+                }
+                message.embeds.filterNot { it.previewsHiddenLink(links.first, links.second) }.forEach { embed ->
                     Spacer(Modifier.height(6.dp))
                     EmbedCard(session, message.id, embed, users, emojiIds, unicodeEmojis, videos, onOpenEmbedImage)
                 }
@@ -580,6 +646,10 @@ internal fun Modifier.startBar(color: Color, width: Dp): Modifier = drawBehind {
 /**
  * Corpo de texto de uma mensagem: Markdown, listas, menções, links e `:nome:` dos emojis do
  * servidor como imagem. Mensagem só de emoji aparece maior. [highlightEveryone]: ver [messageText].
+ *
+ * Os spoilers escondidos ([revealed] são os já mostrados, e [onReveal] recebe o número do que o toque mostrou) levam uma barra
+ * por cima do texto, que fica transparente. Sem [revealed], quem guarda o que foi mostrado é esta composição, e só enquanto
+ * ela dura (a folha de seleção, o embed, a mensagem que ainda sai).
  */
 @Composable
 fun MessageBodyText(
@@ -589,10 +659,15 @@ fun MessageBodyText(
     emojiIds: Map<String, String>,
     unicodeEmojis: UnicodeEmojiCatalog?,
     highlightEveryone: Boolean = false,
+    revealed: Set<Int>? = null,
+    onReveal: (Int) -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val spoilerTint = onSurface.copy(alpha = SPOILER_TINT_ALPHA)
+    val spoilerBar = onSurface.copy(alpha = SPOILER_BAR_ALPHA)
     val style = MaterialTheme.typography.bodyLarge
     val lists = rememberListMetrics(style)
     // Só mensagem com `:` depende da lista de emojis do servidor: as outras não refazem
@@ -602,8 +677,16 @@ fun MessageBodyText(
     var pendingLink by remember { mutableStateOf<String?>(null) }
     // Quem o app não conhece aparece como `@usuário` no idioma da interface.
     val unknownUser = stringResource(Res.string.notif_system_unknown_user)
-    val text = remember(content, users, accent, codeBackground, muted, relevantIds, lists, highlightEveryone, unknownUser) {
-        messageText(content, { users[it]?.displayName ?: unknownUser }, accent, codeBackground, muted, relevantIds, lists, highlightEveryone) { pendingLink = it }
+    val own = remember { mutableStateOf(emptySet<Int>()) }
+    val shown = revealed ?: own.value
+    // O texto montado guarda a função do toque; ela acompanha a composição sem refazê-lo.
+    val revealOwn: (Int) -> Unit = { own.value += it }
+    val reveal by rememberUpdatedState(if (revealed != null) onReveal else revealOwn)
+    val text = remember(content, users, accent, codeBackground, muted, relevantIds, lists, highlightEveryone, unknownUser, shown, spoilerTint) {
+        messageText(
+            content, { users[it]?.displayName ?: unknownUser }, accent, codeBackground, muted, relevantIds, lists, highlightEveryone,
+            revealed = shown, spoilerTint = spoilerTint, onReveal = { reveal(it) }, onConfirmLink = { pendingLink = it },
+        )
     }
     pendingLink?.let { LinkConfirmDialog(it, onDismiss = { pendingLink = null }) }
     // Mensagem só de emoji aparece maior; as imagens acompanham o corpo do texto (em `em`).
@@ -614,15 +697,105 @@ fun MessageBodyText(
     val inlineContent = if (text.hasImages) emojiContent(session, text.emojiIds, if (jumbo) EMOJI_JUMBO_PX else EMOJI_TEXT_PX) else emptyMap()
     val single = text.parts.singleOrNull()
     if (single is MessagePart.Text) {
-        Text(single.text, style = bodyStyle, inlineContent = inlineContent)
+        SpoilerBody(single, bodyStyle, inlineContent, spoilerBar) { reveal(it) }
         return
     }
     Column {
         for (part in text.parts) {
             when (part) {
-                is MessagePart.Text -> Text(part.text, style = bodyStyle, inlineContent = inlineContent)
+                is MessagePart.Text -> SpoilerBody(part, bodyStyle, inlineContent, spoilerBar) { reveal(it) }
                 MessagePart.Divider -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
             }
+        }
+    }
+}
+
+/** Opacidade, na cor do texto do tema, da barra que cobre um spoiler escondido: um cinza que se destaca do fundo nos dois temas. */
+private const val SPOILER_BAR_ALPHA = 0.22f
+
+/** Opacidade do fundo de um spoiler já mostrado, na cor do texto do tema: mais leve que a barra, só para marcar o trecho. */
+private const val SPOILER_TINT_ALPHA = 0.10f
+
+private val SPOILER_CORNER = 5.dp
+
+/** Quanto a barra de uma linha fica menor que a linha em cima e embaixo, para as barras de linhas seguidas não se encostarem. */
+private val SPOILER_INSET = 1.dp
+
+/**
+ * O texto de uma parte do corpo. Os spoilers escondidos de [part] levam uma barra arredondada de [barColor] por trás do texto,
+ * que é transparente (a barra é o que se vê, o texto não aparece em lugar nenhum), uma por linha que o spoiler ocupa.
+ * Para o leitor de tela o spoiler vira a palavra "spoiler" e um toque que o mostra, em vez do texto, e [onReveal] mostra
+ * todos os da parte. Na folha de seleção ([SelectTextSheet]) a parte fica fora da seleção enquanto tem spoiler escondido: o
+ * texto dele só está transparente, e selecionar e copiar o levaria junto. O toque na barra continua a mostrá-lo.
+ */
+@Composable
+private fun SpoilerBody(part: MessagePart.Text, style: TextStyle, inlineContent: Map<String, InlineTextContent>, barColor: Color, onReveal: (Int) -> Unit) {
+    if (part.hidden.isEmpty()) {
+        Text(part.text, style = style, inlineContent = inlineContent)
+        return
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val word = stringResource(Res.string.msg_spoiler)
+    val showLabel = stringResource(Res.string.msg_spoiler_show)
+    val spoken = remember(part, word) { spokenText(part.text.text, part.hidden, word) }
+    DisableSelection {
+        Text(
+            part.text,
+            modifier = Modifier
+                .drawBehind { layout?.let { drawSpoilerBars(it, part.hidden, barColor, SPOILER_CORNER.toPx(), SPOILER_INSET.toPx()) } }
+                .semantics {
+                    contentDescription = spoken
+                    onClick(showLabel) {
+                        part.hidden.forEach { onReveal(it.id) }
+                        true
+                    }
+                },
+            style = style,
+            inlineContent = inlineContent,
+            onTextLayout = { layout = it },
+        )
+    }
+}
+
+/** O texto de uma parte como o leitor de tela o lê: cada trecho de [hidden] trocado por [word]. */
+internal fun spokenText(text: String, hidden: List<SpoilerRange>, word: String): String {
+    val out = StringBuilder(text.length)
+    var from = 0
+    for (range in hidden.sortedBy { it.start }) {
+        val start = range.start.coerceIn(from, text.length)
+        out.append(text, from, start).append(word)
+        from = range.end.coerceIn(start, text.length)
+    }
+    return out.append(text, from, text.length).toString()
+}
+
+/**
+ * Desenha a barra de cada spoiler de [hidden], uma por linha que ele ocupa: da primeira à última letra da linha que é dele,
+ * com [corner] de raio e [inset] de folga em cima e embaixo. Um trecho sem largura (uma quebra de linha no fim da linha) não
+ * ganha barra.
+ */
+private fun DrawScope.drawSpoilerBars(layout: TextLayoutResult, hidden: List<SpoilerRange>, color: Color, corner: Float, inset: Float) {
+    val length = layout.layoutInput.text.length
+    for (range in hidden) {
+        val start = range.start.coerceIn(0, length)
+        val end = range.end.coerceIn(0, length)
+        if (end <= start) continue
+        for (line in layout.getLineForOffset(start)..layout.getLineForOffset(end - 1)) {
+            val from = maxOf(start, layout.getLineStart(line))
+            val to = minOf(end, layout.getLineEnd(line, visibleEnd = true))
+            if (to <= from) continue
+            val first = layout.getBoundingBox(from)
+            val last = layout.getBoundingBox(to - 1)
+            val left = minOf(first.left, last.left)
+            val right = maxOf(first.right, last.right)
+            if (right - left < 1f) continue
+            val top = layout.getLineTop(line) + inset
+            drawRoundRect(
+                color,
+                topLeft = Offset(left, top),
+                size = Size(right - left, layout.getLineBottom(line) - inset - top),
+                cornerRadius = CornerRadius(corner),
+            )
         }
     }
 }
@@ -704,7 +877,7 @@ private fun ReplyPreview(
                 style = style,
                 color = color,
                 prefix = "$name: ",
-                fallback = replied.attachments.firstOrNull()?.fileName.orEmpty(),
+                fallback = replied.attachments.firstOrNull()?.previewName().orEmpty(),
             )
         } else {
             Text(

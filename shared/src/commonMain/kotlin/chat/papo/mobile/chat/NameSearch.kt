@@ -57,7 +57,8 @@ fun filterPinned(pinned: List<Message>, users: Map<String, User>, query: String)
     return pinned.filter { message ->
         val author = message.authorId?.let { users[it] }
         val fields = listOfNotNull(
-            renderMentions(message.content) { users[it]?.displayName },
+            // O que um spoiler esconde não entra na busca: achar a mensagem por ele o entregaria.
+            renderMentions(Markdown.maskSpoilers(message.content)) { users[it]?.displayName },
             message.externalAuthor?.name,
             author?.displayName,
             author?.username,

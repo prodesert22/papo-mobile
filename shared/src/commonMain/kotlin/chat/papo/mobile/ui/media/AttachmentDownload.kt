@@ -79,7 +79,7 @@ internal fun rememberAttachmentDownload(session: AccountSession, attachment: Att
     val platform = LocalPlatformUi.current
     val scope = rememberCoroutineScope()
     return remember(session, attachment.id, transfers) {
-        AttachmentDownload(scope, transfers, "attachment:${session.accountId}:${attachment.id}", attachment.fileName) { onProgress ->
+        AttachmentDownload(scope, transfers, "attachment:${session.accountId}:${attachment.id}", attachment.displayName) { onProgress ->
             streamToDownloads(platform, session, attachment, onProgress)
         }
     }

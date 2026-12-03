@@ -35,7 +35,7 @@ data class AttachmentLabels(
     val file: CountedLabel,
     /** Um só arquivo que não é imagem, vídeo nem áudio, com o nome dele no lugar de [NAME_MARK]. */
     val fileNamed: String,
-    /** Anexos de tipos diferentes, ou que o servidor marcou como sensíveis ou bloqueou: só a quantidade ([COUNT_MARK]). */
+    /** Anexos de tipos diferentes, ou que o servidor marcou como sensíveis ou bloqueou, ou o remetente como spoiler: só a quantidade ([COUNT_MARK]). */
     val mixed: String,
     /** Um embed sem título nem descrição. */
     val embed: String,
@@ -43,21 +43,22 @@ data class AttachmentLabels(
     val unknownContent: String,
 )
 
-/** O que o app distingue de um anexo para dizer o que ele é; o resto (sensível, bloqueado) é só "anexo". */
+/** O que o app distingue de um anexo para dizer o que ele é; o resto (sensível, bloqueado, spoiler) é só "anexo". */
 enum class AttachmentKind { Photo, Gif, Video, Voice, Audio, File, Generic }
 
 /**
  * O tipo de [attachment] como a conversa o trata (a mesma ordem: imagem, áudio, vídeo, arquivo). Um anexo sensível ou bloqueado
- * é [AttachmentKind.Generic]: a notificação não diz o que ele é, nem mostra imagem nem nome de arquivo (regra 6). Uma gravação
+ * é [AttachmentKind.Generic], e o de spoiler ([AttachmentDto.isSpoiler]) também: a notificação não diz o que ele é, nem mostra
+ * imagem nem nome de arquivo (regra 6). Uma gravação
  * de voz é a que tem o nome de gravação do app e do web ([isRecordedAudioName]); qualquer outro áudio é [AttachmentKind.Audio].
  */
 fun attachmentKindOf(attachment: AttachmentDto): AttachmentKind {
-    if (moderationView(attachment.moderationStatus) != ModerationView.Normal) return AttachmentKind.Generic
+    if (attachment.isSpoiler || moderationView(attachment.moderationStatus) != ModerationView.Normal) return AttachmentKind.Generic
     val mime = attachment.mimeType.substringBefore(';').trim().lowercase()
     return when {
         imagePreview(attachment) != ImagePreview.None -> if (mime == "image/gif") AttachmentKind.Gif else AttachmentKind.Photo
-        isRecordedAudioName(attachment.fileName) -> AttachmentKind.Voice
-        isAudioAttachment(attachment.mimeType, attachment.fileName) -> AttachmentKind.Audio
+        isRecordedAudioName(attachment.displayName) -> AttachmentKind.Voice
+        isAudioAttachment(attachment.mimeType, attachment.displayName) -> AttachmentKind.Audio
         mime.startsWith("video/") -> AttachmentKind.Video
         else -> AttachmentKind.File
     }
@@ -86,13 +87,13 @@ fun attachmentLabel(attachments: List<AttachmentDto>, texts: NotificationTexts):
 }
 
 private fun fileLabel(attachment: AttachmentDto, labels: AttachmentLabels): String {
-    val name = notificationName(attachment.fileName, "")
+    val name = notificationName(attachment.displayName, "")
     return if (name.isEmpty()) labels.file.one else labels.fileNamed.replace(NAME_MARK, name)
 }
 
 /**
  * O anexo de que a notificação mostra a miniatura: o primeiro que é foto, GIF ou vídeo e que o servidor gerou miniatura
- * (`thumbnail_id`; para um vídeo é a capa). Nunca um anexo sensível ou bloqueado, e nunca o original: sem miniatura a notificação
+ * (`thumbnail_id`; para um vídeo é a capa). Nunca um anexo sensível, bloqueado ou de spoiler, e nunca o original: sem miniatura a notificação
  * fica só com o texto. Nulo se nenhum serve.
  */
 fun previewAttachment(attachments: List<AttachmentDto>): AttachmentDto? = attachments.firstOrNull {

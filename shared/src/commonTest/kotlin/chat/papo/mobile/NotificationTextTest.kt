@@ -1,6 +1,7 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.chat.notificationName
+import chat.papo.mobile.chat.notificationPreview
 import chat.papo.mobile.chat.notificationText
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
@@ -30,6 +31,41 @@ class NotificationTextTest {
     @Test
     fun textoSimplesFicaComoEsta() {
         assertEquals("bom dia, pessoal", text("bom dia, pessoal"))
+    }
+
+    @Test
+    fun spoilerViraAMascaraSemMostrarOQueEscondia() {
+        assertEquals("olha ▇▇▇ e ▇▇▇ fim", text("olha ||o final|| e ||outro|| fim"))
+    }
+
+    @Test
+    fun spoilerComMarkdownEMencaoDentroViraUmaMascaraSo() {
+        assertEquals("oi ▇▇▇ fim", text("oi ||**negrito** e @mention(<@$ana>) e https://x.test/y|| fim"))
+    }
+
+    @Test
+    fun rotuloDeSpoilerEscondeOResto() {
+        assertEquals("▇▇▇", text("spoiler: o assassino é o mordomo"))
+        assertEquals("segredo ▇▇▇", text("segredo **spoiler:** escondido fim"))
+    }
+
+    @Test
+    fun previaDoPushSemSessaoTambemEscondeOSpoiler() {
+        assertEquals("oi ▇▇▇", notificationPreview("oi ||segredo||", "reserva"))
+        assertEquals("segredo ▇▇▇", notificationPreview("segredo **spoiler:** escondido fim", "reserva"))
+        assertEquals("sem nada", notificationPreview("sem nada", "reserva"))
+    }
+
+    @Test
+    fun textoDoServidorCortadoNoMeioDoSpoilerNaoMostraOQueEleEscondia() {
+        // O servidor corta o texto do push em 512 caracteres: o `||` do fim ficou de fora.
+        assertEquals("olha ▇▇▇", notificationPreview("olha ||o assassino é o mord", "reserva"))
+        assertEquals(
+            "olha ▇▇▇",
+            notificationText("olha ||o assassino é o mord", emptyList(), emptyList(), { null }, texts, cut = true),
+        )
+        // Uma mensagem inteira com `||` sem par mostra as barras, como no chat.
+        assertEquals("a || b", text("a || b"))
     }
 
     @Test

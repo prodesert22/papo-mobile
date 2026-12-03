@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.EmojiMarks
 import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.EmojiRef
 import chat.papo.mobile.chat.PickerCell
@@ -9,6 +10,7 @@ import chat.papo.mobile.chat.ServerEmojis
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EmojiPickerModelTest {
@@ -150,5 +152,168 @@ class EmojiPickerModelTest {
         val cells = EmojiPickerModel.cells("", unicode, failed, emptyList())
         assertEquals(1, cells.count { it is PickerCell.Server })
         assertTrue(cells.none { it is PickerCell.Placeholder })
+    }
+
+    @Test
+    fun falhaSemNadaTerChegadoNaoMostraSecaoNemLugaresReservados() {
+        val cells = EmojiPickerModel.cells("", unicode, ServerEmojis(failed = true), emptyList())
+        assertEquals(listOf(PickerSection.Smileys, PickerSection.People, PickerSection.Animals, PickerSection.Flags), sections(cells))
+        assertTrue(cells.none { it is PickerCell.Placeholder })
+    }
+
+    private val thumbs = EmojiRef.Unicode("👍")
+    private val dog = EmojiRef.Unicode("🐶")
+    private val parrotRef = EmojiRef.Custom("id1")
+    private val okRef = EmojiRef.Custom("id2")
+
+    private fun PickerCell.sectionOrNull(): PickerSection? = when (this) {
+        is PickerCell.Header -> section
+        is PickerCell.Unicode -> section
+        is PickerCell.Server -> section
+        is PickerCell.Placeholder -> section
+    }
+
+    /** As chaves das células de emoji de uma seção, na ordem em que aparecem. */
+    private fun keysIn(cells: List<PickerCell>, section: PickerSection) =
+        cells.filter { it !is PickerCell.Header && it.sectionOrNull() == section }.map { it.key }
+
+    private fun marksOf(favorites: List<EmojiRef> = emptyList(), hidden: List<EmojiRef> = emptyList()) = EmojiMarks(favorites, hidden)
+
+    @Test
+    fun favoritosFicamAntesDosRecentesNaOrdemEmQueForamMarcados() {
+        val cells = EmojiPickerModel.cells("", unicode, server, listOf(thumbs), marksOf(favorites = listOf(parrotRef, thumbs, dog)))
+        assertEquals(
+            listOf(
+                PickerSection.Favorites, PickerSection.Recent, PickerSection.Server,
+                PickerSection.Smileys, PickerSection.People, PickerSection.Animals, PickerSection.Flags,
+            ),
+            sections(cells),
+        )
+        assertEquals(listOf("s:Favorites:id1", "u:Favorites:👍", "u:Favorites:🐶"), keysIn(cells, PickerSection.Favorites))
+    }
+
+    @Test
+    fun semFavoritosQueExistamNaoHaSecaoDeFavoritos() {
+        // Um emoji do servidor apagado e um Unicode que o aparelho não desenha.
+        val marks = marksOf(favorites = listOf(EmojiRef.Custom("apagado"), EmojiRef.Unicode("🦄")))
+        val cells = EmojiPickerModel.cells("", unicode, server, emptyList(), marks)
+        assertTrue(PickerSection.Favorites !in sections(cells))
+        assertEquals(sections(EmojiPickerModel.cells("", unicode, server, emptyList())), sections(cells))
+    }
+
+    @Test
+    fun favoritoTemEstrelaEmTodoLugarOndeAparece() {
+        val marks = marksOf(favorites = listOf(thumbs, parrotRef))
+        val cells = EmojiPickerModel.cells("", unicode, server, listOf(thumbs, parrotRef, dog), marks)
+        val flags = cells.mapNotNull {
+            when (it) {
+                is PickerCell.Unicode -> it.key to it.favorite
+                is PickerCell.Server -> it.key to it.favorite
+                else -> null
+            }
+        }.toMap()
+        val starred = flags.filterValues { it }.keys
+        assertEquals(
+            setOf("u:Favorites:👍", "s:Favorites:id1", "u:Recent:👍", "s:Recent:id1", "s:Server:id1", "u:People:👍"),
+            starred,
+        )
+        assertEquals(false, flags["u:Recent:🐶"])
+        assertEquals(false, flags["s:Server:id2"])
+
+        val polegar = EmojiPickerModel.cells("polegar", unicode, server, emptyList(), marks)
+        assertTrue((polegar[1] as PickerCell.Unicode).favorite)
+        val porNome = EmojiPickerModel.cells("parrot", unicode, server, emptyList(), marks)
+        assertTrue((porNome[1] as PickerCell.Server).favorite)
+    }
+
+    @Test
+    fun ocultoSaiDeTodasAsSecoesEVaiParaOcultosNoFim() {
+        val marks = marksOf(favorites = listOf(thumbs, parrotRef, dog), hidden = listOf(thumbs, parrotRef))
+        val cells = EmojiPickerModel.cells("", unicode, server, listOf(thumbs, parrotRef, dog), marks)
+        // O grupo "Pessoas" só tinha o polegar: some junto com ele.
+        assertEquals(
+            listOf(
+                PickerSection.Favorites, PickerSection.Recent, PickerSection.Server,
+                PickerSection.Smileys, PickerSection.Animals, PickerSection.Flags, PickerSection.Hidden,
+            ),
+            sections(cells),
+        )
+        assertEquals(listOf("u:Favorites:🐶"), keysIn(cells, PickerSection.Favorites))
+        assertEquals(listOf("u:Recent:🐶"), keysIn(cells, PickerSection.Recent))
+        assertEquals(listOf("s:Server:id2"), keysIn(cells, PickerSection.Server))
+        assertEquals(listOf("u:Hidden:👍", "s:Hidden:id1"), keysIn(cells, PickerSection.Hidden))
+        assertEquals(PickerCell.Header(PickerSection.Hidden), cells.filterIsInstance<PickerCell.Header>().last())
+        val hiddenCells = cells.filter { it.sectionOrNull() == PickerSection.Hidden && it !is PickerCell.Header }
+        // O favorito oculto continua favorito, e a célula diz que está oculta.
+        assertTrue(hiddenCells.all { (it as? PickerCell.Unicode)?.hidden ?: (it as PickerCell.Server).hidden })
+        assertTrue(hiddenCells.all { (it as? PickerCell.Unicode)?.favorite ?: (it as PickerCell.Server).favorite })
+        assertEquals(cells.size, cells.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun mostrarDeNovoDevolveOEmojiAosFavoritosETiraOcultos() {
+        val hidden = marksOf(favorites = listOf(thumbs), hidden = listOf(thumbs))
+        assertTrue(PickerSection.Favorites !in sections(EmojiPickerModel.cells("", unicode, server, emptyList(), hidden)))
+
+        val shown = hidden.withHidden(thumbs, false)
+        val cells = EmojiPickerModel.cells("", unicode, server, emptyList(), shown)
+        assertEquals(listOf("u:Favorites:👍"), keysIn(cells, PickerSection.Favorites))
+        assertTrue(PickerSection.Hidden !in sections(cells))
+        assertTrue(PickerSection.People in sections(cells))
+    }
+
+    @Test
+    fun todosOsEmojisDoServidorOcultosTiramASecaoSemLugaresReservados() {
+        val cells = EmojiPickerModel.cells("", unicode, server, emptyList(), marksOf(hidden = listOf(parrotRef, okRef)))
+        assertTrue(PickerSection.Server !in sections(cells))
+        assertTrue(cells.none { it is PickerCell.Placeholder })
+        assertEquals(listOf("s:Hidden:id1", "s:Hidden:id2"), keysIn(cells, PickerSection.Hidden))
+    }
+
+    @Test
+    fun ocultoQueNaoExisteMaisNaoCriaASecaoDeOcultos() {
+        val marks = marksOf(hidden = listOf(EmojiRef.Custom("apagado"), EmojiRef.Unicode("🦄")))
+        val cells = EmojiPickerModel.cells("", unicode, server, emptyList(), marks)
+        assertTrue(PickerSection.Hidden !in sections(cells))
+    }
+
+    @Test
+    fun aBuscaAindaAchaOOcultoMasMarcado() {
+        val marks = marksOf(favorites = listOf(thumbs), hidden = listOf(thumbs, parrotRef))
+        val polegar = EmojiPickerModel.cells("polegar", unicode, server, emptyList(), marks)
+        assertEquals(listOf(PickerSection.UnicodeResults), sections(polegar))
+        val unicodeCell = polegar[1] as PickerCell.Unicode
+        assertTrue(unicodeCell.hidden)
+        assertTrue(unicodeCell.favorite)
+
+        val parrot = EmojiPickerModel.cells("parrot", unicode, server, emptyList(), marks)
+        val serverCell = parrot[1] as PickerCell.Server
+        assertTrue(serverCell.hidden)
+        assertFalse(serverCell.favorite)
+    }
+
+    @Test
+    fun emojiSemMarcaNaoSaiMarcado() {
+        val cells = EmojiPickerModel.cells("", unicode, server, listOf(thumbs), marksOf(favorites = listOf(dog), hidden = listOf(parrotRef)))
+        val thumbsCells = cells.filterIsInstance<PickerCell.Unicode>().filter { it.emoji.char == "👍" }
+        assertTrue(thumbsCells.isNotEmpty())
+        assertTrue(thumbsCells.none { it.favorite || it.hidden })
+    }
+
+    @Test
+    fun reacoesRapidasNaoTrazemOcultos() {
+        val marks = marksOf(hidden = listOf(EmojiRef.Unicode("🔥"), thumbs))
+        val quick = EmojiPickerModel.quickReactions(listOf(EmojiRef.Unicode("🔥"), parrotRef), server, marks = marks)
+        assertEquals(6, quick.size)
+        assertEquals(parrotRef, quick.first())
+        assertTrue(EmojiRef.Unicode("🔥") !in quick)
+        assertTrue(thumbs !in quick)
+    }
+
+    @Test
+    fun reacoesRapidasComTodosOsPadroesOcultosFicamSoComOsRecentes() {
+        val marks = marksOf(hidden = EmojiPickerModel.DEFAULT_REACTIONS.map { EmojiRef.Unicode(it) })
+        assertEquals(emptyList(), EmojiPickerModel.quickReactions(emptyList(), ServerEmojis(), marks = marks))
+        assertEquals(listOf(EmojiRef.Unicode("🔥")), EmojiPickerModel.quickReactions(listOf(EmojiRef.Unicode("🔥")), ServerEmojis(), marks = marks))
     }
 }

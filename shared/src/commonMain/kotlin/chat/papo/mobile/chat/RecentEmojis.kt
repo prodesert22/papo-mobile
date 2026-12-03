@@ -49,21 +49,29 @@ class RecentEmojis(
         const val KEY = "emoji.recent"
         const val MAX = 32
 
-        fun encode(items: List<EmojiRef>): String = items.joinToString("\n") {
-            when (it) {
-                is EmojiRef.Unicode -> "u:${it.char}"
-                is EmojiRef.Custom -> "c:${it.id}"
-            }
-        }
+        fun encode(items: List<EmojiRef>): String = EmojiRefCodec.encode(items)
 
-        fun decode(text: String?): List<EmojiRef> = text.orEmpty().lineSequence().mapNotNull { line ->
-            val value = line.drop(2)
-            when {
-                value.isEmpty() || value.length > 64 -> null
-                line.startsWith("u:") -> EmojiRef.Unicode(value)
-                line.startsWith("c:") -> EmojiRef.Custom(value)
-                else -> null
-            }
-        }.distinct().take(MAX).toList()
+        fun decode(text: String?): List<EmojiRef> = EmojiRefCodec.decode(text, MAX)
     }
+}
+
+/** Como uma lista de emojis vai para uma linha de texto por emoji na tabela `meta` (recentes, favoritos e ocultos). */
+internal object EmojiRefCodec {
+    fun encode(items: List<EmojiRef>): String = items.joinToString("\n") {
+        when (it) {
+            is EmojiRef.Unicode -> "u:${it.char}"
+            is EmojiRef.Custom -> "c:${it.id}"
+        }
+    }
+
+    /** Ignora linha ilegível ou grande demais, repetição e o que passa de [max]. */
+    fun decode(text: String?, max: Int): List<EmojiRef> = text.orEmpty().lineSequence().mapNotNull { line ->
+        val value = line.drop(2)
+        when {
+            value.isEmpty() || value.length > 64 -> null
+            line.startsWith("u:") -> EmojiRef.Unicode(value)
+            line.startsWith("c:") -> EmojiRef.Custom(value)
+            else -> null
+        }
+    }.distinct().take(max).toList()
 }

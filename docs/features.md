@@ -280,6 +280,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   (available, away, busy or offline in grey).
 - Tap a reply to go to the original message, swipe a message to reply to it and
   double tap it to react with 👍. Copy a message or select part of its text.
+- Choose what a double tap on a message does, in the app settings ("Toque duplo
+  na mensagem"): react with an emoji, reply, copy the text or nothing. The
+  reaction emoji is 👍 or any other Unicode emoji for all servers, and each
+  signed-in server can have its own, including one of that server's emoji,
+  kept in that account's encrypted database; a server emoji that was deleted
+  falls back to the one for all servers. Where you cannot react or reply, a
+  double tap does nothing.
 - The conversation is a panel over the channel list, as in Discord. Swipe it to
   the right to see the channels, and the conversation hides completely; swipe
   the channel list to the left to return to it. The panel
@@ -310,6 +317,26 @@ release notes in [releases/](../releases/) describe each version's changes.
   `www.` included), typing indicators and presence. Hold a message to see where
   each of its links goes, and a link whose text hides its address asks before
   opening. Messages from the same person within 10 minutes show under one name.
+- Spoilers: text between `||`, as in Discord, or everything after a `spoiler:`
+  label at the start of the message (or a `**spoiler:**` label anywhere, which
+  the Discord bridge writes) shows as a bar until you tap it; the label itself
+  is not shown, as in Discord. Links and mentions inside do nothing while it is
+  hidden, hidden text cannot be selected, and while a link is hidden only the
+  previews of the links in view show. Previews, replies, search, the
+  notifications inbox and the notifications the app builds show `▇▇▇` instead,
+  also when the server cut the text (512 characters) before the spoiler's end; a push that Android shows by itself, without the app,
+  shows what the server sent. Other Papo clients may show the `||` as text.
+- Formatting while writing: with text selected, a bar below the message box
+  adds or removes spoiler, bold, italic, strikethrough, code, code block, quote,
+  link and bulleted or numbered list. The box always shows the Markdown as text.
+- Spoiler attachments: the eye on a file in the message box marks it as a
+  spoiler, and received ones stay covered until you tap them. A file whose name
+  starts with `SPOILER_`, Discord's convention, counts as a spoiler too, and the
+  prefix is not shown; such a file starts marked in the message box, and
+  unmarking it sends it without the prefix. The message menu offers to save or
+  share a spoiler video only once it is uncovered. Marking needs a server that accepts
+  `spoiler_attachments`; on an older one the file still goes with the
+  `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields
   and footer. GIF links from Tenor, GIPHY and KLIPY move in the message.
 - A viewer for a message's images, GIFs and videos, and the images of its link
@@ -335,6 +362,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   the message box the server's emoji show as images too, and the text stays
   `:name:`: that is what is sent, saved and copied, and each emoji counts as one
   character when you move the cursor, delete or select.
+- Favorite and hidden emoji: hold an emoji in the picker to see its name as you
+  type it (`:joy:`, or `:name:` for a server emoji), add it to or remove it
+  from the favorites (star) and hide or show it. "Favoritos" sits right
+  above "Usados recentemente", and every favorite carries a small yellow star,
+  in its own category too. Hidden emoji leave every category and the quick
+  reactions and are kept in "Ocultos", at the end; a search by name still finds
+  them. Both lists stay on the phone, per account, and are not synchronized
+  with the server or other devices.
 
 ## People
 

@@ -10,9 +10,10 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.AttachmentProblem
 import chat.papo.mobile.chat.ConversationAccess
 import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.DoubleTapChoice
 import chat.papo.mobile.chat.Draft
 import chat.papo.mobile.chat.EmbedForm
-import chat.papo.mobile.chat.EmojiPickerModel
+import chat.papo.mobile.chat.EmojiRef
 import chat.papo.mobile.chat.IncomingShare
 import chat.papo.mobile.chat.Located
 import chat.papo.mobile.chat.Message
@@ -27,6 +28,7 @@ import chat.papo.mobile.chat.toOutgoing
 import chat.papo.mobile.data.api.ApiException
 import chat.papo.mobile.data.api.OutgoingEmbed
 import chat.papo.mobile.data.api.OutgoingFile
+import chat.papo.mobile.data.api.SPOILER_PREFIX
 import chat.papo.mobile.data.ws.WsEvent
 import chat.papo.mobile.data.ws.WsState
 import chat.papo.mobile.media.CameraProblem
@@ -73,6 +75,8 @@ data class ChatUiState(
     val replyTo: Message? = null,
     val editing: Message? = null,
     val files: List<OutgoingFile> = emptyList(),
+    /** Os arquivos de [files] que o usuário marcou como spoiler; saem com o aviso e chegam cobertos para quem lê. */
+    val spoilerFiles: Set<OutgoingFile> = emptySet(),
     /** Os vídeos de [files] na fila da compressão, sendo comprimidos ou que falharam; os outros não aparecem aqui. */
     val compressions: Map<OutgoingFile, CompressionState> = emptyMap(),
     /** Por que o último lote de arquivos escolhidos não entrou por inteiro; some quando o usuário fecha o aviso ou escolhe de novo. */
@@ -106,6 +110,9 @@ data class ChatUiState(
     /** Id da original que a procura não alcançou no limite de páginas: a tela oferece continuar de onde parou. */
     val replyNotReached: String? = null,
 ) {
+    /** As posições de [files] marcadas como spoiler, como [chat.papo.mobile.data.api.ChatApi.sendMessage] as pede. */
+    val spoilerIndexes: Set<Int> get() = files.indices.filterTo(HashSet()) { files[it] in spoilerFiles }
+
     /** Há vídeo na fila da compressão ou sendo comprimido. */
     val compressing: Boolean get() = compressions.values.any { it !is CompressionState.Failed }
 
@@ -128,6 +135,9 @@ class ChatViewModel(
 
     /** De quem é a gravação de voz desta conversa: a conta e o canal, já que o mesmo UUID em outra conta é outra conversa (regra 4). */
     val voiceOwner = "${session.accountId}/$channelId"
+
+    /** Os spoilers que o usuário já mostrou nesta conversa; somem com ela, e a lista rolar não os esconde de novo. */
+    val spoilers = SpoilerReveals()
 
     private val limit = MutableStateFlow(PAGE)
 
@@ -285,14 +295,17 @@ class ChatViewModel(
 
     private fun noteMissing(id: String) = _state.update { it.copy(missingReplies = it.missingReplies.plusBounded(id)) }
 
-    /** Duplo toque: alterna o 👍 padrão na mensagem. Ignorado enquanto a reação anterior dela ainda está em voo. */
-    fun quickReact(message: Message) {
+    /**
+     * Toque duplo que reage: alterna o [emoji] (👍 até a pessoa escolher outro nas configurações; pode ser um do servidor) na
+     * mensagem. Ignorado enquanto a reação anterior dela ainda está em voo.
+     */
+    fun quickReact(message: Message, emoji: EmojiRef = EmojiRef.Unicode(DoubleTapChoice.Default.emoji)) {
         if (!reacting.add(message.id)) return
         viewModelScope.launch {
             try {
                 // A linha da tela pode estar um passo atrás do banco: decide o "já reagi" pelo que está guardado.
                 val current = messages.value.firstOrNull { it.id == message.id } ?: message
-                attempt { chat.toggleReaction(current, null, EmojiPickerModel.DEFAULT_REACTIONS.first()) }
+                attempt { chat.toggleReaction(current, (emoji as? EmojiRef.Custom)?.id, (emoji as? EmojiRef.Unicode)?.char) }
             } finally {
                 reacting.remove(message.id)
             }
@@ -372,7 +385,8 @@ class ChatViewModel(
     /**
      * Põe os arquivos escolhidos no compositor, um a um e na ordem: o que respeita os limites de uma mensagem entra, o
      * que não respeita fica de fora e o primeiro motivo vira [ChatUiState.attachProblem]. O texto e o que já estava
-     * anexado ficam como estavam.
+     * anexado ficam como estavam. Um arquivo cujo nome já começa com [SPOILER_PREFIX] entra marcado como spoiler, que é o que
+     * esse nome quer dizer: o olho da bandeja mostra o que vai ser enviado.
      */
     fun addFiles(picked: List<OutgoingFile>) = _state.update { state ->
         var accepted = state.files
@@ -382,7 +396,8 @@ class ChatViewModel(
             val refused = checkAddition(candidate)
             if (refused == null) accepted = candidate else if (problem == null) problem = refused
         }
-        state.copy(files = accepted, attachProblem = problem)
+        val named = (accepted - state.files.toSet()).filter { it.name.startsWith(SPOILER_PREFIX) }
+        state.copy(files = accepted, spoilerFiles = state.spoilerFiles + named, attachProblem = problem)
     }
 
     /**
@@ -412,8 +427,17 @@ class ChatViewModel(
     fun removeFile(file: OutgoingFile) {
         cancelCompression(file)
         if (file !in _state.value.files) return
-        _state.update { it.copy(files = it.files - file) }
+        _state.update { it.copy(files = it.files - file, spoilerFiles = it.spoilerFiles - file) }
         file.release()
+    }
+
+    /** Marca [file], do compositor, como spoiler, ou tira a marca. A marca fica com o arquivo mesmo se ele for comprimido ou voltar ao original. */
+    fun toggleSpoiler(file: OutgoingFile) = _state.update { s ->
+        when {
+            file !in s.files -> s
+            file in s.spoilerFiles -> s.copy(spoilerFiles = s.spoilerFiles - file)
+            else -> s.copy(spoilerFiles = s.spoilerFiles + file)
+        }
     }
 
     private val compressionJobs = HashMap<OutgoingFile, Job>()
@@ -468,7 +492,13 @@ class ChatViewModel(
             new.release()
             return
         }
-        _state.update { s -> s.copy(files = s.files.map { if (it === old) new else it }, compressions = s.compressions - old) }
+        _state.update { s ->
+            s.copy(
+                files = s.files.map { if (it === old) new else it },
+                spoilerFiles = if (old in s.spoilerFiles) s.spoilerFiles - old + new else s.spoilerFiles,
+                compressions = s.compressions - old,
+            )
+        }
         old.release()
     }
 
@@ -486,7 +516,7 @@ class ChatViewModel(
     private fun discardFiles() {
         cancelCompressions()
         val files = _state.value.files
-        _state.update { it.copy(files = emptyList(), compressions = emptyMap()) }
+        _state.update { it.copy(files = emptyList(), spoilerFiles = emptySet(), compressions = emptyMap()) }
         files.forEach { it.release() }
     }
 
@@ -735,10 +765,10 @@ class ChatViewModel(
     /** Põe na fila de envio o que o compositor tem (resposta e arquivos) com [content] e [embeds], e o esvazia. */
     private fun enqueueComposer(content: String, embeds: List<OutgoingEmbed>) {
         val s = _state.value
-        chat.enqueue(channelId, content, s.replyTo?.id, s.files, embeds)
+        chat.enqueue(channelId, content, s.replyTo?.id, s.files, embeds, s.spoilerIndexes)
         pickedMentions.clear()
         // Daqui em diante a memória dos arquivos é da fila de envio.
-        _state.update { it.copy(replyTo = null, files = emptyList(), compressions = emptyMap(), attachProblem = null, error = null) }
+        _state.update { it.copy(replyTo = null, files = emptyList(), spoilerFiles = emptySet(), compressions = emptyMap(), attachProblem = null, error = null) }
         replaceDraft("")
         session.drafts.save(channelId, null)
         session.drafts.flush()

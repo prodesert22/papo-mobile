@@ -168,11 +168,28 @@ data class AttachmentDto(
     @SerialName("thumbnail_width") val thumbnailWidth: Int? = null,
     @SerialName("thumbnail_height") val thumbnailHeight: Int? = null,
     @SerialName("moderation_status") val moderationStatus: String? = null,
+    /** O remetente marcou o anexo como spoiler; um servidor mais antigo não manda o campo (falso), ver [isSpoiler]. */
+    val spoiler: Boolean = false,
 ) {
     val isImage get() = mimeType.startsWith("image/")
     val isVideo get() = mimeType.startsWith("video/")
     val isSensitive get() = moderationStatus == "sensitive"
+
+    /**
+     * É spoiler: o servidor o marcou ([spoiler]) ou o nome começa com [SPOILER_PREFIX], como o Discord marca o anexo que se envia
+     * como spoiler, que é o que um servidor sem o campo ainda entrega.
+     */
+    val isSpoiler get() = spoiler || fileName.startsWith(SPOILER_PREFIX)
+
+    /** O nome do arquivo como a pessoa o vê (e como é salvo): sem o [SPOILER_PREFIX]. */
+    val displayName get() = fileName.removePrefix(SPOILER_PREFIX).ifEmpty { fileName }
 }
+
+/** O começo do nome de um anexo que é spoiler, como no Discord; maiúsculas e minúsculas contam. */
+const val SPOILER_PREFIX = "SPOILER_"
+
+/** [name] com o [SPOILER_PREFIX], sem repeti-lo se já tem. */
+fun spoilerFileName(name: String): String = if (name.startsWith(SPOILER_PREFIX)) name else SPOILER_PREFIX + name
 
 @Serializable
 data class ReactionSummaryDto(

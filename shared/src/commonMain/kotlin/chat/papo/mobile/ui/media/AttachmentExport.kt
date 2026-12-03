@@ -46,7 +46,7 @@ internal suspend fun streamToDownloads(
     onProgress: ((received: Long, total: Long?) -> Unit)? = null,
 ): Boolean = session.api.attachmentStream(attachment.id) { body, size ->
     val total = size ?: attachment.sizeBytes.takeIf { it > 0 }
-    platform.saveToDownloads(attachment.fileName, attachment.mimeType, body) { copied -> onProgress?.invoke(copied, total) }
+    platform.saveToDownloads(attachment.displayName, attachment.mimeType, body) { copied -> onProgress?.invoke(copied, total) }
 }
 
 /** Abre a tela de compartilhar do sistema com o anexo. Devolve se abriu; qualquer falha (inclusive memória) conta como não ter aberto. */
@@ -56,7 +56,7 @@ internal suspend fun shareAttachment(
     messageId: String,
     attachment: AttachmentDto,
     onProgress: ((received: Long, total: Long?) -> Unit)? = null,
-): Boolean = attempt { platform.shareMedia(attachment.fileName, attachment.mimeType, attachmentBytes(session, messageId, attachment, onProgress)) }
+): Boolean = attempt { platform.shareMedia(attachment.displayName, attachment.mimeType, attachmentBytes(session, messageId, attachment, onProgress)) }
 
 private suspend fun attempt(block: suspend () -> Boolean): Boolean = try {
     block()
