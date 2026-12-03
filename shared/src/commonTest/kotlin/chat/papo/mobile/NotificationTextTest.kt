@@ -45,14 +45,14 @@ class NotificationTextTest {
 
     @Test
     fun rotuloDeSpoilerEscondeOResto() {
-        assertEquals("spoiler: ▇▇▇", text("spoiler: o assassino é o mordomo"))
-        assertEquals("segredo spoiler: ▇▇▇", text("segredo **spoiler:** escondido fim"))
+        assertEquals("▇▇▇", text("spoiler: o assassino é o mordomo"))
+        assertEquals("segredo ▇▇▇", text("segredo **spoiler:** escondido fim"))
     }
 
     @Test
     fun previaDoPushSemSessaoTambemEscondeOSpoiler() {
         assertEquals("oi ▇▇▇", notificationPreview("oi ||segredo||", "reserva"))
-        assertEquals("segredo **spoiler:** ▇▇▇", notificationPreview("segredo **spoiler:** escondido fim", "reserva"))
+        assertEquals("segredo ▇▇▇", notificationPreview("segredo **spoiler:** escondido fim", "reserva"))
         assertEquals("sem nada", notificationPreview("sem nada", "reserva"))
     }
 

@@ -441,8 +441,8 @@ object Markdown {
 
     /**
      * [content] com os spoilers marcados por [SPOILER_OPEN] e [SPOILER_CLOSE]: cada par de `||` (ver [spoilerPairs]) e, se há
-     * um rótulo `spoiler:` ([spoilerLabel]), o resto da mensagem depois dele. Nada muda sem spoiler. O rótulo fica à vista, com
-     * a ênfase que tiver, e o marcador do fim vem antes do espaço que sobra no final. Quem chama compara com o original para
+     * um rótulo `spoiler:` ([spoilerLabel]), o resto da mensagem depois dele. Nada muda sem spoiler. O rótulo some, como no
+     * Discord, e o marcador do fim vem antes do espaço que sobra no final. Quem chama compara com o original para
      * saber se há o que atribuir.
      */
     private fun withSpoilerMarks(content: String): String {
@@ -486,7 +486,8 @@ object Markdown {
         } ?: return
         val labelEnd = label.range.first + (label.groups[1]?.value.orEmpty().length * 2) + SPOILER_LABEL.length
         val opens = if ('\n' in text.substring(labelEnd, label.range.last + 1)) labelEnd else label.range.last + 1
-        edits += MarkEdit(opens, 0, SPOILER_OPEN)
+        // Como no Discord, o rótulo não aparece: ele (com a ênfase e o espaço depois) vira a abertura do spoiler.
+        edits += MarkEdit(label.range.first, opens - label.range.first, SPOILER_OPEN)
         edits += MarkEdit(text.trimEnd().length, 0, SPOILER_CLOSE)
     }
 

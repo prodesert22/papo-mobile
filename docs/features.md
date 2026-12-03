@@ -312,12 +312,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   opening. Messages from the same person within 10 minutes show under one name.
 - Spoilers: text between `||`, as in Discord, or everything after a `spoiler:`
   label (also `**spoiler:**`, which the Discord bridge writes) shows as a bar
-  until you tap it. Links and mentions inside do nothing while it is hidden, and
-  a link preview waits for its spoiler. Previews, replies, search and the
-  notifications the app builds show `▇▇▇` instead; a push that Android shows by
-  itself, without the app, shows what the server sent. Other Papo clients may
-  show the `||` as text.
-- Formatting while writing: with text selected, a bar above the message box
+  until you tap it; the label itself is not shown, as in Discord. Links and
+  mentions inside do nothing while it is hidden, and a link preview waits for
+  its spoiler. Previews, replies, search and the notifications the app builds
+  show `▇▇▇` instead; a push that Android shows by itself, without the app,
+  shows what the server sent. Other Papo clients may show the `||` as text.
+- Formatting while writing: with text selected, a bar below the message box
   adds or removes spoiler, bold, italic, strikethrough, code, code block, quote,
   link and bulleted or numbered list. The box always shows the Markdown as text.
 - Spoiler attachments: the eye on a file in the message box marks it as a

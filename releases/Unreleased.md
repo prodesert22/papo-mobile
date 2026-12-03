@@ -2,11 +2,12 @@
 
 - Spoilers in messages: text between `||` (as in Discord), or everything after a
   `spoiler:` label, shows as a bar slightly different from the background until
-  you tap it. Links and mentions inside a hidden spoiler do nothing until it is
-  shown, a link preview waits for its spoiler, and previews, replies, search and
-  notifications built by the app show `▇▇▇` in its place. The message box keeps
+  you tap it; the label itself is not shown, as in Discord. Links and mentions
+  inside a hidden spoiler do nothing until it is shown, a link preview waits for
+  its spoiler, and previews, replies, search and notifications built by the app
+  show `▇▇▇` in its place. The message box keeps
   the `||` as text.
-- A formatting bar appears above the message box while text is selected:
+- A formatting bar appears below the message box while text is selected:
   spoiler, bold, italic, strikethrough, code, code block, quote, link and
   bulleted and numbered lists. Each button adds the formatting, or removes it
   when the selection already has it.

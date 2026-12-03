@@ -20,7 +20,7 @@ class PreviewTextTest {
     @Test
     fun spoilerNaoApareceNaPrevia() {
         assertEquals(listOf(EmojiPiece.Plain("oi ▇▇▇ fim")), pieces("oi ||o segredo todo|| fim"))
-        assertEquals(listOf(EmojiPiece.Plain("segredo **spoiler:** ▇▇▇")), pieces("segredo **spoiler:** escondido fim"))
+        assertEquals(listOf(EmojiPiece.Plain("segredo ▇▇▇")), pieces("segredo **spoiler:** escondido fim"))
     }
 
     @Test

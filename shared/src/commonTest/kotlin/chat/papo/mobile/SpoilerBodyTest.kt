@@ -122,9 +122,9 @@ class SpoilerBodyTest {
     }
 
     @Test
-    fun rotuloDaPonteDoDiscordMostraOTextoDoRotuloEEscondeOResto() {
+    fun rotuloDaPonteDoDiscordSomeEEscondeOResto() {
         val part = build("segredo **spoiler:** escondido fim").part()
-        assertEquals("segredo spoiler: escondido fim", part.text.text)
+        assertEquals("segredo escondido fim", part.text.text)
         val range = part.hidden.single()
         assertEquals("escondido fim", part.text.text.substring(range.start, range.end))
     }

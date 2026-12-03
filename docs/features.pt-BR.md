@@ -311,12 +311,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   sob um só nome.
 - Spoilers: texto entre `||`, como no Discord, ou tudo depois de um rótulo
   `spoiler:` (também `**spoiler:**`, que a ponte do Discord escreve) aparece como
-  uma barra até você tocar. Links e menções dentro não fazem nada enquanto ele
-  está escondido, e a prévia de um link espera o spoiler. Prévias, respostas,
-  busca e as notificações que o app monta mostram `▇▇▇` no lugar; um push que o
-  Android mostra sozinho, sem o app, mostra o que o servidor mandou. Outros
-  clientes do Papo podem mostrar os `||` como texto.
-- Formatação ao escrever: com um texto selecionado, uma barra acima do campo de
+  uma barra até você tocar; o rótulo em si não aparece, como no Discord. Links
+  e menções dentro não fazem nada enquanto ele está escondido, e a prévia de um
+  link espera o spoiler. Prévias, respostas, busca e as notificações que o app
+  monta mostram `▇▇▇` no lugar; um push que o Android mostra sozinho, sem o app,
+  mostra o que o servidor mandou. Outros clientes do Papo podem mostrar os `||`
+  como texto.
+- Formatação ao escrever: com um texto selecionado, uma barra abaixo do campo de
   mensagem põe ou tira spoiler, negrito, itálico, riscado, código, bloco de
   código, citação, link e lista com marcadores ou numerada. O campo sempre mostra
   o Markdown como texto.

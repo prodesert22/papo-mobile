@@ -146,32 +146,32 @@ class MarkdownSpoilerTest {
     // --- rótulo `spoiler:`
 
     @Test
-    fun rotuloNoComecoEscondeOResto() {
-        assertEquals(listOf(TextSpan("spoiler: "), TextSpan("o assassino é o mordomo", spoiler = 0)), p("spoiler: o assassino é o mordomo"))
+    fun rotuloNoComecoEscondeORestoESomeComoNoDiscord() {
+        assertEquals(listOf(TextSpan("o assassino é o mordomo", spoiler = 0)), p("spoiler: o assassino é o mordomo"))
     }
 
     @Test
     fun rotuloNaoDiferenciaMaiusculas() {
-        assertEquals(listOf(TextSpan("SPOILER: "), TextSpan("fim", spoiler = 0)), p("SPOILER: fim"))
-        assertEquals(listOf(TextSpan("Spoiler:\t"), TextSpan("fim", spoiler = 0)), p("Spoiler:\tfim"))
+        assertEquals(listOf(TextSpan("fim", spoiler = 0)), p("SPOILER: fim"))
+        assertEquals(listOf(TextSpan("fim", spoiler = 0)), p("Spoiler:\tfim"))
     }
 
     @Test
     fun rotuloDaPonteDoDiscordNoMeioDaMensagem() {
         assertEquals(
-            listOf(TextSpan("segredo "), TextSpan("spoiler:", bold = true), TextSpan(" "), TextSpan("escondido fim", spoiler = 0)),
+            listOf(TextSpan("segredo "), TextSpan("escondido fim", spoiler = 0)),
             p("segredo **spoiler:** escondido fim"),
         )
     }
 
     @Test
-    fun rotuloComOutrasEnfasesFicaComAEnfase() {
+    fun rotuloComOutrasEnfasesTambemSome() {
         assertEquals(
-            listOf(TextSpan("spoiler:", italic = true), TextSpan(" "), TextSpan("x", spoiler = 0)),
+            listOf(TextSpan("x", spoiler = 0)),
             p("*spoiler:* x"),
         )
         assertEquals(
-            listOf(TextSpan("a "), TextSpan("spoiler:", bold = true), TextSpan(" "), TextSpan("x", spoiler = 0)),
+            listOf(TextSpan("a "), TextSpan("x", spoiler = 0)),
             p("a __spoiler:__ x"),
         )
     }
@@ -179,7 +179,7 @@ class MarkdownSpoilerTest {
     @Test
     fun rotuloEscondeAteOFimDaMensagemIncluindoOutrasLinhas() {
         assertEquals(
-            listOf(TextSpan("antes "), TextSpan("spoiler:", bold = true), TextSpan(" "), TextSpan("um\ndois", spoiler = 0)),
+            listOf(TextSpan("antes "), TextSpan("um\ndois", spoiler = 0)),
             p("antes **spoiler:** um\ndois"),
         )
     }
@@ -189,7 +189,7 @@ class MarkdownSpoilerTest {
         val blocks = Markdown.blocks("**spoiler:** a\n- b")
         assertEquals(
             listOf(
-                MarkdownBlock.Paragraph(listOf(TextSpan("spoiler:", bold = true), TextSpan(" "), TextSpan("a", spoiler = 0))),
+                MarkdownBlock.Paragraph(listOf(TextSpan("a", spoiler = 0))),
                 MarkdownBlock.ListItem(0, "•", listOf(TextSpan("b", spoiler = 0))),
             ),
             blocks,
@@ -201,7 +201,8 @@ class MarkdownSpoilerTest {
         val blocks = Markdown.blocks("spoiler:\n- a\n- b")
         assertEquals(
             listOf(
-                MarkdownBlock.Paragraph(listOf(TextSpan("spoiler:"))),
+                // A linha do rótulo fica vazia: o spoiler abre nela, e o primeiro item continua item.
+                MarkdownBlock.Paragraph(emptyList()),
                 MarkdownBlock.ListItem(0, "•", listOf(TextSpan("a", spoiler = 0))),
                 MarkdownBlock.ListItem(0, "•", listOf(TextSpan("b", spoiler = 0))),
             ),
@@ -245,7 +246,7 @@ class MarkdownSpoilerTest {
     @Test
     fun rotuloDepoisDeUmSpoilerDeBarrasEscondeOResto() {
         assertEquals(
-            listOf(TextSpan("a", spoiler = 0), TextSpan(" spoiler: "), TextSpan("b", spoiler = 1)),
+            listOf(TextSpan("a", spoiler = 0), TextSpan(" "), TextSpan("b", spoiler = 1)),
             p("||a|| spoiler: b"),
         )
     }
@@ -253,7 +254,7 @@ class MarkdownSpoilerTest {
     @Test
     fun barrasDepoisDoRotuloFicamNoMesmoSpoiler() {
         assertEquals(
-            listOf(TextSpan("spoiler: "), TextSpan("a b c", spoiler = 0)),
+            listOf(TextSpan("a b c", spoiler = 0)),
             p("spoiler: a ||b|| c"),
         )
     }
@@ -261,7 +262,7 @@ class MarkdownSpoilerTest {
     @Test
     fun soOPrimeiroRotuloEscondeEOsOutrosSaoTextoDentroDele() {
         assertEquals(
-            listOf(TextSpan("spoiler: "), TextSpan("a spoiler: b", spoiler = 0)),
+            listOf(TextSpan("a spoiler: b", spoiler = 0)),
             p("spoiler: a spoiler: b"),
         )
     }
@@ -269,7 +270,7 @@ class MarkdownSpoilerTest {
     @Test
     fun rotuloEmCodigoNaoImpedeOSeguinte() {
         assertEquals(
-            listOf(TextSpan("spoiler:", code = true), TextSpan(" a "), TextSpan("spoiler:", bold = true), TextSpan(" "), TextSpan("b", spoiler = 0)),
+            listOf(TextSpan("spoiler:", code = true), TextSpan(" a "), TextSpan("b", spoiler = 0)),
             p("`spoiler:` a **spoiler:** b"),
         )
     }
@@ -307,9 +308,9 @@ class MarkdownSpoilerTest {
 
     @Test
     fun mascaraDoRotulo() {
-        assertEquals("spoiler: ▇▇▇", mask("spoiler: o final"))
-        assertEquals("segredo **spoiler:** ▇▇▇", mask("segredo **spoiler:** escondido fim"))
-        assertEquals("spoiler: ▇▇▇", mask("spoiler: a ||b|| c"))
+        assertEquals("▇▇▇", mask("spoiler: o final"))
+        assertEquals("segredo ▇▇▇", mask("segredo **spoiler:** escondido fim"))
+        assertEquals("▇▇▇", mask("spoiler: a ||b|| c"))
     }
 
     @Test
