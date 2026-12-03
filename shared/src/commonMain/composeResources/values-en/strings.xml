@@ -754,7 +754,6 @@
     <string name="double_tap_reply_hint">Like swiping the message aside</string>
     <string name="double_tap_copy_hint">Like Copy text in the message menu</string>
     <string name="double_tap_off">Nothing</string>
-    <string name="double_tap_emoji">Reaction emoji</string>
     <string name="double_tap_emoji_hint">%1$s · tap to choose another</string>
     <string name="double_tap_server_emoji">a server emoji</string>
     <string name="double_tap_all_servers">All servers</string>

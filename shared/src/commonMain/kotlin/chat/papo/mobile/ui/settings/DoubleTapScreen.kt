@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.settings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -33,7 +34,6 @@ import chat.papo.mobile.resources.double_tap_account_same
 import chat.papo.mobile.resources.double_tap_all_servers
 import chat.papo.mobile.resources.double_tap_body
 import chat.papo.mobile.resources.double_tap_copy_hint
-import chat.papo.mobile.resources.double_tap_emoji
 import chat.papo.mobile.resources.double_tap_emoji_body
 import chat.papo.mobile.resources.double_tap_emoji_hint
 import chat.papo.mobile.resources.double_tap_off
@@ -49,10 +49,14 @@ import org.jetbrains.compose.resources.stringResource
 /** O que o seletor aberto escolhe: o emoji de todos os servidores, ou o de uma conta. */
 private const val ALL_SERVERS = ""
 
+/** O recuo da escolha do emoji: o ícone fica embaixo do texto de "Reagir com", depois do botão de rádio. */
+private val ReactionIndent = 40.dp
+
 /**
  * O que o toque duplo numa mensagem faz: reagir com um emoji (👍 até a pessoa escolher outro), responder, copiar o texto ou
  * nada. A ação e o emoji de todos os servidores valem para o app, e esse emoji é um Unicode; cada conta aberta ([app]) pode ter
- * o seu, também um emoji do próprio servidor, guardado no banco dela. Escolher um emoji também escolhe reagir.
+ * o seu, também um emoji do próprio servidor, guardado no banco dela. A escolha dos emojis só aparece com reagir marcado, logo
+ * abaixo dele.
  */
 @Composable
 fun DoubleTapScreen(settings: DoubleTapSettings, app: AppSession, onBack: () -> Unit) {
@@ -79,24 +83,27 @@ fun DoubleTapScreen(settings: DoubleTapSettings, app: AppSession, onBack: () -> 
                     DoubleTapAction.React, DoubleTapAction.Off -> null
                 },
             ) { settings.setAction(action) }
-        }
-
-        SettingsSectionTitle(stringResource(Res.string.double_tap_emoji))
-        Text(
-            stringResource(Res.string.double_tap_emoji_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsPadding).padding(bottom = 4.dp),
-        )
-        SettingsItem(
-            Icons.Filled.EmojiEmotions,
-            stringResource(Res.string.double_tap_all_servers),
-            stringResource(Res.string.double_tap_emoji_hint, choice.emoji),
-            onClick = { picking = ALL_SERVERS },
-        )
-        for (account in accounts) {
-            val session = sessions[account.id] ?: continue
-            AccountEmojiItem(account, session, choice.emoji) { picking = account.id }
+            // A escolha do emoji fica logo abaixo de reagir, recuada até o texto da opção, e só com ela marcada.
+            if (action == DoubleTapAction.React && choice.action == DoubleTapAction.React) {
+                Column(Modifier.padding(start = ReactionIndent)) {
+                    Text(
+                        stringResource(Res.string.double_tap_emoji_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsPadding).padding(bottom = 4.dp),
+                    )
+                    SettingsItem(
+                        Icons.Filled.EmojiEmotions,
+                        stringResource(Res.string.double_tap_all_servers),
+                        stringResource(Res.string.double_tap_emoji_hint, choice.emoji),
+                        onClick = { picking = ALL_SERVERS },
+                    )
+                    for (account in accounts) {
+                        val session = sessions[account.id] ?: continue
+                        AccountEmojiItem(account, session, choice.emoji) { picking = account.id }
+                    }
+                }
+            }
         }
     }
 
