@@ -309,6 +309,23 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   para ver para onde vai cada link dela, e um link cujo texto esconde o endereço
   pergunta antes de abrir. Mensagens da mesma pessoa em até 10 minutos aparecem
   sob um só nome.
+- Spoilers: texto entre `||`, como no Discord, ou tudo depois de um rótulo
+  `spoiler:` (também `**spoiler:**`, que a ponte do Discord escreve) aparece como
+  uma barra até você tocar. Links e menções dentro não fazem nada enquanto ele
+  está escondido, e a prévia de um link espera o spoiler. Prévias, respostas,
+  busca e as notificações que o app monta mostram `▇▇▇` no lugar; um push que o
+  Android mostra sozinho, sem o app, mostra o que o servidor mandou. Outros
+  clientes do Papo podem mostrar os `||` como texto.
+- Formatação ao escrever: com um texto selecionado, uma barra acima do campo de
+  mensagem põe ou tira spoiler, negrito, itálico, riscado, código, bloco de
+  código, citação, link e lista com marcadores ou numerada. O campo sempre mostra
+  o Markdown como texto.
+- Anexos com spoiler: o olho num arquivo do campo de mensagem o marca como
+  spoiler, e os recebidos ficam cobertos até você tocar. Um arquivo cujo nome
+  começa com `SPOILER_`, a convenção do Discord, também conta como spoiler, e o
+  prefixo não aparece. Marcar precisa de um servidor que aceite
+  `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
+  `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e
   rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
@@ -335,6 +352,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   mensagem os emojis do servidor também aparecem como imagem, e o texto continua
   `:nome:`: é o que se envia, se guarda e se copia, e cada emoji conta como um
   caractere ao mover o cursor, apagar ou selecionar.
+- Emojis favoritos e ocultos: segure um emoji no seletor para adicioná-lo aos
+  favoritos ou tirá-lo de lá (estrela) e para ocultá-lo ou mostrá-lo.
+  "Favoritos" fica logo acima de "Usados recentemente", e cada favorito leva uma
+  pequena estrela amarela, também na sua própria categoria. Os ocultos saem de
+  todas as categorias e das reações rápidas e ficam em "Ocultos", no fim; a busca
+  pelo nome ainda os encontra. As duas listas ficam no celular, por conta, e não
+  são sincronizadas com o servidor nem com outros aparelhos.
 
 ## Pessoas
 

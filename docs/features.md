@@ -310,6 +310,22 @@ release notes in [releases/](../releases/) describe each version's changes.
   `www.` included), typing indicators and presence. Hold a message to see where
   each of its links goes, and a link whose text hides its address asks before
   opening. Messages from the same person within 10 minutes show under one name.
+- Spoilers: text between `||`, as in Discord, or everything after a `spoiler:`
+  label (also `**spoiler:**`, which the Discord bridge writes) shows as a bar
+  until you tap it. Links and mentions inside do nothing while it is hidden, and
+  a link preview waits for its spoiler. Previews, replies, search and the
+  notifications the app builds show `▇▇▇` instead; a push that Android shows by
+  itself, without the app, shows what the server sent. Other Papo clients may
+  show the `||` as text.
+- Formatting while writing: with text selected, a bar above the message box
+  adds or removes spoiler, bold, italic, strikethrough, code, code block, quote,
+  link and bulleted or numbered list. The box always shows the Markdown as text.
+- Spoiler attachments: the eye on a file in the message box marks it as a
+  spoiler, and received ones stay covered until you tap them. A file whose name
+  starts with `SPOILER_`, Discord's convention, counts as a spoiler too, and the
+  prefix is not shown. Marking needs a server that accepts
+  `spoiler_attachments`; on an older one the file still goes with the
+  `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields
   and footer. GIF links from Tenor, GIPHY and KLIPY move in the message.
 - A viewer for a message's images, GIFs and videos, and the images of its link
@@ -335,6 +351,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   the message box the server's emoji show as images too, and the text stays
   `:name:`: that is what is sent, saved and copied, and each emoji counts as one
   character when you move the cursor, delete or select.
+- Favorite and hidden emoji: hold an emoji in the picker to add it to or remove
+  it from the favorites (star) and to hide or show it. "Favoritos" sits right
+  above "Usados recentemente", and every favorite carries a small yellow star,
+  in its own category too. Hidden emoji leave every category and the quick
+  reactions and are kept in "Ocultos", at the end; a search by name still finds
+  them. Both lists stay on the phone, per account, and are not synchronized
+  with the server or other devices.
 
 ## People
 
