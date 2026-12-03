@@ -4,15 +4,19 @@
   picture too, as in Discord: above the text when expanded, and small on the
   right when collapsed. Before, only messages without text showed it.
 
+## Changes
+
+- With the app lock on and the app locked, push notifications show the server
+  and channel names, the author's display name and picture and the server's
+  picture from what the server sends in the push, also for people and webhooks
+  that never appeared in a notification before. This needs a Papo server with
+  `PUBLIC_URL` set; with other servers, or with pushes set to hide the content,
+  a push stays as the server sent it while the app is locked. The app no longer
+  keeps names or pictures of people on the device for this: only your accounts'
+  server addresses, users and server pictures, encrypted.
+
 ## Fixes
 
 - Push notifications shown with the app closed or in the background now show the
   picture of who wrote when their name in the app is the same as in the push: people
   without a nickname, and webhooks. Android kept the initial it had drawn first.
-- With a session open, a push that does not say who wrote (servers that do not
-  send it, channels notifying every message) now shows the author's picture: the
-  app reads the message to find them.
-- With the app locked, pushes from people the Discord bridge posts (one webhook
-  per person in each channel, all with the same name) kept their picture only
-  until the same person wrote in a second channel; after that they showed the
-  initial. The app now tells them apart by the channel.

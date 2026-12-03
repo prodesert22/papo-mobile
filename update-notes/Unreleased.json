@@ -1,14 +1,17 @@
 {
   "pt": [
     "Notificações de mensagens com texto e foto mostram a foto também, como no Discord",
-    "Notificações de push com o app fechado agora mostram a foto de quem escreveu, também de webhooks"
+    "Notificações de push com o app fechado agora mostram a foto de quem escreveu, também de webhooks",
+    "Com o app bloqueado, as notificações mostram servidor, canal, nome e foto de quem escreveu (precisa do servidor atualizado)"
   ],
   "en": [
     "Notifications of messages with text and a photo show the photo too, as in Discord",
-    "Push notifications with the app closed now show the picture of who wrote, webhooks included"
+    "Push notifications with the app closed now show the picture of who wrote, webhooks included",
+    "With the app locked, notifications show the server, channel, name and picture of who wrote (needs an updated server)"
   ],
   "es": [
     "Las notificaciones de mensajes con texto y foto muestran también la foto, como en Discord",
-    "Las notificaciones push con la app cerrada ahora muestran la foto de quien escribió, también de webhooks"
+    "Las notificaciones push con la app cerrada ahora muestran la foto de quien escribió, también de webhooks",
+    "Con la app bloqueada, las notificaciones muestran servidor, canal, nombre y foto de quien escribió (requiere servidor actualizado)"
   ]
 }

@@ -27,12 +27,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * O arquivo do cache das notificações (`NotificationCache`), cifrado com AES-256-GCM por uma chave própria do Android Keystore.
+ * O arquivo do índice das contas para as notificações (`NotificationAccountIndex`), cifrado com AES-256-GCM por uma chave própria do Android Keystore.
  *
  * Exceção às regras 7 e 8, por decisão do mantenedor: a chave **não exige a digital** ([KeyGenParameterSpec.Builder.setUserAuthenticationRequired]
- * fica desligado), para um push com o app bloqueado, sem sessão e sem a chave mestra, poder ler nomes e fotos. O que a protege é o
+ * fica desligado), para um push com o app bloqueado, sem sessão e sem a chave mestra, poder achar a conta e o ícone do servidor. O que a protege é o
  * Keystore (a chave não sai dele; o arquivo sozinho não abre) e [requireUnlockedDevice]: com a tela do aparelho trancada por
- * PIN, padrão ou digital o Keystore recusa a chave, e o cache fica sem leitura nem escrita até o aparelho ser destrancado, como
+ * PIN, padrão ou digital o Keystore recusa a chave, e o índice fica sem leitura nem escrita até o aparelho ser destrancado, como
  * os demais dados do app. A chave mestra, os bancos e o cache de mídia continuam atrás da digital.
  *
  * Um arquivo só (`files/<nome>.bin`, no diretório privado do app): `versão (1) | nonce (12) | texto cifrado e etiqueta`, com a versão
@@ -49,8 +49,8 @@ import javax.crypto.spec.GCMParameterSpec
 class AndroidNotificationCacheStore(
     private val context: Context,
     name: String = "notification-cache",
-    // Desligado por decisão do mantenedor: o push chega quase sempre com a tela do aparelho trancada, e o cache só guarda
-    // o que a notificação já mostra na tela de bloqueio. O arquivo fica no armazenamento que só abre depois do primeiro
+    // Desligado por decisão do mantenedor: o push chega quase sempre com a tela do aparelho trancada, e o índice só guarda
+    // as contas e o ícone do servidor que a notificação já mostra na tela de bloqueio. O arquivo fica no armazenamento que só abre depois do primeiro
     // desbloqueio desde que o aparelho ligou.
     private val requireUnlockedDevice: Boolean = false,
 ) : NotificationCacheStore {
@@ -124,8 +124,8 @@ class AndroidNotificationCacheStore(
     private fun existingKey(): SecretKey? = keyStore.getKey(alias, null) as? SecretKey
 
     /**
-     * A chave do cache: AES-256, sem autenticação do usuário. Não pede StrongBox: ele é lento para um arquivo de até uns
-     * 1,5 MB lido a cada push, e o que ele acrescenta (proteção contra o sistema comprometido) não muda o que esta chave promete.
+     * A chave do índice: AES-256, sem autenticação do usuário. Não pede StrongBox: ele é lento para um arquivo lido a cada
+     * push, e o que ele acrescenta (proteção contra o sistema comprometido) não muda o que esta chave promete.
      */
     private fun generateKey(): SecretKey {
         val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -155,7 +155,7 @@ class AndroidNotificationCacheStore(
 }
 
 /**
- * Reduz a imagem de quem escreve para o cache das notificações: lado maior de [SIZE_PX] px, WebP com perda. Decodifica já no
+ * Reduz o ícone do servidor que o índice das notificações guarda e a foto de quem escreveu um push sem sessão: lado maior de [SIZE_PX] px, WebP com perda. Decodifica já no
  * tamanho final (a imagem inteira nunca existe na memória) e só em memória; o resultado tem uns poucos KB.
  */
 class AndroidAvatarShrinker : AvatarShrinker {

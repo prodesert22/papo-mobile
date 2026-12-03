@@ -4,7 +4,8 @@ import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.MentionTotal
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
-import chat.papo.mobile.chat.NotificationMemory
+import chat.papo.mobile.chat.IndexedAccountInput
+import chat.papo.mobile.chat.NotificationAccounts
 import chat.papo.mobile.chat.SystemNotifications
 import chat.papo.mobile.chat.totalOf
 import chat.papo.mobile.core.AppDispatchers
@@ -86,8 +87,11 @@ class AccountManager(
     private val pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
     /** Diagnóstico do tempo real e da renovação da sessão; nulo onde a plataforma não tem um. */
     private val realtimeLog: DiagnosticLog? = null,
-    /** O cache das notificações, que um push sem sessão lê; cada conta o enche e, ao sair, é esquecida nele. Nulo onde a plataforma não tem. */
-    private val memory: NotificationMemory? = null,
+    /**
+     * O índice das contas que um push sem sessão lê (ver [chat.papo.mobile.chat.NotificationAccountIndex]): recebe a lista de
+     * contas depois de [load] e a cada mudança, e esquece a que sai. Nulo onde a plataforma não tem.
+     */
+    private val index: NotificationAccounts? = null,
     /** O cliente das imagens de avatar de CDNs fora do servidor, um só do app (o dono o fecha); nulo nos testes, e então essas imagens não são buscadas. */
     private val externalAvatarClient: ExternalAvatarClient? = null,
 ) {
@@ -153,6 +157,31 @@ class AccountManager(
         stored.filter { it.first.signedOut }.forEach { (account, _) -> forgetLocalData(account.id) }
         if (stored.none { it.first.id == _activeId.value }) select(stored.firstOrNull()?.first?.id)
         _loaded.value = true
+        syncIndex()
+    }
+
+    private var indexing = false
+
+    /**
+     * Leva ao índice das notificações as contas do registro (as de que a pessoa não saiu), agora e a cada mudança, sem pedido
+     * novo: o endereço do servidor, o id e o `@usuário` e o ícone que o registro já tem. Uma vez por gerenciador.
+     */
+    private fun syncIndex() {
+        val index = index ?: return
+        if (indexing) return
+        indexing = true
+        scope.launch {
+            store.observe().collect { all ->
+                val inputs = all.filterNot { it.signedOut }.map { IndexedAccountInput(it.id, it.server.value, it.userId, it.username, it.serverIcon) }
+                try {
+                    index.sync(inputs)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // O índice é um extra e a plataforma pode falhar; nada disto vai para o registro (regra 5).
+                }
+            }
+        }
     }
 
     fun select(accountId: String?) {
@@ -334,16 +363,16 @@ class AccountManager(
         }
     }
 
-    /** Apaga o que a conta [accountId] guardou no aparelho: o banco, a mídia e o que o cache das notificações sabe dela. */
+    /** Apaga o que a conta [accountId] guardou no aparelho: o banco, a mídia e a linha dela no índice das notificações. */
     private suspend fun forgetLocalData(accountId: String) {
         withContext(dispatchers.io) { deleteLocalData(accountId) }
-        // O cache das notificações também guarda nomes e fotos desta conta; uma falha dele não impede o resto da saída.
+        // O índice das notificações também guarda esta conta; uma falha dele não impede o resto da saída.
         try {
-            memory?.forgetAccount(accountId)
+            index?.forgetAccount(accountId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // o cache já se apaga sozinho se não abre
+            // o índice já se apaga sozinho se não abre
         }
     }
 
@@ -370,7 +399,7 @@ class AccountManager(
         val session = AccountSession(
             account.id, account.userId, client, sessionScope, openResources(account.id), dispatchers.io, dispatchers.background, posterExtractor,
             notifications, accountLabel = { notificationLabel(account) }, accountInfo = { notificationAccount(account) },
-            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log, memory = memory,
+            pushTokens = pushTokens, pushSuspended = pushSuspended.value, realtimeLog = log,
             externalAvatarClient = externalAvatarClient,
         )
         if (foreground) session.start()
@@ -396,7 +425,6 @@ class AccountManager(
             username = current.username,
             // A conta de que a pessoa saiu fica na lista, mas não notifica: não conta.
             multipleAccounts = all.count { !it.signedOut } > 1,
-            serverUrl = current.server.value,
         )
     }
 

@@ -491,11 +491,13 @@ class AndroidSystemNotifier(
                 largeIcon = largeIcon?.let { android.graphics.drawable.Icon.createWithBitmap(it) },
             )
             val me = Person.Builder().setName(detail.selfName).setKey(SELF_KEY).build()
-            val shortcut = publishShortcut(detail.accountId, push.channelId, detail.heading, largeIcon, visible)
+            // Sem a conta (um push sem sessão que o índice não acha) não há atalho novo: vale o que uma notificação anterior publicou.
+            val shortcut = detail.accountId?.let { publishShortcut(it, push.channelId, detail.heading, largeIcon, visible) }
+                ?: withContext(Dispatchers.Default) { shortcuts.ofConversation(push.channelId) }
             manager.notify(push.tag, PUSH_NOTIFICATION_ID, pushNotification(push, variant, visible, lines, me, header, shortcut, alert = false))
             NotificationImages.store.retain(push.tag, lines.filter { it.hasImage }.map { it.id })
         }
-        shortcuts.hideFromLauncher(detail.accountId, push.channelId)
+        detail.accountId?.let { shortcuts.hideFromLauncher(it, push.channelId) }
     }
 
     /**

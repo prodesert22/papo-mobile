@@ -494,19 +494,17 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   novo, na mesma notificação que ele monta: título "Servidor #canal", a foto do
   servidor e o nome e a foto de quem escreveu cada linha, para pessoas e
   webhooks. Com o bloqueio do app ligado e o app bloqueado ele não consegue ler
-  a conta, então usa um pequeno cache cifrado do que as notificações já
-  mostraram (nomes do servidor e dos canais, o endereço do servidor, nomes de
-  exibição e fotos de até 40 autores recentes), que abre sem a digital: o push
-  ganha o mesmo visual para quem já apareceu numa notificação, e fica com o
-  texto do servidor (nome de usuário e mensagem) e uma inicial para os demais.
-  Quando o servidor diz no push quem escreveu, ou numa conversa direta, e o
-  cache ainda não tem a foto dessa pessoa ou desse webhook, o app busca a foto
-  pública dela no servidor (a mesma que qualquer um abre, sem a sua sessão) ou
-  num site de avatares permitido, e a guarda no cache: um webhook novo aparece
-  com a foto desde o primeiro push. Um push que só diz o nome do autor é achado
-  por esse nome; quando vários webhooks o têm, como a ponte do Discord faz com
-  um webhook por pessoa em cada canal, decide o canal do push. Ocultar o conteúdo das notificações desliga
-  e apaga o cache. Uma mensagem sem texto diz o que ela
+  a conta: um servidor com `PUBLIC_URL` manda no push os nomes do servidor, do
+  canal e de quem escreveu e o endereço da foto pública do autor, e o app monta
+  a mesma notificação com isso, com a foto do servidor tirada de um pequeno
+  índice cifrado das suas contas (endereço do servidor, o seu usuário e a foto
+  do servidor, nada de conversas ou pessoas), que abre sem a digital. A foto
+  de quem escreveu é buscada sem a sua sessão, só nos endereços de foto do
+  próprio servidor para o mesmo autor (um servidor `http` só se for de uma das
+  suas contas) ou num site de avatares permitido, e fica só na memória. Um
+  servidor sem `PUBLIC_URL`, ou com o push escondendo o conteúdo, deixa o push
+  como o servidor mandou. Ocultar o conteúdo das notificações desliga
+  e apaga o índice. Uma mensagem sem texto diz o que ela
   traz ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 nome do arquivo", "📷 3
   fotos" ou o título do embed). Uma foto, GIF ou vídeo mostra a imagem na
   notificação: no lugar do rótulo quando a mensagem não tem texto, e acima do

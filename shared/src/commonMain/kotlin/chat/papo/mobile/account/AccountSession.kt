@@ -29,10 +29,8 @@ import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.readableChannels
 import chat.papo.mobile.chat.toItem
 import chat.papo.mobile.chat.NotificationAccountInfo
-import chat.papo.mobile.chat.NotificationCacheFeeder
 import chat.papo.mobile.chat.NotificationDispatcher
 import chat.papo.mobile.chat.NotificationInbox
-import chat.papo.mobile.chat.NotificationMemory
 import chat.papo.mobile.chat.NotificationPrefs
 import chat.papo.mobile.chat.ProfileCache
 import chat.papo.mobile.chat.RecentEmojis
@@ -108,8 +106,6 @@ class AccountSession(
     pushSuspended: Boolean = false,
     /** Diagnóstico do tempo real desta conta; nulo onde a plataforma não tem um. */
     realtimeLog: DiagnosticLog? = null,
-    /** O cache das notificações, que um push sem sessão lê (ver [NotificationCache]); nulo onde a plataforma não tem. */
-    memory: NotificationMemory? = null,
     /**
      * O cliente das imagens de avatar de CDNs fora do servidor (um só do app, de quem é o dono); nulo onde não há, e então esses
      * autores ficam com as iniciais.
@@ -276,7 +272,6 @@ class AccountSession(
         override fun channel(id: String): Channel? = readableChannels(chat.channels.value, chat.access.value, userId).firstOrNull { it.id == id }
         override fun dm(id: String): Dm? = chat.dms.value.firstOrNull { it.id == id }
         override fun userName(id: String): String? = chat.users.value[id]?.displayName
-        override fun username(id: String): String? = chat.users.value[id]?.username
     }
 
     /**
@@ -325,29 +320,10 @@ class AccountSession(
             notifier = system.notifier,
             texts = system.texts,
             scope = scope,
-            memory = memory,
             thumbnails = attachmentThumbnails,
         )
     }
 
-    /**
-     * Deixa no cache das notificações o que a conta já tem na memória (canais, conversas diretas e as pessoas delas), para um push
-     * sem sessão sair com nome e foto. Não pede nada à rede: as imagens são as que o cache de mídia já tinha.
-     */
-    private val cacheFeeder = if (notifications != null && memory != null) {
-        NotificationCacheFeeder(
-            accountId = accountId,
-            info = accountInfo,
-            memory = memory,
-            channels = combine(chat.channels, chat.access) { list, access -> readableChannels(list, access, userId) },
-            dms = chat.dms,
-            users = chat.users,
-            peekAvatar = { user -> media.peek(avatarMediaName(user.id, user.avatarVersion)) },
-            scope = scope,
-        )
-    } else {
-        null
-    }
     /** Quem atende "Marcar como lida" e "Responder" das notificações desta conta; nulo onde a plataforma não notifica. */
     val notificationActions: AccountNotificationActions? get() = dispatcher
     /** O registro do aparelho para push no servidor desta conta; só existe se a plataforma tem push. */
@@ -381,7 +357,6 @@ class AccountSession(
             started = true
             // Antes do WebSocket: o primeiro evento não pode passar sem quem o escute.
             dispatcher?.start()
-            cacheFeeder?.start()
             emojis.follow(ws.events)
             chat.start()
             blocks.start()

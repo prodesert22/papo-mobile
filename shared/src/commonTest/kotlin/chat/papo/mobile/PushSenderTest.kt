@@ -11,7 +11,6 @@ import chat.papo.mobile.chat.Dm
 import chat.papo.mobile.chat.InboxPushSender
 import chat.papo.mobile.chat.InboxState
 import chat.papo.mobile.chat.InboxView
-import chat.papo.mobile.chat.MessageAuthor
 import chat.papo.mobile.chat.MessageParts
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
@@ -674,37 +673,27 @@ class PushSenderTest {
     }
 
     @Test
-    fun semLinhaNemAutorNoPushOAutorVemDaMensagem() = runTest {
-        // Um servidor sem `webhook_id` no push e um canal em "todas" (sem linha na caixa): é a mensagem que diz quem escreveu.
-        val webhook = "1a2b3c4d-6666-4666-8666-666666666664"
-        val url = "https://cdn.discordapp.com/avatars/1/abc.png"
-        val account = FakeAccount(rows = emptyMap(), avatars = FakeAvatars().apply { externals[url] = byteArrayOf(7) }).apply {
-            parts = MessageParts("Teste", emptyList(), emptyList(), MessageAuthor(null, webhook, "ProDesert22", url))
-        }
+    fun semLinhaNaCaixaONomeVemDaContaOuDoPush() = runTest {
+        val account = FakeAccount(rows = emptyMap()).apply { names = mapOf(ana to "Ana Clara") }
         val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
 
-        val detail = assertNotNull(resolver.detail(push.copy(title = "ProDesert22", body = "ProDesert22: Teste", notificationId = null)))
+        val conhecida = assertNotNull(resolver.detail(push.copy(notificationId = null, authorId = ana, authorName = "Ana do Push")))
+        assertEquals("Ana Clara", conhecida.line.author)
 
-        assertEquals(NotificationAvatar(byteArrayOf(7)), detail.line.avatar)
-        assertEquals("w:$webhook/ProDesert22", detail.line.authorKey)
-        assertEquals("ProDesert22", detail.line.author)
-        assertEquals(listOf("external:$url"), account.avatars.requests)
-        assertEquals(listOf(mensagem), account.partsRequests)
+        val outra = "2f2f2f2f-9999-4999-8999-999999999999"
+        val desconhecida = assertNotNull(resolver.detail(push.copy(notificationId = null, authorId = outra, authorName = "Bia do Push")))
+        assertEquals("Bia do Push", desconhecida.line.author)
     }
 
     @Test
-    fun semLinhaNemAutorNoPushOUsuarioDaMensagemTemAFotoENomeDele() = runTest {
-        val account = FakeAccount(rows = emptyMap()).apply {
-            parts = MessageParts("oi", emptyList(), emptyList(), MessageAuthor(ana, null, null, null))
-            names = mapOf(ana to "Ana Clara")
-        }
+    fun semLinhaNemAutorNoPushNaoPedeAMensagemParaAcharQuemEscreveu() = runTest {
+        val account = FakeAccount(rows = emptyMap())
         val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
 
         val detail = assertNotNull(resolver.detail(push.copy(notificationId = null)))
 
-        assertEquals(NotificationAvatar(imagem), detail.line.avatar)
-        assertEquals("u:$ana", detail.line.authorKey)
-        assertEquals("Ana Clara", detail.line.author)
+        assertEquals(emptyList(), account.partsRequests)
+        assertNull(detail.line.avatar)
     }
 
     @Test

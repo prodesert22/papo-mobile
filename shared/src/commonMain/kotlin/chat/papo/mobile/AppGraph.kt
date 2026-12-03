@@ -20,7 +20,7 @@ import chat.papo.mobile.chat.CountedLabel
 import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.NAME_MARK
 import chat.papo.mobile.chat.NotificationAction
-import chat.papo.mobile.chat.NotificationCache
+import chat.papo.mobile.chat.NotificationAccountIndex
 import chat.papo.mobile.chat.NotificationCacheStore
 import chat.papo.mobile.chat.NotificationActionRunner
 import chat.papo.mobile.chat.NotificationActionSink
@@ -31,6 +31,7 @@ import chat.papo.mobile.chat.NotificationTexts
 import chat.papo.mobile.chat.ShareRequests
 import chat.papo.mobile.chat.PermissionSnapshot
 import chat.papo.mobile.chat.PushAuthorAvatars
+import chat.papo.mobile.chat.PushWithoutSession
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.PushSenderAccounts
@@ -187,11 +188,12 @@ class PlatformDeps(
     /** A isenção da otimização de bateria, que a tela da opção oferece; null onde a plataforma não tem. */
     val batteryExemption: BatteryExemption? = null,
     /**
-     * Onde o cache das notificações se guarda, cifrado com uma chave que não exige a digital (exceção às regras 7 e 8, ver
-     * [NotificationCache]); null onde a plataforma não tem, e então um push com o app bloqueado fica como chegou. Vale junto com [avatarShrinker].
+     * Onde o índice das contas para as notificações se guarda, cifrado com uma chave que não exige a digital (exceção às regras 7
+     * e 8, ver [NotificationAccountIndex]); null onde a plataforma não tem, e então um push com o app bloqueado fica como chegou.
+     * Vale junto com [avatarShrinker].
      */
     val notificationCacheStore: NotificationCacheStore? = null,
-    /** Reduz as imagens que o cache das notificações guarda; null junto com [notificationCacheStore]. */
+    /** Reduz o ícone que o índice guarda e as fotos de um push sem sessão; null junto com [notificationCacheStore]. */
     val avatarShrinker: AvatarShrinker? = null,
     /** Instala uma versão nova do app; null onde a plataforma não deixa, e então o aviso de versão nova não aparece. */
     val updateInstaller: UpdateInstaller? = null,
@@ -216,7 +218,7 @@ private suspend fun callNoticeTexts() = CallNoticeTexts(
     hangup = getString(Res.string.call_hangup),
 )
 
-/** Os textos que a decisão de notificar escreve sozinha, de `strings.xml`: a plataforma e o cache das notificações não têm texto de interface (regra 10). */
+/** Os textos que a decisão de notificar escreve sozinha, de `strings.xml`: a plataforma e o push sem sessão não têm texto de interface (regra 10). */
 private suspend fun notificationTexts() = NotificationTexts(
     attachment = getString(Res.string.notif_system_attachment),
     unknownUser = getString(Res.string.notif_system_unknown_user),
@@ -362,21 +364,24 @@ class AppGraph(private val platform: PlatformDeps) {
 
     /**
      * A imagem pública de quem escreveu um push com o app bloqueado, sem sessão: pelo [externalAvatars], sem cookie, no ritmo de
-     * cada servidor e sem repetir por um tempo a busca que não trouxe nada (ver [PushAuthorAvatars]).
+     * cada servidor, sem repetir por um tempo a busca que não trouxe nada e só na memória (ver [PushAuthorAvatars]). Só existe
+     * onde a plataforma reduz imagens.
      */
-    private val pushAuthorAvatars = PushAuthorAvatars(externalAvatars::fetchServerAvatar)
+    private val pushAuthorAvatars: PushAuthorAvatars? = platform.avatarShrinker?.let { shrinker ->
+        PushAuthorAvatars(fetch = externalAvatars::fetchPushAvatar, shrink = shrinker::shrink)
+    }
 
     /** O tema global; nas preferências, para a tela de bloqueio já usá-lo. */
     val theme = AppThemeStore(platform.prefs)
 
     /**
-     * O cache das notificações: o que um push precisa para sair com nome e foto com o app bloqueado, sem sessão (exceção às regras 7 e
-     * 8, ver [NotificationCache]). Só existe onde a plataforma o guarda, e só é enchido e lido com permissão de notificar, push no
-     * aparelho e o conteúdo das notificações à mostra; esconder o conteúdo o apaga.
+     * O índice das contas para as notificações: a conta e o ícone do servidor de um push com o app bloqueado, sem sessão (exceção
+     * às regras 7 e 8, ver [NotificationAccountIndex]). Só existe onde a plataforma o guarda, e só é enchido e lido com permissão de
+     * notificar, push no aparelho e o conteúdo das notificações à mostra; esconder o conteúdo o apaga.
      */
-    private val notificationCache: NotificationCache? = platform.notificationCacheStore?.let { store ->
+    private val notificationCache: NotificationAccountIndex? = platform.notificationCacheStore?.let { store ->
         platform.avatarShrinker?.let { shrinker ->
-            NotificationCache(
+            NotificationAccountIndex(
                 store = store,
                 shrinker = shrinker,
                 io = platform.dispatchers.io,
@@ -384,9 +389,13 @@ class AppGraph(private val platform: PlatformDeps) {
                     platform.notifier?.isPermissionGranted() == true && platform.pushTokens?.available == true &&
                         !platform.notificationPrivacy.content.value.genericAlways
                 },
-                nowMillis = { Clock.System.now().toEpochMilliseconds() },
             )
         }
+    }
+
+    /** O push com o app bloqueado, sem sessão: refeito só com o que ele traz, o índice das contas e a foto pública de quem escreveu. */
+    private val pushWithoutSession: PushWithoutSession? = notificationCache?.let { index ->
+        pushAuthorAvatars?.let { avatars -> PushWithoutSession(index, avatars, ::notificationTexts) }
     }
 
     val lock = AppLock(
@@ -396,7 +405,7 @@ class AppGraph(private val platform: PlatformDeps) {
         wiper = {
             platform.databases.deleteAll()
             MediaCache.deleteDirectory(platform.mediaDirectory)
-            // Também a chave mestra invalidada: o cache das notificações não depende dela, mas tem nomes e fotos das contas.
+            // Também a chave mestra invalidada: o índice das notificações não depende dela, mas tem as contas e os ícones dos servidores.
             notificationCache?.wipeNow() ?: platform.notificationCacheStore?.delete()
             // E os atalhos das conversas, que o sistema guarda fora do app.
             platform.notifier?.forgetConversations()
@@ -465,7 +474,7 @@ class AppGraph(private val platform: PlatformDeps) {
     private var visible = false
 
     init {
-        // Esconder o conteúdo das notificações apaga o cache delas (e, enquanto estiver escondido, nada o enche): a escolha vale também para o que fica guardado.
+        // Esconder o conteúdo das notificações apaga o índice delas (e, enquanto estiver escondido, nada o enche): a escolha vale também para o que fica guardado.
         notificationCache?.let { cache ->
             scope.launch {
                 platform.notificationPrivacy.content.collect { if (it.genericAlways) cache.wipe() }
@@ -655,9 +664,8 @@ class AppGraph(private val platform: PlatformDeps) {
         scope = scope,
         // A escolha de privacidade e a permissão são lidas a cada push: a notificação escondida não ganha nome nem foto de ninguém.
         enabled = { platform.notifier?.isPermissionGranted() == true && !platform.notificationPrivacy.content.value.genericAlways },
-        memory = notificationCache,
-        // Sem nenhuma sessão ao alcance (o app bloqueado), só o cache das notificações sabe algo da conversa.
-        withoutSession = notificationCache?.let { cache -> { push -> cache.detailOf(push, notificationTexts(), pushAuthorAvatars) } },
+        // Sem nenhuma sessão ao alcance (o app bloqueado), o push se refaz com o que ele traz.
+        withoutSession = pushWithoutSession?.let { it::detailOf },
         images = { platform.notifier?.imagesAllowed() == true },
     )
 
@@ -720,7 +728,7 @@ class AppGraph(private val platform: PlatformDeps) {
             // Com as notificações em segundo plano o app avisa sozinho: o push do servidor dobraria cada aviso.
             pushSuspended = background?.enabled ?: NeverSuspended,
             realtimeLog = platform.realtimeLog,
-            memory = notificationCache,
+            index = notificationCache,
             externalAvatarClient = externalAvatars,
         )
         accounts.load()
