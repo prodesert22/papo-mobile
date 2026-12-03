@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +32,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -63,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -79,6 +88,9 @@ import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.action_retry
+import chat.papo.mobile.resources.emoji_favorite_add
+import chat.papo.mobile.resources.emoji_favorite_remove
+import chat.papo.mobile.resources.emoji_favorite_state
 import chat.papo.mobile.resources.emoji_group_activities
 import chat.papo.mobile.resources.emoji_group_animals
 import chat.papo.mobile.resources.emoji_group_flags
@@ -88,15 +100,21 @@ import chat.papo.mobile.resources.emoji_group_people
 import chat.papo.mobile.resources.emoji_group_smileys
 import chat.papo.mobile.resources.emoji_group_symbols
 import chat.papo.mobile.resources.emoji_group_travel
+import chat.papo.mobile.resources.emoji_hide
 import chat.papo.mobile.resources.emoji_none
+import chat.papo.mobile.resources.emoji_options
 import chat.papo.mobile.resources.emoji_search
 import chat.papo.mobile.resources.emoji_search_clear
+import chat.papo.mobile.resources.emoji_section_favorites
+import chat.papo.mobile.resources.emoji_section_hidden
 import chat.papo.mobile.resources.emoji_section_recent
 import chat.papo.mobile.resources.emoji_section_results
 import chat.papo.mobile.resources.emoji_section_results_server
 import chat.papo.mobile.resources.emoji_section_server
 import chat.papo.mobile.resources.emoji_server_failed
+import chat.papo.mobile.resources.emoji_unhide
 import chat.papo.mobile.ui.components.LocalPlatformUi
+import chat.papo.mobile.ui.components.PapoAnchoredMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -123,6 +141,8 @@ fun rememberDrawableEmojis(): UnicodeEmojiCatalog? {
 }
 
 private fun sectionTitle(section: PickerSection): StringResource = when (section) {
+    PickerSection.Favorites -> Res.string.emoji_section_favorites
+    PickerSection.Hidden -> Res.string.emoji_section_hidden
     PickerSection.Recent -> Res.string.emoji_section_recent
     PickerSection.Server -> Res.string.emoji_section_server
     PickerSection.ServerResults -> Res.string.emoji_section_results_server
@@ -138,7 +158,7 @@ private fun sectionTitle(section: PickerSection): StringResource = when (section
     PickerSection.Flags -> Res.string.emoji_group_flags
 }
 
-/** Um emoji representando o grupo na faixa de atalhos; recentes e servidor usam ícone. */
+/** Um emoji representando o grupo na faixa de atalhos; favoritos, recentes, servidor e ocultos usam ícone. */
 private fun sectionGlyph(section: PickerSection): String? = when (section) {
     PickerSection.Smileys -> "😀"
     PickerSection.People -> "👋"
@@ -198,6 +218,7 @@ fun EmojiPickerContent(
     val unicode = rememberDrawableEmojis()
     val server by session.emojis.state.collectAsStateWithLifecycle()
     val recents by session.recentEmojis.items.collectAsStateWithLifecycle()
+    val marks by session.emojiMarks.marks.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -205,9 +226,9 @@ fun EmojiPickerContent(
 
     // Montar ~2400 células e buscar em 1900 emojis não é trabalho para a thread da tela.
     // Enquanto a primeira montagem não chega, a grade mostra só lugares reservados.
-    val cells by produceState<List<PickerCell>?>(null, query, unicode, server, recents) {
+    val cells by produceState<List<PickerCell>?>(null, query, unicode, server, recents, marks) {
         val catalog = unicode ?: return@produceState
-        val built = withContext(Dispatchers.Default) { EmojiPickerModel.cells(query, catalog, server, recents) }
+        val built = withContext(Dispatchers.Default) { EmojiPickerModel.cells(query, catalog, server, recents, marks) }
         if (built != value) value = built
     }
 
@@ -278,8 +299,10 @@ fun EmojiPickerContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             when (section) {
+                                PickerSection.Favorites -> Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(22.dp))
                                 PickerSection.Recent -> Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(22.dp))
                                 PickerSection.Server -> Icon(Icons.Filled.Cloud, contentDescription = null, modifier = Modifier.size(22.dp))
+                                PickerSection.Hidden -> Icon(Icons.Filled.VisibilityOff, contentDescription = null, modifier = Modifier.size(22.dp))
                                 else -> Text(sectionGlyph(section).orEmpty(), fontSize = 20.sp)
                             }
                         }
@@ -320,6 +343,10 @@ private fun EmojiGrid(
     // Um medidor para a grade toda, com cache dos layouts dos emojis já vistos.
     val measurer = rememberTextMeasurer(cacheSize = GLYPH_CACHE)
     val glyphStyle = GLYPH_STYLE
+    // Os textos que cada célula usa são lidos uma vez aqui, não uma vez por célula.
+    val optionsLabel = stringResource(Res.string.emoji_options)
+    val favoriteLabel = stringResource(Res.string.emoji_favorite_state)
+    val marks = session.emojiMarks
     // Grade preguiçosa: só as células na tela (e um pouco em volta) existem de fato.
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CELL),
@@ -347,11 +374,37 @@ private fun EmojiGrid(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp),
                 )
-                is PickerCell.Unicode -> EmojiCell(cell.emoji.name, onClick = { pick(EmojiRef.Unicode(cell.emoji.char)) }) {
-                    EmojiGlyph(cell.emoji.char, measurer, glyphStyle)
+                is PickerCell.Unicode -> {
+                    val ref = EmojiRef.Unicode(cell.emoji.char)
+                    EmojiCell(
+                        label = cell.emoji.name,
+                        favorite = cell.favorite,
+                        hidden = cell.hidden,
+                        dimmed = cell.hidden && cell.section != PickerSection.Hidden,
+                        optionsLabel = optionsLabel,
+                        favoriteLabel = favoriteLabel,
+                        onFavorite = { marks.setFavorite(ref, !cell.favorite) },
+                        onHidden = { marks.setHidden(ref, !cell.hidden) },
+                        onClick = { pick(ref) },
+                    ) {
+                        EmojiGlyph(cell.emoji.char, measurer, glyphStyle)
+                    }
                 }
-                is PickerCell.Server -> EmojiCell(":${cell.emoji.name}:", onClick = { pick(EmojiRef.Custom(cell.emoji.id)) }) {
-                    EmojiImage(session, cell.emoji.id, Modifier.size(32.dp), placeholder = pulse)
+                is PickerCell.Server -> {
+                    val ref = EmojiRef.Custom(cell.emoji.id)
+                    EmojiCell(
+                        label = ":${cell.emoji.name}:",
+                        favorite = cell.favorite,
+                        hidden = cell.hidden,
+                        dimmed = cell.hidden && cell.section != PickerSection.Hidden,
+                        optionsLabel = optionsLabel,
+                        favoriteLabel = favoriteLabel,
+                        onFavorite = { marks.setFavorite(ref, !cell.favorite) },
+                        onHidden = { marks.setHidden(ref, !cell.hidden) },
+                        onClick = { pick(ref) },
+                    ) {
+                        EmojiImage(session, cell.emoji.id, Modifier.size(32.dp), placeholder = pulse)
+                    }
                 }
                 is PickerCell.Placeholder -> PlaceholderCell(pulse)
             }
@@ -397,22 +450,98 @@ private fun ServerFailed(session: AccountSession) {
     }
 }
 
+/**
+ * Uma célula do seletor. Tocar escolhe o emoji; segurar abre o menu dele ([onFavorite] e [onHidden] trocam a marca).
+ * [favorite] põe a estrela no canto e [dimmed] apaga o emoji: é o oculto que a busca achou.
+ */
 @Composable
-private fun EmojiCell(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun EmojiCell(
+    label: String,
+    favorite: Boolean,
+    hidden: Boolean,
+    dimmed: Boolean,
+    optionsLabel: String,
+    favoriteLabel: String,
+    onFavorite: () -> Unit,
+    onHidden: () -> Unit,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    // O menu só é montado aberto; a célula guarda apenas isso, e o estado se perde com ela quando sai da tela.
+    var menu by remember { mutableStateOf(false) }
     // Sem `clip`: ele daria a cada célula uma camada de desenho própria, e a grade tem centenas.
     // O toque mostra um ripple redondo do tamanho da célula, que não precisa de recorte.
     Box(
         Modifier
             .size(CELL)
-            .clickable(
+            .combinedClickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = CELL / 2),
                 onClickLabel = label,
                 onClick = onClick,
+                onLongClickLabel = optionsLabel,
+                onLongClick = { menu = true },
             )
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = label
+                if (favorite) stateDescription = favoriteLabel
+            },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        if (dimmed) Box(Modifier.alpha(DIMMED_ALPHA)) { content() } else content()
+        if (favorite) {
+            Icon(
+                Icons.Filled.Star,
+                contentDescription = null,
+                tint = FAVORITE_STAR,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(12.dp),
+            )
+        }
+        EmojiMenu(
+            expanded = menu,
+            favorite = favorite,
+            hidden = hidden,
+            onDismiss = { menu = false },
+            onFavorite = {
+                menu = false
+                onFavorite()
+            },
+            onHidden = {
+                menu = false
+                onHidden()
+            },
+        )
+    }
+}
+
+/** O menu de um emoji, junto da célula: favoritar ou desfavoritar, ocultar ou mostrar. */
+@Composable
+private fun EmojiMenu(
+    expanded: Boolean,
+    favorite: Boolean,
+    hidden: Boolean,
+    onDismiss: () -> Unit,
+    onFavorite: () -> Unit,
+    onHidden: () -> Unit,
+) {
+    PapoAnchoredMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(stringResource(if (favorite) Res.string.emoji_favorite_remove else Res.string.emoji_favorite_add)) },
+            leadingIcon = {
+                Icon(
+                    if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = null,
+                    tint = if (favorite) FAVORITE_STAR else LocalContentColor.current,
+                )
+            },
+            onClick = onFavorite,
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(if (hidden) Res.string.emoji_unhide else Res.string.emoji_hide)) },
+            leadingIcon = { Icon(if (hidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, contentDescription = null) },
+            onClick = onHidden,
+        )
+    }
 }
 
 /**
@@ -453,6 +582,12 @@ fun EmojiPickerSheet(session: AccountSession, onPick: (EmojiRef) -> Unit, onDism
 }
 
 private val CELL = 46.dp
+
+/** A estrela dos favoritos, amarela nos dois temas, no canto da célula e no menu. */
+private val FAVORITE_STAR = Color(0xFFFFC107)
+
+/** Quanto se enxerga um emoji oculto que a busca achou. */
+private const val DIMMED_ALPHA = 0.4f
 
 /** Layouts de emoji guardados pelo medidor da grade: algumas telas cheias para ir e voltar. */
 private const val GLYPH_CACHE = 400

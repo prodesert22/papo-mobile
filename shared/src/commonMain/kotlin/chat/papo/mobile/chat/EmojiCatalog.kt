@@ -98,6 +98,8 @@ class EmojiCatalog(
     private val pageInterval: Duration = 300.milliseconds,
     /** Espera depois de um 429, dobrada a cada nova recusa da mesma página. */
     private val rateLimitBackoff: Duration = 2.seconds,
+    /** Chamada com os ids da lista inteira, cada vez que uma leitura do servidor termina sem falha; quem guarda emojis por id esquece os que sumiram. */
+    private val onFullRead: (Set<String>) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(ServerEmojis())
     val state: StateFlow<ServerEmojis> = _state.asStateFlow()
@@ -308,6 +310,7 @@ class EmojiCatalog(
             if (failure == null) {
                 publish(ready, complete = true)
                 saveCached(_state.value.list)
+                onFullRead(_state.value.byId.keys)
             } else {
                 // Uma lista inteira (do cache) continua valendo; na primeira leitura fica o que chegou.
                 val partial = sorted(withLocalChanges(ready.values))

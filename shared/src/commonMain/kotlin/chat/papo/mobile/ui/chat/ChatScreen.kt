@@ -1792,7 +1792,8 @@ private fun MessageActionsSheet(
     val clipboard = LocalClipboardManager.current
     val serverEmojis by session.emojis.state.collectAsStateWithLifecycle()
     val recents by session.recentEmojis.items.collectAsStateWithLifecycle()
-    val quick = remember(recents, serverEmojis) { EmojiPickerModel.quickReactions(recents, serverEmojis) }
+    val marks by session.emojiMarks.marks.collectAsStateWithLifecycle()
+    val quick = remember(recents, serverEmojis, marks) { EmojiPickerModel.quickReactions(recents, serverEmojis, marks = marks) }
     val links = remember(message.content) { Markdown.linksIn(message.content) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {

@@ -333,6 +333,14 @@
     <string name="emoji_group_objects">Objetos</string>
     <string name="emoji_group_symbols">Símbolos</string>
     <string name="emoji_group_flags">Banderas</string>
+    <string name="emoji_section_favorites">Favoritos</string>
+    <string name="emoji_section_hidden">Ocultos</string>
+    <string name="emoji_options">Opciones del emoji</string>
+    <string name="emoji_favorite_add">Añadir a favoritos</string>
+    <string name="emoji_favorite_remove">Quitar de favoritos</string>
+    <string name="emoji_favorite_state">Favorito</string>
+    <string name="emoji_hide">Ocultar</string>
+    <string name="emoji_unhide">Mostrar</string>
     <string name="msg_reply">Responder</string>
     <string name="msg_copy">Copiar texto</string>
     <string name="msg_edit">Editar</string>
