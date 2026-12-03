@@ -167,13 +167,25 @@ class EmojiPanelState(private val scope: CoroutineScope) {
     }
 
     /**
-     * A grade rola dentro da gaveta: puxar para cima primeiro abre a gaveta por inteiro e só
-     * depois rola; puxar para baixo com a grade no topo recolhe e depois fecha.
+     * O arraste da grade em curso começou abrindo a gaveta: até o dedo soltar ele é todo dela, e a grade não rola. Sem isso,
+     * o resto do mesmo arraste (e o arremesso no fim) rolaria a grade quando a gaveta chegasse ao topo.
+     */
+    private var dragOwnsPanel = false
+
+    /**
+     * A grade rola dentro da gaveta: puxar para cima com a gaveta ainda não aberta por inteiro a abre, e esse arraste fica
+     * com ela até o dedo soltar (para baixo também a acompanha); a grade só rola num arraste seguinte. Puxar para baixo com a
+     * grade no topo recolhe e depois fecha.
      */
     val nestedScroll = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || available.y >= 0f || extra >= expandedExtra) return Offset.Zero
-            return Offset(0f, -dragBy(available.y))
+            if (source != NestedScrollSource.UserInput) return Offset.Zero
+            if (!dragOwnsPanel) {
+                if (mode != EmojiPanelMode.Open || searchFocused || available.y >= 0f || extra >= expandedExtra) return Offset.Zero
+                dragOwnsPanel = true
+            }
+            dragBy(available.y)
+            return Offset(0f, available.y)
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -182,7 +194,10 @@ class EmojiPanelState(private val scope: CoroutineScope) {
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
-            if (mode != EmojiPanelMode.Open || atRest) return Velocity.Zero
+            // O dedo soltou: o arraste seguinte decide de novo.
+            val owned = dragOwnsPanel
+            dragOwnsPanel = false
+            if (mode != EmojiPanelMode.Open || (atRest && !owned)) return Velocity.Zero
             settle(available.y)
             return available
         }
