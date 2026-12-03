@@ -374,6 +374,10 @@
     <string name="video_time">%1$s de %2$s</string>
     <string name="video_controls_toggle">Mostrar u ocultar los controles</string>
     <string name="msg_select">Seleccionar texto</string>
+    <string name="msg_spoiler">spoiler</string>
+    <string name="msg_spoiler_show">Mostrar spoiler</string>
+    <string name="chat_spoiler_add">Ocultar como spoiler</string>
+    <string name="chat_spoiler_remove">Quitar el spoiler</string>
     <string name="mention_everyone_hint">Avisa a todos los que leen el canal</string>
     <string name="chat_empty_read_only">Aún no hay mensajes aquí.</string>
     <string name="chat_offline_empty">Sin conexión con el servidor. Los mensajes de esta conversación aparecen cuando vuelva la conexión.</string>

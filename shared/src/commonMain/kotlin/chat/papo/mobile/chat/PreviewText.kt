@@ -8,7 +8,7 @@ package chat.papo.mobile.chat
  *
  * Um `@nome` de menção nunca vira emoji, mesmo que o nome tenha `:x:` dentro, como no corpo da mensagem. [prefix] vem
  * antes, como está ("Fulano: "). [content] em branco mostra [fallback] no lugar (o nome do arquivo de uma mensagem só
- * com anexo). Trechos de texto vizinhos saem juntos num só.
+ * com anexo). Trechos de texto vizinhos saem juntos num só. Um spoiler vira [Markdown.SPOILER_MASK]: a prévia não mostra o que ele esconde.
  */
 fun previewPieces(
     content: String,
@@ -18,6 +18,7 @@ fun previewPieces(
     fallback: String = "",
 ): List<EmojiPiece> {
     val out = ArrayList<EmojiPiece>()
+    val shown = Markdown.maskSpoilers(content)
 
     fun text(value: String) {
         if (value.isEmpty()) return
@@ -35,16 +36,16 @@ fun previewPieces(
     }
 
     text(prefix)
-    if (content.isBlank()) {
+    if (shown.isBlank()) {
         text(fallback)
         return out
     }
     var from = 0
-    for (mention in mentionPattern.findAll(content)) {
-        plain(content.substring(from, mention.range.first))
+    for (mention in mentionPattern.findAll(shown)) {
+        plain(shown.substring(from, mention.range.first))
         text(mentionLabel(mention.groupValues[1], nameOf))
         from = mention.range.last + 1
     }
-    plain(content.substring(from))
+    plain(shown.substring(from))
     return out
 }

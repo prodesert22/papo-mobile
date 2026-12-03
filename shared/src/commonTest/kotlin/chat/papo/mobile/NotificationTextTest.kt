@@ -1,6 +1,7 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.chat.notificationName
+import chat.papo.mobile.chat.notificationPreview
 import chat.papo.mobile.chat.notificationText
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
@@ -30,6 +31,29 @@ class NotificationTextTest {
     @Test
     fun textoSimplesFicaComoEsta() {
         assertEquals("bom dia, pessoal", text("bom dia, pessoal"))
+    }
+
+    @Test
+    fun spoilerViraAMascaraSemMostrarOQueEscondia() {
+        assertEquals("olha ▇▇▇ e ▇▇▇ fim", text("olha ||o final|| e ||outro|| fim"))
+    }
+
+    @Test
+    fun spoilerComMarkdownEMencaoDentroViraUmaMascaraSo() {
+        assertEquals("oi ▇▇▇ fim", text("oi ||**negrito** e @mention(<@$ana>) e https://x.test/y|| fim"))
+    }
+
+    @Test
+    fun rotuloDeSpoilerEscondeOResto() {
+        assertEquals("spoiler: ▇▇▇", text("spoiler: o assassino é o mordomo"))
+        assertEquals("segredo spoiler: ▇▇▇", text("segredo **spoiler:** escondido fim"))
+    }
+
+    @Test
+    fun previaDoPushSemSessaoTambemEscondeOSpoiler() {
+        assertEquals("oi ▇▇▇", notificationPreview("oi ||segredo||", "reserva"))
+        assertEquals("segredo **spoiler:** ▇▇▇", notificationPreview("segredo **spoiler:** escondido fim", "reserva"))
+        assertEquals("sem nada", notificationPreview("sem nada", "reserva"))
     }
 
     @Test

@@ -171,6 +171,19 @@ class MessageSearchTest {
     }
 
     @Test
+    fun filtroDasFixadasNaoAchaOQueUmSpoilerEscondia() {
+        val users = mapOf("u1" to user("u1", "ana"))
+        val pinned = listOf(
+            message("m1", "o código é ||senha123|| mesmo", authorId = "u1"),
+            message("m2", "segredo **spoiler:** senha456", authorId = "u1"),
+        )
+
+        assertTrue(filterPinned(pinned, users, "senha").isEmpty())
+        assertEquals(listOf("m1"), filterPinned(pinned, users, "código").map { it.id })
+        assertEquals(listOf("m2"), filterPinned(pinned, users, "segredo").map { it.id })
+    }
+
+    @Test
     fun semTextoNemFiltroNaoHaRequisicao() {
         assertNull(SearchFilters().toRequest("   "))
         // A ordem sozinha não é um critério para o servidor.

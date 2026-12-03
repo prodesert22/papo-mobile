@@ -43,6 +43,9 @@ fun SelectTextSheet(
     emojiIds: Map<String, String>,
     unicodeEmojis: UnicodeEmojiCatalog?,
     highlightEveryone: Boolean,
+    /** Os spoilers da mensagem já mostrados na conversa: aqui continuam como estão, e o toque num escondido o mostra nos dois lugares. */
+    revealed: Set<Int>,
+    onReveal: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -50,7 +53,9 @@ fun SelectTextSheet(
             Text(stringResource(Res.string.msg_select), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                SelectionContainer { MessageBodyText(session, content, users, emojiIds, unicodeEmojis, highlightEveryone) }
+                SelectionContainer {
+                    MessageBodyText(session, content, users, emojiIds, unicodeEmojis, highlightEveryone, revealed = revealed, onReveal = onReveal)
+                }
             }
         }
     }

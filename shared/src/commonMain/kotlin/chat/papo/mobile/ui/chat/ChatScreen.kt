@@ -60,6 +60,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -154,10 +156,12 @@ import chat.papo.mobile.chat.filterPinned
 import chat.papo.mobile.chat.findEveryone
 import chat.papo.mobile.chat.findMentions
 import chat.papo.mobile.chat.isHighlightedFor
+import chat.papo.mobile.chat.isSpoilered
 import chat.papo.mobile.chat.mentionQueryAt
 import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
 import chat.papo.mobile.chat.suggestMentions
+import chat.papo.mobile.chat.toggleSpoiler
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.data.api.OutgoingFile
@@ -202,6 +206,8 @@ import chat.papo.mobile.resources.chat_replying_to
 import chat.papo.mobile.resources.chat_retry_connection
 import chat.papo.mobile.resources.chat_search
 import chat.papo.mobile.resources.chat_send
+import chat.papo.mobile.resources.chat_spoiler_add
+import chat.papo.mobile.resources.chat_spoiler_remove
 import chat.papo.mobile.resources.chat_today
 import chat.papo.mobile.resources.chat_typing_many
 import chat.papo.mobile.resources.chat_typing_one
@@ -766,6 +772,7 @@ fun ChatScreen(
                                     reactorsOf = ReactorsRequest(message.id, it)
                                 },
                                 videos = videoHost,
+                                spoilers = viewModel.spoilers,
                                 onOpenAuthor = profileId?.let { id ->
                                     {
                                         leaveComposer()
@@ -939,6 +946,7 @@ fun ChatScreen(
             users = users,
             offer = messageActionOffer(access, message, session.userId),
             pinned = isPinned,
+            revealed = viewModel.spoilers.textOf(message.id),
             onDismiss = { actionsFor = null },
             onReact = { emojiId, unicode -> viewModel.react(message, emojiId, unicode) },
             onMoreReactions = {
@@ -972,6 +980,8 @@ fun ChatScreen(
             emojiIds = serverEmojis.idByName,
             unicodeEmojis = unicodeEmojis,
             highlightEveryone = authorCanEveryone(permissions, message.authorId, message.webhookId),
+            revealed = viewModel.spoilers.textOf(message.id),
+            onReveal = { viewModel.spoilers.revealText(message.id, it) },
             onDismiss = { selecting = null },
         )
     }
@@ -1596,6 +1606,23 @@ private fun Composer(
                         .onFocusChanged { if (it.isFocused && panel.isOpen) panel.toKeyboard() }
                         .then(if (canAttach && state.editing == null) receiveMedia else Modifier),
                 )
+                // Com um trecho selecionado, o olho cerca a seleção com `||` (spoiler) ou, se já está cercada, tira os `||`.
+                val selection = draft.selection
+                if (!selection.collapsed && !state.savingEdit) {
+                    val spoilered = isSpoilered(draft.text, selection.min, selection.max)
+                    IconButton(
+                        onClick = {
+                            toggleSpoiler(draft.text, selection.min, selection.max)?.let { edit ->
+                                onDraftChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
+                            }
+                        },
+                    ) {
+                        Icon(
+                            if (spoilered) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                            contentDescription = stringResource(if (spoilered) Res.string.chat_spoiler_remove else Res.string.chat_spoiler_add),
+                        )
+                    }
+                }
                 IconButton(onClick = toggleEmoji, enabled = !state.savingEdit) {
                     if (panel.isOpen) {
                         Icon(Icons.Filled.Keyboard, contentDescription = stringResource(Res.string.chat_keyboard))
@@ -1775,6 +1802,8 @@ private fun MessageActionsSheet(
     users: Map<String, User>,
     offer: MessageActionOffer,
     pinned: Boolean,
+    /** Os spoilers de texto da mensagem já mostrados: os links dos que continuam escondidos não entram na lista. */
+    revealed: Set<Int>,
     onDismiss: () -> Unit,
     onReact: (emojiId: String?, unicode: String?) -> Unit,
     onMoreReactions: () -> Unit,
@@ -1794,7 +1823,7 @@ private fun MessageActionsSheet(
     val recents by session.recentEmojis.items.collectAsStateWithLifecycle()
     val marks by session.emojiMarks.marks.collectAsStateWithLifecycle()
     val quick = remember(recents, serverEmojis, marks) { EmojiPickerModel.quickReactions(recents, serverEmojis, marks = marks) }
-    val links = remember(message.content) { Markdown.linksIn(message.content) }
+    val links = remember(message.content, revealed) { Markdown.linksIn(message.content, revealed) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 16.dp)) {

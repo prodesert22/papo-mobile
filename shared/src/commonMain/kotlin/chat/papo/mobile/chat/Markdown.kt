@@ -15,7 +15,19 @@ data class TextSpan(
     val link: String? = null,
     val mentionUserId: String? = null,
     val everyone: Boolean = false,
+    /**
+     * Número do spoiler (`||texto||`) a que o trecho pertence, na ordem em que eles aparecem na mensagem (0, 1, 2...); nulo
+     * fora de spoiler. Os trechos do mesmo spoiler levam o mesmo número, e quem mostra os esconde juntos até o toque.
+     */
+    val spoiler: Int? = null,
 )
+
+/**
+ * Os marcadores que o leitor usa, só por dentro, para onde um spoiler abre e fecha: não-caracteres do Unicode, reservados
+ * para uso interno, que não aparecem em texto de verdade (um que viesse na mensagem é trocado antes, ver [Markdown]).
+ */
+private const val SPOILER_OPEN = '﷐'
+private const val SPOILER_CLOSE = '﷑'
 
 /**
  * Se o texto do link esconde o destino: `[banco](https://outro.example)` mostra "banco" e leva a outro lugar. Um endereço
@@ -46,15 +58,27 @@ sealed interface MarkdownBlock {
  * negrito, itálico, riscado, código em linha e em bloco, títulos, citações,
  * links, menções, listas (com tarefas), réguas e títulos com sublinhado.
  * Tabelas ficam como texto. O que não fecha vira texto literal, como no Markdown.
+ *
+ * Além disso, os spoilers: `||texto||` (que pode ter outro Markdown e várias linhas) e o rótulo `spoiler:` seguido de espaço,
+ * no começo da mensagem ou depois de um espaço, com ou sem ênfase (`**spoiler:**`, como a ponte do Discord escreve), que
+ * esconde tudo o que vem depois dele até o fim. O spoiler não é do Markdown do servidor: é só como o app mostra o texto,
+ * que continua o mesmo no servidor, na cópia e na edição ([TextSpan.spoiler]).
  */
 object Markdown {
     /** Níveis de lista mostrados com recuo (0, 1 e 2). */
     const val MAX_LIST_LEVEL = 2
 
+    /**
+     * O que fica no lugar de um spoiler onde o texto aparece fora da mensagem (prévias, notificações, busca): um tamanho só,
+     * para não dizer quanto o spoiler escondia.
+     */
+    const val SPOILER_MASK = "▇▇▇"
+
     private val bullets = listOf("•", "◦", "▪")
     private val mention = Regex("""^@mention\(<@([0-9a-fA-F-]{36})>\)""")
-    private val url = Regex("""^https?://[^\s<>"]+""")
-    private val wwwUrl = Regex("""^www\.[^\s<>"]+""", RegexOption.IGNORE_CASE)
+    // Os marcadores de spoiler (ver [withSpoilerMarks]) nunca fazem parte de um endereço.
+    private val url = Regex("""^https?://[^\s<>"﷐﷑]+""")
+    private val wwwUrl = Regex("""^www\.[^\s<>"﷐﷑]+""", RegexOption.IGNORE_CASE)
     private val namedLink = Regex("""^\[([^\]\n]+)]\((https?://[^\s)]+)\)""")
     private val heading = Regex("""^#{1,6}\s+""")
     private val fence = Regex("""```[^\n`]*\n?([\s\S]*?)```""")
@@ -64,18 +88,59 @@ object Markdown {
     private val setextUnderline = Regex("""^ {0,3}(?:=+|-+)[ \t]*$""")
 
     /** O texto sem a estrutura de blocos: listas e réguas ficam como o autor digitou. */
-    fun parse(content: String): List<TextSpan> =
-        (Scanner(structured = false).scan(logicalLines(content)).firstOrNull() as? MarkdownBlock.Paragraph)?.spans.orEmpty()
+    fun parse(content: String): List<TextSpan> {
+        val marked = withSpoilerMarks(content)
+        val paragraph = Scanner(structured = false).scan(logicalLines(marked)).firstOrNull() as? MarkdownBlock.Paragraph
+        val spans = paragraph?.spans.orEmpty()
+        return if (marked == content) spans else SpoilerAssigner().assignSpans(spans)
+    }
 
     /** A mensagem em blocos, na ordem em que aparecem. */
-    fun blocks(content: String): List<MarkdownBlock> =
-        if (content.isEmpty()) emptyList() else Scanner(structured = true).scan(logicalLines(content))
+    fun blocks(content: String): List<MarkdownBlock> {
+        if (content.isEmpty()) return emptyList()
+        val marked = withSpoilerMarks(content)
+        val blocks = Scanner(structured = true).scan(logicalLines(marked))
+        return if (marked == content) blocks else SpoilerAssigner().assignBlocks(blocks)
+    }
 
     /**
      * Os destinos dos links de [content], na ordem em que aparecem e sem repetir: o endereço de cada `[texto](url)` (não o
      * texto), e o de cada endereço solto, com o `https://` que o `www.` ganha. Código, em linha ou em bloco, não tem link.
+     * Um link dentro de um spoiler só conta depois de o spoiler ser mostrado ([revealed], pelo número de [TextSpan.spoiler]):
+     * a lista de destinos não pode entregar o que o spoiler esconde.
      */
-    fun linksIn(content: String): List<String> = parse(content).mapNotNull { it.link }.distinct()
+    fun linksIn(content: String, revealed: Set<Int> = emptySet()): List<String> =
+        parse(content).filter { it.spoiler == null || it.spoiler in revealed }.mapNotNull { it.link }.distinct()
+
+    /**
+     * Os destinos que aparecem em [content] só dentro de spoilers ainda escondidos ([revealed] são os já mostrados): um
+     * link que também aparece fora de um spoiler, ou dentro de um mostrado, não entra. Quem desenha a prévia de um link
+     * a segura até o spoiler ser mostrado.
+     */
+    fun hiddenLinks(content: String, revealed: Set<Int>): Set<String> {
+        val spans = parse(content)
+        val shown = spans.filter { it.spoiler == null || it.spoiler in revealed }.mapNotNull { it.link }.toSet()
+        return spans.filter { it.spoiler != null && it.spoiler !in revealed }.mapNotNull { it.link }.filterNot { it in shown }.toSet()
+    }
+
+    /**
+     * [content] com cada spoiler trocado por [mask]: o texto de uma prévia, de uma notificação ou de um resultado de busca,
+     * que não pode mostrar o que o spoiler esconde. O resto fica como foi escrito (a marcação e as menções também).
+     */
+    fun maskSpoilers(content: String, mask: String = SPOILER_MASK): String {
+        val marked = withSpoilerMarks(content)
+        if (marked == content) return content
+        val out = StringBuilder(marked.length)
+        var depth = 0
+        for (c in marked) {
+            when {
+                c == SPOILER_OPEN -> if (depth++ == 0) out.append(mask)
+                c == SPOILER_CLOSE -> if (depth > 0) depth--
+                depth == 0 -> out.append(c)
+            }
+        }
+        return out.toString()
+    }
 
     /**
      * Onde [content] é texto literal e um `:nome:` não vira emoji: código em bloco e em linha, links nomeados e endereços
@@ -354,6 +419,166 @@ object Markdown {
         }
     }
 
+    // Spoilers. A leitura por linha não enxerga um spoiler que passa de uma linha para outra, nem o que ele cobre em volta
+    // (negrito que abre dentro e fecha fora). Por isso o texto todo é lido antes: cada `||` que abre e fecha um spoiler vira um
+    // marcador de um caractere só (um não-caractere do Unicode, que não existe em texto de verdade), e o leitor de linhas
+    // os deixa passar como qualquer letra. Os marcadores viram o número do spoiler nos trechos no fim ([SpoilerAssigner]).
+
+    private const val SPOILER_LABEL = "spoiler:"
+
+    /**
+     * O rótulo `spoiler:` que esconde o resto da mensagem: no começo do texto ou depois de um espaço, em maiúsculas ou
+     * minúsculas, com ou sem ênfase em volta (`**spoiler:**`, `*spoiler:*`, `__spoiler:__`: é assim que a ponte do Discord
+     * escreve o `||texto||` de lá), seguido de espaço e de algo mais. O grupo 1 é a ênfase, se há.
+     */
+    private val spoilerLabel = Regex("""(?<!\S)(?:(\*\*|__|\*|_)$SPOILER_LABEL\1|$SPOILER_LABEL)\s+(?=\S)""", RegexOption.IGNORE_CASE)
+
+    /** O que o `\` protege: os de antes mais o `|`, que deixa escrever um `||` literal (`\|\|`). */
+    private const val ESCAPABLE = "\\`*_~[]()>#@|"
+
+    /** Uma troca no texto: [length] caracteres a partir de [at] viram [with] (com [length] zero, só o põe ali). */
+    private class MarkEdit(val at: Int, val length: Int, val with: Char)
+
+    /**
+     * [content] com os spoilers marcados por [SPOILER_OPEN] e [SPOILER_CLOSE]: cada par de `||` (ver [spoilerPairs]) e, se há
+     * um rótulo `spoiler:` ([spoilerLabel]), o resto da mensagem depois dele. Nada muda sem spoiler. O rótulo fica à vista, com
+     * a ênfase que tiver, e o marcador do fim vem antes do espaço que sobra no final. Quem chama compara com o original para
+     * saber se há o que atribuir.
+     */
+    private fun withSpoilerMarks(content: String): String {
+        // Um marcador que já viesse no texto seria lido como spoiler: vira o caractere de substituição.
+        val safe = if (SPOILER_OPEN in content || SPOILER_CLOSE in content) {
+            content.replace(SPOILER_OPEN, '�').replace(SPOILER_CLOSE, '�')
+        } else {
+            content
+        }
+        val pipes = "||" in safe
+        if (!pipes && !safe.contains(SPOILER_LABEL, ignoreCase = true)) return safe
+        val literal = literalMask(safe)
+        val pairs = if (pipes) spoilerPairs(safe, literal) else emptyList()
+        val edits = ArrayList<MarkEdit>()
+        for (pair in pairs) {
+            edits += MarkEdit(pair.first, 2, SPOILER_OPEN)
+            edits += MarkEdit(pair.last, 2, SPOILER_CLOSE)
+        }
+        labelEdits(safe, literal, pairs, edits)
+        if (edits.isEmpty()) return safe
+        edits.sortWith(compareBy({ it.at }, { it.length }))
+        val out = StringBuilder(safe.length + edits.size)
+        var copied = 0
+        for (edit in edits) {
+            out.append(safe, copied, edit.at).append(edit.with)
+            copied = edit.at + edit.length
+        }
+        return out.append(safe, copied, safe.length).toString()
+    }
+
+    /**
+     * Junta em [edits] a abertura e o fim do spoiler do primeiro rótulo `spoiler:` que vale: fora de código, de link e de endereço
+     * e do que o `\` protege ([literal]), e fora de um spoiler de `||` ([pairs]), onde ele é só texto. Os `||` depois dele ficam
+     * dentro do spoiler dele, que é um só. Com uma quebra no espaço do rótulo, o spoiler abre antes dela: o marcador no começo
+     * da linha de baixo faria a primeira linha de uma lista deixar de ser item.
+     */
+    private fun labelEdits(text: String, literal: BooleanArray, pairs: List<IntRange>, edits: MutableList<MarkEdit>) {
+        val label = spoilerLabel.findAll(text).firstOrNull { match ->
+            val at = match.range.first
+            !literal[at] && pairs.none { at > it.first && at < it.last }
+        } ?: return
+        val labelEnd = label.range.first + (label.groups[1]?.value.orEmpty().length * 2) + SPOILER_LABEL.length
+        val opens = if ('\n' in text.substring(labelEnd, label.range.last + 1)) labelEnd else label.range.last + 1
+        edits += MarkEdit(opens, 0, SPOILER_OPEN)
+        edits += MarkEdit(text.trimEnd().length, 0, SPOILER_CLOSE)
+    }
+
+    /**
+     * Onde [text] é literal para os spoilers: código, link e endereço (onde `||` é texto, como no [literalRanges]) e o que o
+     * `\` protege.
+     */
+    private fun literalMask(text: String): BooleanArray {
+        val literal = BooleanArray(text.length)
+        for (range in literalRanges(text)) for (k in range) literal[k] = true
+        var i = 0
+        while (i < text.length) {
+            if (!literal[i] && text[i] == '\\' && text.getOrNull(i + 1)?.let { it in ESCAPABLE } == true) {
+                literal[i] = true
+                literal[i + 1] = true
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return literal
+    }
+
+    /**
+     * Os pares de `||` de [text] que cercam algo que não é só espaço, cada um de onde abre até onde fecha (a posição dos
+     * dois `||`). Fora do que é [literal]. Um `||` que não fecha, ou que fecha sobre nada (`||||`), fica como texto.
+     */
+    private fun spoilerPairs(text: String, literal: BooleanArray): List<IntRange> {
+        fun pipesAt(at: Int) = text.startsWith("||", at) && !literal[at] && !literal[at + 1]
+        val pairs = ArrayList<IntRange>()
+        var i = 0
+        while (i < text.length) {
+            if (!pipesAt(i)) {
+                i++
+                continue
+            }
+            var close = i + 2
+            while (close < text.length && !pipesAt(close)) close++
+            if (close >= text.length) break
+            if (text.substring(i + 2, close).isBlank()) {
+                i = close
+                continue
+            }
+            pairs += i..close
+            i = close + 2
+        }
+        return pairs
+    }
+
+    /**
+     * Dá o número do spoiler aos trechos entre um [SPOILER_OPEN] e o [SPOILER_CLOSE] dele, na ordem do texto, e tira os
+     * marcadores (um trecho que os tem é cortado neles). Um spoiler dentro de outro (o do rótulo `spoiler:` com `||` no
+     * resto) vale como um só, o de fora. Uma instância por mensagem: o número segue de um bloco para o outro.
+     */
+    private class SpoilerAssigner {
+        private var depth = 0
+        private var next = 0
+        private var current = 0
+
+        fun assignBlocks(blocks: List<MarkdownBlock>): List<MarkdownBlock> = blocks.map { block ->
+            when (block) {
+                is MarkdownBlock.Paragraph -> block.copy(spans = assignSpans(block.spans))
+                is MarkdownBlock.ListItem -> block.copy(spans = assignSpans(block.spans))
+                MarkdownBlock.Rule -> block
+            }
+        }
+
+        fun assignSpans(spans: List<TextSpan>): List<TextSpan> {
+            val out = ArrayList<TextSpan>()
+            for (span in spans) {
+                var from = 0
+                for (at in span.text.indices) {
+                    val c = span.text[at]
+                    if (c != SPOILER_OPEN && c != SPOILER_CLOSE) continue
+                    add(out, span, from, at)
+                    if (c == SPOILER_CLOSE) {
+                        if (depth > 0) depth--
+                    } else if (depth++ == 0) {
+                        current = next++
+                    }
+                    from = at + 1
+                }
+                add(out, span, from, span.text.length)
+            }
+            return merge(out)
+        }
+
+        private fun add(out: MutableList<TextSpan>, span: TextSpan, from: Int, to: Int) {
+            if (to > from) out += span.copy(text = span.text.substring(from, to), spoiler = if (depth > 0) current else null)
+        }
+    }
+
     private val delimiters = listOf("***", "___", "**", "__", "~~", "*", "_")
 
     /**
@@ -373,7 +598,7 @@ object Markdown {
             val rest = text.substring(i)
             val c = text[i]
 
-            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~[]()>#@") {
+            if (c == '\\' && i + 1 < text.length && text[i + 1] in ESCAPABLE) {
                 plain.append(text[i + 1])
                 i += 2
                 continue
@@ -463,7 +688,7 @@ object Markdown {
     }
 
     /** O endereço sem a pontuação da frase que vem colada no fim dele. */
-    private fun withoutTrailingPunctuation(address: String) = address.trimEnd('.', ',', ')', '!', '?', ';', ':', '*', '_', '~')
+    private fun withoutTrailingPunctuation(address: String) = address.trimEnd('.', ',', ')', '!', '?', ';', ':', '*', '_', '~', '|')
 
     /**
      * Se o `www.` em [at] começa um link, pelas bordas do cliente de terminal: não no meio de uma palavra nem de um
@@ -471,7 +696,8 @@ object Markdown {
      * uma letra ou dígito (ou caractere fora do ASCII) logo depois do ponto, o começo do nome do site.
      */
     private fun wwwStartsLink(text: String, at: Int): Boolean {
-        val before = text.getOrNull(at - 1)
+        // Um marcador de spoiler antes (`||www.x.test||`) não conta: é só o `||` que o originou.
+        val before = text.getOrNull(at - 1)?.takeUnless { it == SPOILER_OPEN || it == SPOILER_CLOSE }
         if (before != null && (before.isAsciiAlphanumeric() || before.code >= NON_ASCII || before in "/.-_@:")) return false
         val host = text[at + "www.".length]
         return host.isAsciiAlphanumeric() || host.code >= NON_ASCII

@@ -129,6 +129,9 @@ class ChatViewModel(
     /** De quem é a gravação de voz desta conversa: a conta e o canal, já que o mesmo UUID em outra conta é outra conversa (regra 4). */
     val voiceOwner = "${session.accountId}/$channelId"
 
+    /** Os spoilers que o usuário já mostrou nesta conversa; somem com ela, e a lista rolar não os esconde de novo. */
+    val spoilers = SpoilerReveals()
+
     private val limit = MutableStateFlow(PAGE)
 
     val messages: StateFlow<List<Message>> = limit

@@ -18,6 +18,25 @@ class PreviewTextTest {
         previewPieces(content, idByName, names::get, prefix, fallback)
 
     @Test
+    fun spoilerNaoApareceNaPrevia() {
+        assertEquals(listOf(EmojiPiece.Plain("oi ▇▇▇ fim")), pieces("oi ||o segredo todo|| fim"))
+        assertEquals(listOf(EmojiPiece.Plain("segredo **spoiler:** ▇▇▇")), pieces("segredo **spoiler:** escondido fim"))
+    }
+
+    @Test
+    fun emojiEMencaoDentroDeSpoilerNaoSobram() {
+        assertEquals(
+            listOf(EmojiPiece.Plain("a ▇▇▇ b "), EmojiPiece.Custom("ok", "id2")),
+            pieces("a ||:party_parrot: ${mention(bia)}|| b :ok:"),
+        )
+    }
+
+    @Test
+    fun mensagemSoDeSpoilerNaoCaiNoTextoDeReserva() {
+        assertEquals(listOf(EmojiPiece.Plain("▇▇▇")), pieces("||segredo||", fallback = "foto.jpg"))
+    }
+
+    @Test
     fun textoSemEmojiNemMencaoFicaUmTrechoSo() {
         assertEquals(listOf(EmojiPiece.Plain("bom dia")), pieces("bom dia"))
     }
