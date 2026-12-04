@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.pushTag
 import chat.papo.mobile.chat.pushTagPrefix
 import chat.papo.mobile.chat.readPush
 import chat.papo.mobile.chat.AvatarSource
+import chat.papo.mobile.chat.refinedLineTime
 import chat.papo.mobile.chat.splitPush
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -227,6 +228,17 @@ class PushNotificationTest {
         val lines = merge(listOf("m1=oi", "m2=tudo bem"), "m1=oi (com foto)")
 
         assertEquals(listOf("m1=oi (com foto)", "m2=tudo bem"), lines)
+    }
+
+    @Test
+    fun aLinhaRefeitaComAFotoMudaDeHorarioParaOAndroidRedesenhar() {
+        // Mesmo horário da linha que está na barra e uma foto nova: um milissegundo adiante.
+        assertEquals(1_001L, refinedLineTime(1_000L, shownAt = 1_000L, gainsPicture = true))
+        // Sem foto nova a linha fica como está.
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = 1_000L, gainsPicture = false))
+        // O horário já é outro (ou não há linha na barra): o Android redesenha de qualquer jeito.
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = 900L, gainsPicture = true))
+        assertEquals(1_000L, refinedLineTime(1_000L, shownAt = null, gainsPicture = true))
     }
 
     @Test
@@ -466,5 +478,108 @@ class PushNotificationTest {
 
         assertFalse(recentes.firstSight("m1"))
         assertFalse(recentes.firstSight("m2"), "as duas ainda estão lá")
+    }
+
+    // O contexto de exibição (servidor com PUBLIC_URL)
+
+    private val papo = "https://papo.exemplo.org"
+    private val eu = "9e8d7c6b-7777-4777-8777-777777777777"
+    private val ana2 = "0b6f1c1a-4444-4444-8444-444444444441"
+    private val contexto = dados + mapOf(
+        "author_id" to ana2,
+        "server_url" to papo,
+        "recipient_id" to eu,
+        "server_name" to "Servidor Teste",
+        "channel_type" to "text",
+        "channel_name" to "geral",
+        "author_name" to "Ana Souza",
+        "author_avatar_url" to "$papo/users/$ana2/avatar?v=abc",
+    )
+
+    @Test
+    fun oContextoDeExibicaoVemLido() {
+        val push = assertNotNull(readPush("ana", "ana: oi", contexto, null))
+
+        assertEquals(papo, push.serverUrl)
+        assertEquals(eu, push.recipientId)
+        assertEquals("Servidor Teste", push.serverName)
+        assertEquals(chat.papo.mobile.chat.ConversationKind.Channel, push.kind)
+        assertEquals("geral", push.channelName)
+        assertEquals("Ana Souza", push.authorName)
+        assertEquals("$papo/users/$ana2/avatar?v=abc", push.authorAvatarUrl, "a imagem vale também para um usuário")
+        assertEquals(AvatarSource.User(ana2), push.authorSource)
+    }
+
+    @Test
+    fun oTipoDeConversaConhecidoOuNada() {
+        fun kind(type: String) = readPush("ana", "ana: oi", contexto + ("channel_type" to type), null)?.kind
+        assertEquals(chat.papo.mobile.chat.ConversationKind.Channel, kind("voice"))
+        assertEquals(chat.papo.mobile.chat.ConversationKind.Dm, kind("dm"))
+        assertNull(kind("category"))
+        assertNull(readPush("ana", "ana: oi", contexto - "channel_type", null)?.kind)
+    }
+
+    @Test
+    fun numaConversaDiretaONomeDoCanalSai() {
+        val push = assertNotNull(readPush("ana", "ana: oi", contexto + mapOf("channel_type" to "dm", "channel_name" to "dm:$eu"), null))
+
+        assertNull(push.channelName)
+    }
+
+    @Test
+    fun oEnderecoDoServidorSoVemComQuemRecebe() {
+        val semQuem = assertNotNull(readPush("ana", "ana: oi", contexto - "recipient_id", null))
+        assertNull(semQuem.serverUrl)
+        assertNull(semQuem.recipientId)
+
+        val semServidor = assertNotNull(readPush("ana", "ana: oi", contexto - "server_url", null))
+        assertNull(semServidor.serverUrl)
+        assertNull(semServidor.recipientId)
+
+        val quemForaDoFormato = assertNotNull(readPush("ana", "ana: oi", contexto + ("recipient_id" to "../x"), null))
+        assertNull(quemForaDoFormato.serverUrl)
+        assertNull(quemForaDoFormato.recipientId)
+    }
+
+    @Test
+    fun enderecoDoServidorNaoNormalizadoNaoVale() {
+        for (raw in listOf("HTTPS://Papo.exemplo.org", "$papo/", "papo.exemplo.org", "https://papo.exemplo.org:443", "ftp://papo.exemplo.org", "https://eu@papo.exemplo.org")) {
+            val push = assertNotNull(readPush("ana", "ana: oi", contexto + ("server_url" to raw), null))
+            assertNull(push.serverUrl, raw)
+            assertNull(push.recipientId, raw)
+        }
+        assertEquals("http://10.0.2.2:8080", readPush("ana", "ana: oi", contexto + ("server_url" to "http://10.0.2.2:8080"), null)?.serverUrl)
+    }
+
+    @Test
+    fun osNomesSaoLimposEOsGrandesDemaisNaoValem() {
+        val push = assertNotNull(
+            readPush(
+                "ana", "ana: oi",
+                contexto + mapOf("server_name" to "  Servidor‮\nTeste ", "channel_name" to "   ", "author_name" to "x".repeat(513)),
+                null,
+            ),
+        )
+
+        assertEquals("Servidor Teste", push.serverName)
+        assertNull(push.channelName)
+        assertNull(push.authorName)
+        assertNotNull(readPush("ana", "ana: oi", contexto + ("author_name" to "x".repeat(512)), null)?.authorName)
+    }
+
+    @Test
+    fun aImagemDoProprioWebhookPeloEnderecoCompletoEOWebhook() {
+        val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+        val push = assertNotNull(
+            readPush("Bot", "Bot: oi", contexto + mapOf("webhook_id" to webhook, "author_avatar_url" to "$papo/webhooks/$webhook/avatar"), null),
+        )
+
+        assertEquals(AvatarSource.Webhook(webhook), push.authorSource)
+
+        // De outro servidor não é o caminho do webhook.
+        val outro = assertNotNull(
+            readPush("Bot", "Bot: oi", contexto + mapOf("webhook_id" to webhook, "author_avatar_url" to "https://outro.exemplo.org/webhooks/$webhook/avatar"), null),
+        )
+        assertNull(outro.authorSource)
     }
 }

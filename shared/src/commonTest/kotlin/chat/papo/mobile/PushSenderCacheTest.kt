@@ -4,11 +4,17 @@ import chat.papo.mobile.chat.AvatarSource
 import chat.papo.mobile.chat.ConversationKind
 import chat.papo.mobile.chat.NotificationAccountInfo
 import chat.papo.mobile.chat.NotificationAvatar
-import chat.papo.mobile.chat.NotificationCache
+import chat.papo.mobile.chat.IndexedAccountInput
+import chat.papo.mobile.chat.NotificationAccountIndex
 import chat.papo.mobile.chat.NotificationIcon
 import chat.papo.mobile.chat.NotificationItem
 import chat.papo.mobile.chat.PushConversation
+import chat.papo.mobile.chat.PushAuthorAvatars
+import chat.papo.mobile.chat.PushAvatarRequest
 import chat.papo.mobile.chat.PushDetail
+import chat.papo.mobile.chat.PushWithoutSession
+import chat.papo.mobile.chat.pushDetailFromPush
+import chat.papo.mobile.chat.readPush
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.PushSenderAccount
 import chat.papo.mobile.chat.PushSenderAccounts
@@ -20,7 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 import kotlin.test.Test
@@ -29,14 +34,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
- * O push refeito com o app bloqueado, sem sessão, pelo cache das notificações: só quando nenhuma sessão está ao alcance (a sessão
- * sempre ganha), só com o conteúdo à mostra, com o teto de tempo, e o caminho inteiro (uma sessão enche o cache e o push seguinte,
- * sem sessão, sai com nome e foto); e o que uma sessão deixa no cache ao refazer um push.
+ * O push refeito com o app bloqueado, sem sessão, só com o que ele traz: só quando nenhuma sessão está ao alcance (a sessão sempre
+ * ganha), só com o conteúdo à mostra, com o teto de tempo; e o que [pushDetailFromPush] e [PushWithoutSession] montam (o índice
+ * das contas dá a conta e o ícone do servidor; a foto só pelo endereço aceito).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PushSenderCacheTest {
@@ -118,10 +124,9 @@ class PushSenderCacheTest {
     private fun TestScope.resolver(
         env: Env,
         withoutSession: WithoutSession? = null,
-        memory: RecordingMemory? = null,
         enabled: () -> Boolean = { true },
         limit: Duration = PushSenderResolver.LIMIT,
-    ) = PushSenderResolver(env, backgroundScope, enabled, limit, testTimeSource, memory, withoutSession?.let { it::detailOf }) { agora }
+    ) = PushSenderResolver(env, backgroundScope, enabled, limit, testTimeSource, withoutSession?.let { it::detailOf }) { agora }
 
     // Quando o cache vale
 
@@ -220,85 +225,206 @@ class PushSenderCacheTest {
         assertEquals(doCache, resolver.detailOf(push))
     }
 
-    // O que uma sessão deixa no cache
+    // O push só com o que ele traz
 
-    @Test
-    fun aoRefazerUmPushUmaSessaoDeixaNoCacheOServidorAConversaEOAutorComONomeDoTitulo() = runTest {
-        val memory = RecordingMemory()
-        val env = Env(lockEnabled = true, serving = Accounts(Account()))
+    private val papo = "https://papo.exemplo.org"
+    private val eu = "9e8d7c6b-7777-4777-8777-777777777777"
+    private val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
 
-        resolver(env, memory = memory).detailOf(push)
-        advanceUntilIdle()
-
-        val (account, update) = memory.updates.single()
-        assertEquals("conta-a", account)
-        assertEquals("CYBER DIVERGENTES", update.server?.name)
-        assertEquals("eu", update.server?.username)
-        assertContentEquals(servidor, update.server?.icon)
-        assertEquals(setOf(canal), update.conversations.keys)
-        assertEquals(ConversationKind.Channel, update.conversations.getValue(canal).kind)
-        assertEquals("geral", update.conversations.getValue(canal).name)
-        val author = update.authors.single()
-        assertEquals("u:$ana", author.key)
-        assertEquals("ana", author.pushName)
-        assertEquals("Ana Souza", author.displayName)
-        assertContentEquals(foto, author.image)
+    private fun pushCompleto(
+        channelType: String = "text",
+        extra: Map<String, String> = emptyMap(),
+        semChaves: Set<String> = emptySet(),
+    ): PushNotification {
+        val data = mapOf(
+            "channel_id" to canal,
+            "message_id" to mensagem,
+            "author_id" to ana,
+            "author_avatar_url" to "$papo/users/$ana/avatar?v=abc123",
+            "server_url" to papo,
+            "recipient_id" to eu,
+            "server_name" to "Servidor Teste",
+            "channel_type" to channelType,
+            "channel_name" to "geral",
+            "author_name" to "Ana Souza",
+        ) + extra - semChaves
+        return assertNotNull(readPush("ana", "ana: oi", data, 1_800_000_000_000L))
     }
 
-    @Test
-    fun semAutorQueSeIdentifiqueOCacheSoRecebeAConversa() = runTest {
-        val memory = RecordingMemory()
-        val env = Env(lockEnabled = true, serving = Accounts(Account(row = null)))
-
-        resolver(env, memory = memory).detailOf(push)
-        advanceUntilIdle()
-
-        assertEquals(emptyList(), memory.updates.single().second.authors)
-    }
+    private fun conhecida(multiple: Boolean = false) = chat.papo.mobile.chat.IndexedMatch(
+        "conta-a",
+        chat.papo.mobile.chat.IndexedAccount(papo, eu, "eu", chat.papo.mobile.chat.CachedImage(servidor, 1L)),
+        multiple,
+    )
 
     @Test
-    fun cacheQueFalhaAoReceberNaoMudaOPushRefeito() = runTest {
-        val memory = RecordingMemory().apply { failure = IllegalStateException("disco cheio") }
-        val env = Env(lockEnabled = true, serving = Accounts(Account()))
+    fun numCanalOTituloEOsNomesVemDoPushEOIconeDoIndice() {
+        val detail = assertNotNull(pushDetailFromPush(pushCompleto(), conhecida(), NotificationAvatar(foto), CACHE_TEXTS, agora))
 
-        assertEquals("CYBER DIVERGENTES #geral", resolver(env, memory = memory).detailOf(push)?.heading)
-        advanceUntilIdle()
-
-        assertEquals(0, memory.updates.size)
-    }
-
-    @Test
-    fun semSessaoNadaEEntregueAoCache() = runTest {
-        val memory = RecordingMemory()
-
-        resolver(Env(lockEnabled = true), WithoutSession(doCache), memory).detailOf(push)
-        advanceUntilIdle()
-
-        assertEquals(0, memory.updates.size)
-    }
-
-    // O caminho inteiro
-
-    @Test
-    fun umaSessaoEnchEOPushSeguinteSemSessaoSaiComNomeEFotoDoCache() = runTest {
-        val store = FakeCacheStore()
-        val cache = NotificationCache(store, FakeShrinker(), Dispatchers.Unconfined, { true }, { agora })
-        val withSession = Env(lockEnabled = true, serving = Accounts(Account()))
-        val sessionDetail = assertNotNull(
-            PushSenderResolver(withSession, backgroundScope, { true }, PushSenderResolver.LIMIT, testTimeSource, cache) { agora }.detailOf(push),
-        )
-        advanceUntilIdle()
-
-        val locked = PushSenderResolver(
-            Env(lockEnabled = true), backgroundScope, { true }, PushSenderResolver.LIMIT, testTimeSource, cache,
-            { cache.detailOf(it, CACHE_TEXTS) },
-        ) { agora }
-        val detail = assertNotNull(locked.detailOf(push))
-
-        assertEquals(sessionDetail.heading, detail.heading)
-        assertEquals(sessionDetail.largeIcon, detail.largeIcon)
+        assertEquals("conta-a", detail.accountId)
+        assertEquals(ConversationKind.Channel, detail.kind)
+        assertEquals("Servidor Teste #geral", detail.heading)
+        assertNull(detail.subText)
+        assertEquals(NotificationIcon.Image(NotificationAvatar(servidor)), detail.largeIcon)
         assertEquals("Ana Souza", detail.line.author)
+        assertEquals("oi", detail.line.text)
         assertEquals(NotificationAvatar(foto), detail.line.avatar)
         assertEquals("u:$ana", detail.line.authorKey)
+    }
+
+    @Test
+    fun comVariasContasOUsuarioVaiNoTextoPequeno() {
+        val detail = assertNotNull(pushDetailFromPush(pushCompleto(), conhecida(multiple = true), null, CACHE_TEXTS, agora))
+
+        assertEquals("@eu", detail.subText)
+    }
+
+    @Test
+    fun contaDesconhecidaFicaSemContaEComAsIniciaisDoServidor() {
+        val detail = assertNotNull(pushDetailFromPush(pushCompleto(), null, null, CACHE_TEXTS, agora))
+
+        assertNull(detail.accountId)
+        assertNull(detail.subText)
+        assertTrue(detail.largeIcon is NotificationIcon.Initials)
+        assertEquals("Servidor Teste", (detail.largeIcon as NotificationIcon.Initials).text)
+        assertNull(detail.line.avatar)
+    }
+
+    @Test
+    fun numaConversaDiretaOTituloEOServidorEOIconeEAFotoDaPessoa() {
+        val push = pushCompleto(channelType = "dm")
+        assertNull(push.channelName)
+
+        val detail = assertNotNull(pushDetailFromPush(push, conhecida(), NotificationAvatar(foto), CACHE_TEXTS, agora))
+
+        assertEquals(ConversationKind.Dm, detail.kind)
+        assertEquals("Servidor Teste", detail.heading)
+        assertEquals(NotificationIcon.Image(NotificationAvatar(foto)), detail.largeIcon)
+        assertEquals("Ana Souza", detail.line.author)
+    }
+
+    @Test
+    fun conversaDiretaSemFotoFicaComAsIniciaisDaPessoa() {
+        val detail = assertNotNull(pushDetailFromPush(pushCompleto(channelType = "dm"), conhecida(), null, CACHE_TEXTS, agora))
+
+        assertEquals(NotificationIcon.Initials("Ana Souza", ana), detail.largeIcon)
+    }
+
+    @Test
+    fun pushSemOsNomesFicaComoChegou() {
+        assertNull(pushDetailFromPush(pushCompleto(semChaves = setOf("server_name")), conhecida(), null, CACHE_TEXTS, agora))
+        assertNull(pushDetailFromPush(pushCompleto(semChaves = setOf("channel_type")), conhecida(), null, CACHE_TEXTS, agora))
+        assertNull(pushDetailFromPush(pushCompleto(semChaves = setOf("channel_name")), conhecida(), null, CACHE_TEXTS, agora))
+        assertNull(pushDetailFromPush(push, null, null, CACHE_TEXTS, agora), "um push de servidor antigo")
+    }
+
+    @Test
+    fun semONomeDeExibicaoValeOTituloDoPush() {
+        val detail = assertNotNull(pushDetailFromPush(pushCompleto(semChaves = setOf("author_name")), null, null, CACHE_TEXTS, agora))
+
+        assertEquals("ana", detail.line.author)
+    }
+
+    // PushWithoutSession: o índice e a foto
+
+    private class Fetches {
+        val asked = ArrayList<String>()
+        var answer: ByteArray? = byteArrayOf(1, 2, 3)
+
+        suspend fun fetch(request: PushAvatarRequest): ByteArray? {
+            asked += request.url
+            return answer
+        }
+    }
+
+    private suspend fun semSessao(fetches: Fetches, contas: List<IndexedAccountInput> = listOf(IndexedAccountInput("conta-a", papo, eu, "eu", servidor))): PushWithoutSession {
+        val index = NotificationAccountIndex(FakeCacheStore(), FakeShrinker(), Dispatchers.Unconfined, { true })
+        index.sync(contas)
+        return PushWithoutSession(index, PushAuthorAvatars(fetches::fetch, { it }), { CACHE_TEXTS }) { agora }
+    }
+
+    @Test
+    fun semSessaoAchaAContaPeloServidorEUsuarioEPedeAFoto() = runTest {
+        val fetches = Fetches()
+
+        val detail = assertNotNull(semSessao(fetches).detailOf(pushCompleto()))
+
+        assertEquals("conta-a", detail.accountId)
+        assertEquals(NotificationIcon.Image(NotificationAvatar(servidor)), detail.largeIcon)
+        assertEquals(listOf("$papo/users/$ana/avatar?v=abc123"), fetches.asked)
+        assertEquals(NotificationAvatar(byteArrayOf(1, 2, 3)), detail.line.avatar)
+    }
+
+    @Test
+    fun outraPessoaNoMesmoServidorNaoEAConta() = runTest {
+        val detail = assertNotNull(semSessao(Fetches()).detailOf(pushCompleto(extra = mapOf("recipient_id" to "0c0c0c0c-8888-4888-8888-888888888888"))))
+
+        assertNull(detail.accountId)
+    }
+
+    @Test
+    fun enderecoDeFotoQueNaoEOAceitoNaoEPedido() = runTest {
+        val fetches = Fetches()
+
+        val detail = assertNotNull(semSessao(fetches).detailOf(pushCompleto(extra = mapOf("author_avatar_url" to "https://rastreador.exemplo/a.png"))))
+
+        assertEquals(emptyList(), fetches.asked)
+        assertNull(detail.line.avatar)
+    }
+
+    @Test
+    fun fotoDoWebhookPeloEnderecoDoProprioWebhook() = runTest {
+        val fetches = Fetches()
+        val push = pushCompleto(extra = mapOf("webhook_id" to webhook, "author_avatar_url" to "$papo/webhooks/$webhook/avatar"))
+
+        val detail = assertNotNull(semSessao(fetches).detailOf(push))
+
+        assertEquals(listOf("$papo/webhooks/$webhook/avatar"), fetches.asked)
+        assertEquals("w:$webhook/ana", detail.line.authorKey)
+    }
+
+    @Test
+    fun servidorHttpSoComContaNoIndice() = runTest {
+        val local = "http://10.0.2.2:8080"
+        val push = pushCompleto(extra = mapOf("server_url" to local, "author_avatar_url" to "$local/users/$ana/avatar"))
+
+        val semConta = Fetches()
+        semSessao(semConta).detailOf(push)
+        assertEquals(emptyList(), semConta.asked)
+
+        val comConta = Fetches()
+        val detail = assertNotNull(semSessao(comConta, listOf(IndexedAccountInput("conta-l", local, eu, "eu", null))).detailOf(push))
+        assertEquals(listOf("$local/users/$ana/avatar"), comConta.asked)
+        assertEquals("conta-l", detail.accountId)
+    }
+
+    @Test
+    fun semFotoALinhaSaiComAInicial() = runTest {
+        val fetches = Fetches().apply { answer = null }
+
+        val detail = assertNotNull(semSessao(fetches).detailOf(pushCompleto()))
+
+        assertNull(detail.line.avatar)
+    }
+
+    @Test
+    fun semSessaoPushDeServidorAntigoFicaComoChegou() = runTest {
+        val fetches = Fetches()
+
+        assertNull(semSessao(fetches).detailOf(push))
+        assertEquals(emptyList(), fetches.asked)
+    }
+
+    @Test
+    fun oCaminhoInteiroPeloResolvedor() = runTest {
+        val locked = PushSenderResolver(
+            Env(lockEnabled = true), backgroundScope, { true }, PushSenderResolver.LIMIT, testTimeSource, semSessao(Fetches())::detailOf,
+        ) { agora }
+
+        val detail = assertNotNull(locked.detailOf(pushCompleto()))
+
+        assertEquals("Servidor Teste #geral", detail.heading)
+        assertEquals("Ana Souza", detail.line.author)
+        assertContentEquals(byteArrayOf(1, 2, 3), detail.line.avatar?.image)
     }
 }

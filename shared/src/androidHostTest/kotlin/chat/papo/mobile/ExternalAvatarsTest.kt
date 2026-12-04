@@ -1,11 +1,12 @@
 package chat.papo.mobile
 
-import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.AvatarSource
 import chat.papo.mobile.chat.ExternalAvatarClient
 import chat.papo.mobile.chat.ExternalAvatars
 import chat.papo.mobile.chat.ExternalImageException
 import chat.papo.mobile.chat.PushAuthorAvatars
+import chat.papo.mobile.chat.PushNotification
+import chat.papo.mobile.chat.pushAvatarRequest
 import chat.papo.mobile.media.MediaCache
 import chat.papo.mobile.media.MediaUnavailableException
 import chat.papo.mobile.platform.JcaCrypto
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -82,19 +84,33 @@ class ExternalAvatarsTest {
 
     // As rotas públicas do servidor, para o push sem sessão
 
+    private val ana = "0b6f1c1a-4444-4444-8444-444444444441"
+    private val bia = "9c1d2e3f-5555-4555-8555-555555555552"
+    private val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+
+    /** O pedido que um push de [server] com a imagem [avatar] permite, pela regra de [pushAvatarRequest]. */
+    private suspend fun request(avatar: String, server: String = "https://papo.exemplo.org", authorId: String? = ana, webhookId: String? = null) =
+        assertNotNull(
+            pushAvatarRequest(
+                PushNotification(
+                    "7a2e2c1b-2222-4222-8222-222222222222", "5b1d9e7c-3333-4333-8333-333333333333", "ana", "ana: oi", null,
+                    authorId = authorId, webhookId = webhookId, authorAvatarUrl = avatar,
+                    serverUrl = server, recipientId = "9e8d7c6b-7777-4777-8777-777777777777",
+                ),
+            ) { false },
+        )
+
     @Test
     fun imagemPublicaDoServidorSaiDaRotaDoUsuarioOuDoWebhookSemNadaDaConta() = runTest {
         val server = Cdn(png)
         val client = ExternalAvatarClient(server.engine)
-        val papo = ServerUrl("https://papo.exemplo.org/api")
-        val ana = "0b6f1c1a-4444-4444-8444-444444444441"
-        val webhook = "1a2b3c4d-6666-4666-8666-666666666663"
+        val papo = "https://papo.exemplo.org/api"
 
-        assertContentEquals(png, client.fetchServerAvatar(papo, AvatarSource.User(ana)))
-        assertContentEquals(png, client.fetchServerAvatar(papo, AvatarSource.Webhook(webhook)))
+        assertContentEquals(png, client.fetchPushAvatar(request("$papo/users/$ana/avatar?v=abc", papo)))
+        assertContentEquals(png, client.fetchPushAvatar(request("$papo/webhooks/$webhook/avatar", papo, authorId = null, webhookId = webhook)))
 
         assertEquals(
-            listOf("https://papo.exemplo.org/api/users/$ana/avatar", "https://papo.exemplo.org/api/webhooks/$webhook/avatar"),
+            listOf("$papo/users/$ana/avatar?v=abc", "$papo/webhooks/$webhook/avatar"),
             server.requests.map { it.url.toString() },
         )
         listOf(HttpHeaders.Cookie, HttpHeaders.Authorization, HttpHeaders.Referrer, HttpHeaders.Origin).forEach { header ->
@@ -104,17 +120,11 @@ class ExternalAvatarsTest {
     }
 
     @Test
-    fun imagemPublicaComIdForaDoFormatoNaoFazPedidoEAExternaSoNaLista() = runTest {
+    fun imagemDaCdnDoWebhookPeloCaminhoDaLista() = runTest {
         val server = Cdn(png)
         val client = ExternalAvatarClient(server.engine)
-        val papo = ServerUrl("https://papo.exemplo.org")
 
-        assertNull(client.fetchServerAvatar(papo, AvatarSource.User("../admin")))
-        assertNull(client.fetchServerAvatar(papo, AvatarSource.Webhook("a/b")))
-        assertNull(client.fetchServerAvatar(papo, AvatarSource.External("https://rastreador.exemplo/a.png")))
-        assertTrue(server.requests.isEmpty())
-
-        assertContentEquals(png, client.fetchServerAvatar(papo, AvatarSource.External(url)))
+        assertContentEquals(png, client.fetchPushAvatar(request(url, authorId = null, webhookId = webhook)))
         assertEquals(url, server.requests.single().url.toString())
         client.close()
     }
@@ -124,41 +134,93 @@ class ExternalAvatarsTest {
         val server = Cdn(png).also { it.status = HttpStatusCode.NotFound; it.type = "application/json" }
         val client = ExternalAvatarClient(server.engine)
 
-        assertNull(client.fetchServerAvatar(ServerUrl("https://papo.exemplo.org"), AvatarSource.User("0b6f1c1a-4444-4444-8444-444444444441")))
+        assertNull(client.fetchPushAvatar(request("https://papo.exemplo.org/users/$ana/avatar")))
         client.close()
     }
 
     @Test
     fun pushSemSessaoNaoRepeteABuscaSemImagemNemAQueFalhouAntesDoPrazo() = runTest {
         var answer: () -> ByteArray? = { null }
-        val asked = ArrayList<AvatarSource>()
-        val avatars = PushAuthorAvatars({ _, source -> asked += source; answer() }, testScheduler.timeSource)
-        val papo = ServerUrl("https://papo.exemplo.org")
-        val ana = AvatarSource.User("0b6f1c1a-4444-4444-8444-444444444441")
-        val bia = AvatarSource.User("9c1d2e3f-5555-4555-8555-555555555552")
+        val asked = ArrayList<String>()
+        val avatars = PushAuthorAvatars({ asked += it.url; answer() }, { it }, testScheduler.timeSource)
+        val daAna = request("https://papo.exemplo.org/users/$ana/avatar")
+        val daBia = request("https://papo.exemplo.org/users/$bia/avatar", authorId = bia)
+        val daAnaEmOutro = request("https://outro.exemplo.org/users/$ana/avatar", "https://outro.exemplo.org")
 
-        assertNull(avatars.of(papo, ana))
-        assertNull(avatars.of(papo, ana))
+        assertNull(avatars.of(daAna))
+        assertNull(avatars.of(daAna))
         assertEquals(1, asked.size)
         // Outra pessoa, e a mesma pessoa em outro servidor, são outras buscas (regra 4).
         answer = { png }
-        assertContentEquals(png, avatars.of(papo, bia))
-        assertContentEquals(png, avatars.of(ServerUrl("https://outro.exemplo.org"), ana))
+        assertContentEquals(png, avatars.of(daBia))
+        assertContentEquals(png, avatars.of(daAnaEmOutro))
         assertEquals(3, asked.size)
         // Passado o prazo de quem não tinha imagem, pede de novo.
         testScheduler.advanceTimeBy(PushAuthorAvatars.MISS_HOLD + 1.seconds)
-        assertContentEquals(png, avatars.of(papo, ana))
+        assertContentEquals(png, avatars.of(daAna))
         assertEquals(4, asked.size)
 
         answer = { throw IOException("rede") }
-        val carlos = AvatarSource.Webhook("1a2b3c4d-6666-4666-8666-666666666663")
-        assertFailsWith<IOException> { avatars.of(papo, carlos) }
-        assertNull(avatars.of(papo, carlos))
+        val doBot = request("https://papo.exemplo.org/webhooks/$webhook/avatar", authorId = null, webhookId = webhook)
+        assertNull(avatars.of(doBot))
+        assertNull(avatars.of(doBot))
         assertEquals(5, asked.size)
         testScheduler.advanceTimeBy(PushAuthorAvatars.FAILURE_HOLD + 1.seconds)
         answer = { png }
-        assertContentEquals(png, avatars.of(papo, carlos))
+        assertContentEquals(png, avatars.of(doBot))
         assertEquals(6, asked.size)
+    }
+
+    @Test
+    fun aImagemTrazidaFicaNaMemoriaReduzidaEAMaisAntigaSai() = runTest {
+        val asked = ArrayList<String>()
+        val avatars = PushAuthorAvatars({ asked += it.url; png }, { byteArrayOf(1) }, testScheduler.timeSource)
+        val primeira = request("https://papo.exemplo.org/users/$ana/avatar?v=0")
+
+        assertContentEquals(byteArrayOf(1), avatars.of(primeira))
+        assertContentEquals(byteArrayOf(1), avatars.of(primeira))
+        assertEquals(1, asked.size)
+
+        for (i in 1..PushAuthorAvatars.MAX_IMAGES) avatars.of(request("https://papo.exemplo.org/users/$ana/avatar?v=$i"))
+        assertEquals(1 + PushAuthorAvatars.MAX_IMAGES, asked.size)
+        // A primeira saiu da memória: pede de novo.
+        avatars.of(primeira)
+        assertEquals(2 + PushAuthorAvatars.MAX_IMAGES, asked.size)
+    }
+
+    @Test
+    fun imagemQueNaoSeReduzValeComoSemImagem() = runTest {
+        val asked = ArrayList<String>()
+        val avatars = PushAuthorAvatars({ asked += it.url; png }, { null }, testScheduler.timeSource)
+        val daAna = request("https://papo.exemplo.org/users/$ana/avatar")
+
+        assertNull(avatars.of(daAna))
+        assertNull(avatars.of(daAna))
+        assertEquals(1, asked.size)
+        testScheduler.advanceTimeBy(PushAuthorAvatars.MISS_HOLD + 1.seconds)
+        avatars.of(daAna)
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun buscaQueDemoraAlemDoTempoVaiComoFalha() = runTest {
+        val asked = ArrayList<String>()
+        val avatars = PushAuthorAvatars({ asked += it.url; delay(PushAuthorAvatars.WAIT * 2); png }, { it }, testScheduler.timeSource)
+        val daAna = request("https://papo.exemplo.org/users/$ana/avatar")
+
+        assertNull(avatars.of(daAna))
+        assertNull(avatars.of(daAna))
+        assertEquals(1, asked.size)
+        testScheduler.advanceTimeBy(PushAuthorAvatars.FAILURE_HOLD + 1.seconds)
+        assertNull(avatars.of(daAna))
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun cancelamentoDaBuscaSobe() = runTest {
+        val avatars = PushAuthorAvatars({ throw kotlinx.coroutines.CancellationException("fechou") }, { it }, testScheduler.timeSource)
+
+        assertFailsWith<kotlinx.coroutines.CancellationException> { avatars.of(request("https://papo.exemplo.org/users/$ana/avatar")) }
     }
 
     // O cliente

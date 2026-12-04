@@ -4,7 +4,6 @@ import chat.papo.mobile.data.api.MessageDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -71,11 +70,11 @@ data class PushConversation(
 /**
  * O push refeito com o que se sabe da conversa na conta [accountId], no padrão das notificações que o app monta: o título da
  * conversa ([heading]: `Servidor #canal`, ou o servidor numa conversa direta), o ícone grande (foto do servidor, ou da pessoa numa conversa direta) e a linha
- * de quem escreveu, com nome e foto. Só vive na memória e vai para a notificação; o que fica guardado para um push sem sessão é
- * só o que o [NotificationCache] guarda, cifrado (regra 8, com a exceção dele).
+ * de quem escreveu, com nome e foto. Só vive na memória e vai para a notificação: nada dele é guardado.
  */
 data class PushDetail(
-    val accountId: String,
+    /** A conta local do push; nula num push sem sessão de uma conta que o índice não acha (ver [PushWithoutSession]). */
+    val accountId: String?,
     val kind: ConversationKind,
     val heading: String,
     val subText: String?,
@@ -88,14 +87,16 @@ data class PushDetail(
 /**
  * Monta o [PushDetail] de [push]. O autor vem da linha da caixa ([row], quando há): o nome que a conta conhece
  * ([userName]) ou o do autor externo do webhook, com a foto de [avatar] (pedida por [source]). Sem a linha, vale quem o push diz
- * que escreveu ([PushNotification.authorKey]) com o nome do título; num servidor que não o diz, numa conversa direta o autor é a
- * outra pessoa e num canal vale o nome que o servidor pôs no título do push, sem foto. O texto é o que o
+ * que escreveu ([PushNotification.authorKey]), com o nome que a conta conhece ou o que o push traz ([PushNotification.authorName]);
+ * num servidor que não diz quem escreveu, numa conversa direta o autor é a outra pessoa e num canal vale o nome que o servidor pôs
+ * no título do push, sem foto. O texto é o que o
  * servidor mandou na prévia, sem o nome do autor ([PushNotification.text]), como as mensagens do app: sem marcação e com as
  * menções pelo nome. Nunca lê mais que o push e o que [conversation] já traz.
  *
  * Um push de mensagem sem texto (só anexo ou embed) chega com o texto vazio. Com [parts], a mensagem como o servidor a tem, a
  * linha diz o que foi enviado ([notificationText]) e leva a miniatura [image] (a de [previewAttachment], se veio); sem [parts], ou
- * se a mensagem já não tem anexo nem embed, a linha diz só que veio algo sem texto ([AttachmentLabels.unknownContent]).
+ * se a mensagem já não tem anexo nem embed, a linha diz só que veio algo sem texto ([AttachmentLabels.unknownContent]). Com texto,
+ * a miniatura [image] vai antes dele, numa linha só dela com o rótulo do anexo ([NotificationLine.imageLabel]).
  */
 fun pushDetailOf(
     push: PushNotification,
@@ -110,10 +111,14 @@ fun pushDetailOf(
     image: NotificationImage? = null,
 ): PushDetail {
     val kind = conversation.kind
-    val known = row?.let { it.authorId?.let(userName) ?: it.externalAuthor?.name }
+    val known = if (row != null) row.authorId?.let(userName) ?: row.externalAuthor?.name else push.authorId?.let(userName) ?: push.authorName
     val fallback = if (row == null && kind == ConversationKind.Dm) conversation.name else push.text.author
     val author = notificationName(known, "").ifEmpty { notificationName(fallback, texts.unknownUser) }
-    val key = if (row != null) authorKeyOf(row.authorId, row.webhookId, row.externalAuthor?.name) else push.authorKey ?: conversation.peerId?.let { "u:$it" }
+    val key = if (row != null) {
+        authorKeyOf(row.authorId, row.webhookId, row.externalAuthor?.name)
+    } else {
+        push.authorKey ?: conversation.peerId?.let { "u:$it" }
+    }
     val peerAvatar = avatar.takeIf { kind == ConversationKind.Dm && source == conversation.peerId?.let(AvatarSource::User) }
     val heading = notificationHeading(kind, conversation.name, conversation.info)
     val withoutText = push.text.text.isBlank()
@@ -124,6 +129,9 @@ fun pushDetailOf(
         // O servidor corta o texto do push em 512 caracteres.
         else -> notificationText(push.text.text, emptyList(), emptyList(), userName, texts, cut = true)
     }
+    // Com texto, a miniatura vai antes da legenda, numa linha só dela.
+    val imageLabel = if (withoutText || parts == null) null else captionImageLabel(push.text.text, parts.attachments, userName, texts, cut = true)
+    val picture = image.takeIf { described != null || imageLabel != null }
     return PushDetail(
         accountId = conversation.accountId,
         kind = kind,
@@ -136,7 +144,8 @@ fun pushDetailOf(
             at = Instant.fromEpochMilliseconds(push.sentAtMillis ?: nowMillis),
             authorKey = key,
             avatar = avatar,
-            image = image.takeIf { described != null },
+            image = picture,
+            imageLabel = imageLabel.takeIf { picture != null },
         ),
         selfName = texts.you,
     )
@@ -248,7 +257,7 @@ interface PushSenderEnvironment {
  * atrasa ou perde um push). O push traz só o canal e a mensagem, então:
  *  1. só há sessão sem a pessoa: aberta, ou aberta sem a pessoa com o bloqueio desligado ([actionAccess]). Com o bloqueio
  *     ligado e sem sessão o banco, o cookie e o cache de mídia da conta só abrem com a digital (regras 7 e 8) e não se lê nada
- *     deles; o push fica como chegou, ou refeito pelo [NotificationCache] (ver abaixo);
+ *     deles; o push fica como chegou, ou refeito só com o que ele traz ([withoutSession], ver abaixo);
  *  2. a conta é a única do aparelho que conhece o canal (regra 4); nenhuma, ou mais de uma, e o push fica como chegou;
  *  3. a conversa é a que a conta conhece; o autor é o da linha da caixa dessa conta com `message_id` do push (sem ela, o que o
  *     push diz, [PushNotification.authorSource]), e
@@ -257,17 +266,18 @@ interface PushSenderEnvironment {
  *
  * Um push custa, no máximo, um pedido da caixa (só se o push diz que a linha existe) e um da imagem (o cache de mídia da conta
  * responde sem pedido a imagem que já tem), sem repetir nenhum. Um push sem texto (só anexo ou embed) custa mais dois: um pedido
- * das mensagens mais novas do canal, para saber o que a mensagem tem, e um da miniatura do anexo (só se [images] deixa); um push com
- * texto não pede nenhum dos dois. O trabalho roda no [scope] (o do grafo, que é o dono) e tem
+ * das mensagens mais novas do canal, para saber o que a mensagem tem, e um da miniatura do anexo (só se [images] deixa). Um push com
+ * texto só custa esses dois se [images] deixa, para a miniatura de uma foto com legenda; sem ela não pede nenhum dos dois. O
+ * trabalho roda no [scope] (o do grafo, que é o dono) e tem
  * [limit] no total, abrir a sessão incluído: quem chama só espera. Se estoura o teto, os pushes dos próximos [STALL_PAUSE] não
  * buscam nada, para uma rede parada não atrasar, um a um, os pushes seguintes (o serviço do FCM os entrega numa thread só).
  *
  * [enabled] diz se vale buscar: não vale com o conteúdo das notificações escondido nem sem permissão de notificar.
  *
- * Exceção ao passo 1, por decisão do mantenedor: sem nenhuma sessão ao alcance, [withoutSession] (o [NotificationCache], que a
- * plataforma guarda cifrado com uma chave que não exige a digital) refaz o push com o que as notificações já mostraram antes e,
- * se falta a imagem de quem escreveu, com a imagem pública dele, pedida sem cookie ao servidor que o cache guarda.
- * Com uma sessão ao alcance ele nunca é lido: o que a sessão sabe é sempre mais novo, e é ela que o enche ([memory]).
+ * Exceção ao passo 1, por decisão do mantenedor: sem nenhuma sessão ao alcance, [withoutSession] ([PushWithoutSession]) refaz o
+ * push com o que ele mesmo traz (os nomes do servidor, do canal e de quem escreveu), o ícone do servidor que o
+ * [NotificationAccountIndex] guarda e a imagem pública de quem escreveu, pedida sem cookie. Com uma sessão ao alcance ele não é
+ * usado: o que a sessão sabe é sempre mais novo.
  */
 class PushSenderResolver(
     private val env: PushSenderEnvironment,
@@ -275,9 +285,7 @@ class PushSenderResolver(
     private val enabled: () -> Boolean,
     private val limit: Duration = LIMIT,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    /** Onde o push refeito com uma sessão deixa o que um push sem sessão precisará; nulo sem o cache. */
-    private val memory: NotificationMemory? = null,
-    /** O push refeito sem sessão, pelo cache; nulo sem o cache, e então o push fica como chegou. */
+    /** O push refeito sem sessão, só com o que ele traz; nulo onde não há, e então o push fica como chegou. */
     private val withoutSession: (suspend (PushNotification) -> PushDetail?)? = null,
     /** A notificação pode levar a miniatura de um anexo ([SystemNotifier.imagesAllowed])? Senão a miniatura nem é pedida. */
     private val images: () -> Boolean = { false },
@@ -326,37 +334,18 @@ class PushSenderResolver(
         val conversation = account.conversationOf(push.channelId) ?: return null
         // O que o push diz vem de fora: a linha tem de ser da mesma conversa.
         val row = optional { account.rowOf(push) }?.takeIf { it.channelId == push.channelId }
-        // Sem a linha, quem escreveu é o que o push diz (um servidor que o manda) ou, numa conversa direta, a outra pessoa.
+        // Sem texto, o que a mensagem tem é a linha; com texto, vale saber se a notificação pode levar a miniatura do anexo.
+        val parts = if (push.text.text.isBlank() || images()) optional { account.partsOf(push) } else null
+        // Quem escreveu: a linha da caixa, o que o push diz (um servidor que o manda) ou, numa conversa direta, a outra pessoa.
         val source = if (row != null) {
             avatarSourceOf(row.authorId, row.webhookId, row.externalAuthor?.avatarUrl)
         } else {
             push.authorSource ?: conversation.peerId?.takeIf { push.authorKey == null }?.let(AvatarSource::User)
         }
         val avatar = source?.let { optional { account.avatar(it) } }?.let(::NotificationAvatar)
-        // Só um push sem texto precisa saber o que a mensagem tem: com texto, o texto do push já é a linha.
-        val parts = if (push.text.text.isBlank()) optional { account.partsOf(push) } else null
         val preview = parts?.let { previewAttachment(it.attachments) }
         val image = if (preview != null && images()) optional { account.thumbnail(push, preview.id) }?.let(::notificationImageOf) else null
         return pushDetailOf(push, conversation, row, account.texts, account::userName, source, avatar, nowMillis(), parts, image)
-            .also { remember(push, conversation, it) }
-    }
-
-    /**
-     * Deixa no cache o que o push refeito mostra, para o próximo push da conversa sem sessão. O título do push é o nome que o
-     * servidor deu ao autor, e o par com o nome de exibição e a foto vem de um push de verdade. No escopo do grafo, depois do push
-     * refeito: gravar não atrasa nem muda a notificação.
-     */
-    private fun remember(push: PushNotification, conversation: PushConversation, detail: PushDetail) {
-        val memory = memory ?: return
-        val key = detail.line.authorKey?.takeIf { push.title.isNotBlank() }
-        val update = NotificationCacheUpdate(
-            server = CachedServerInput(conversation.info.serverName, conversation.info.username, conversation.info.serverIcon?.image, conversation.info.serverUrl),
-            conversations = mapOf(push.channelId to CachedConversationInput(conversation.kind, conversation.name, conversation.peerId)),
-            authors = listOfNotNull(key?.let { CachedAuthorInput(it, push.title, detail.line.author, detail.line.avatar?.image) }),
-        )
-        scope.launch {
-            optional { memory.update(conversation.accountId, update) }
-        }
     }
 
     /** O que falha (rede, 429, imagem recusada) vira ausência: o push sai sem aquilo. O cancelamento segue adiante. */
@@ -374,5 +363,64 @@ class PushSenderResolver(
 
         /** Depois de um estouro do teto, por quanto tempo os pushes seguintes não buscam. */
         val STALL_PAUSE = 60.seconds
+    }
+}
+
+/**
+ * O push refeito só com o que ele traz, para um push sem sessão (o app bloqueado), no mesmo padrão de [pushDetailOf]: título
+ * `Servidor #canal` (ou o servidor, numa conversa direta), com os nomes que o servidor mandou; ícone grande, o do servidor que o
+ * índice guarda para a conta [account] (ou as iniciais), ou a foto da pessoa numa conversa direta; e a linha de quem escreveu, com
+ * o nome de exibição e a foto ([avatar]). O texto é o que o servidor mandou, limpo ([notificationPreview]): sem os nomes da conta
+ * não há como desfazer menções. Nulo se o push não traz os nomes (servidor sem `PUBLIC_URL`, antigo, ou `PUSH_PREVIEW=hidden`):
+ * então ele fica como chegou.
+ */
+fun pushDetailFromPush(push: PushNotification, account: IndexedMatch?, avatar: NotificationAvatar?, texts: NotificationTexts, nowMillis: Long): PushDetail? {
+    val serverName = push.serverName ?: return null
+    val kind = push.kind ?: return null
+    val author = notificationName(push.authorName ?: push.text.author, texts.unknownUser)
+    val name = if (kind == ConversationKind.Dm) author else push.channelName ?: return null
+    val info = NotificationAccountInfo(
+        serverName = serverName,
+        serverIcon = account?.account?.icon?.let { NotificationAvatar(it.bytes) },
+        username = account?.account?.username.orEmpty(),
+        multipleAccounts = account?.multipleAccounts == true && account.account.username.isNotEmpty(),
+    )
+    val heading = notificationHeading(kind, name, info)
+    val peerId = push.authorId.takeIf { kind == ConversationKind.Dm }
+    return PushDetail(
+        accountId = account?.accountId,
+        kind = kind,
+        heading = heading.title,
+        subText = heading.subText,
+        // Sem conta conhecida, as iniciais do servidor levam a cor do próprio endereço dele.
+        largeIcon = largeIconFor(kind, account?.accountId ?: push.serverUrl ?: serverName, info, name, peerId, avatar.takeIf { kind == ConversationKind.Dm }),
+        line = NotificationLine(
+            author = author,
+            text = notificationPreview(push.text.text, texts.labels.unknownContent),
+            at = Instant.fromEpochMilliseconds(push.sentAtMillis ?: nowMillis),
+            authorKey = push.authorKey,
+            avatar = avatar,
+        ),
+        selfName = texts.you,
+    )
+}
+
+/**
+ * O push sem sessão ([PushSenderResolver]): acha a conta do aparelho pelo par (`server_url`, `recipient_id`) no [index], pede a
+ * imagem de quem escreveu a [avatars] (só o endereço que [pushAvatarRequest] aceita) e monta o [pushDetailFromPush]. A imagem é
+ * opcional: sem ela (falha, sem foto, endereço recusado) o push sai com a inicial.
+ */
+class PushWithoutSession(
+    private val index: NotificationAccountIndex,
+    private val avatars: PushAuthorAvatars,
+    private val texts: suspend () -> NotificationTexts,
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
+    suspend fun detailOf(push: PushNotification): PushDetail? {
+        if (push.serverName == null || push.kind == null) return null
+        val account = push.serverUrl?.let { server -> push.recipientId?.let { index.find(server, it) } }
+        val request = pushAvatarRequest(push) { server -> account?.account?.server == server || index.knowsServer(server) }
+        val avatar = request?.let { avatars.of(it) }?.let(::NotificationAvatar)
+        return pushDetailFromPush(push, account, avatar, texts(), nowMillis())
     }
 }

@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import chat.papo.mobile.account.ServerUrl
 import kotlin.time.Instant
 
 /** A chave do dado do push com o id do canal ou da conversa direta (`Data.channel_id` do papo-push). */
@@ -17,8 +18,32 @@ const val PUSH_DATA_AUTHOR = "author_id"
 /** A chave do dado do push com o id do webhook que escreveu; só numa mensagem de webhook, de um servidor que a manda. */
 const val PUSH_DATA_WEBHOOK = "webhook_id"
 
-/** A chave do dado do push com o `avatar_url` do autor externo de um webhook, quando ele tem. */
+/**
+ * A chave do dado do push com a imagem de quem escreveu: num servidor com `PUBLIC_URL`, o endereço completo (usuário ou webhook);
+ * antes, só num webhook, o `avatar_url` do autor externo (o caminho `/webhooks/<id>/avatar` ou o endereço de fora).
+ */
 const val PUSH_DATA_AUTHOR_AVATAR = "author_avatar_url"
+
+/** A chave do endereço público do servidor ([ServerUrl.value]); vem sempre com [PUSH_DATA_RECIPIENT], de um servidor com `PUBLIC_URL`. */
+const val PUSH_DATA_SERVER_URL = "server_url"
+
+/** A chave do id do usuário que recebe o push: com [PUSH_DATA_SERVER_URL], diz de que conta do aparelho ele é. */
+const val PUSH_DATA_RECIPIENT = "recipient_id"
+
+/** A chave do nome do servidor (até 128 bytes, cortado pelo servidor). */
+const val PUSH_DATA_SERVER_NAME = "server_name"
+
+/** A chave do tipo da conversa: `dm`, ou o tipo do canal (`text`, `voice`). */
+const val PUSH_DATA_CHANNEL_TYPE = "channel_type"
+
+/** A chave do nome do canal (até 128 bytes); não vem numa conversa direta. */
+const val PUSH_DATA_CHANNEL_NAME = "channel_name"
+
+/** A chave do nome de exibição de quem escreveu (apelido ou nome; num webhook, o do autor externo; até 256 bytes). */
+const val PUSH_DATA_AUTHOR_NAME = "author_name"
+
+/** O tamanho de um nome que o push traz; o servidor corta em 256 bytes, e mais que isto não é de um servidor que segue a regra. */
+private const val MAX_PUSH_NAME = 512
 
 /** O tamanho que o `avatar_url` de um push pode ter; passou disso, não vale (as regras de [avatarSourceOf] decidem o resto). */
 private const val MAX_PUSH_AVATAR_URL = 2048
@@ -74,16 +99,37 @@ data class PushNotification(
     val authorId: String? = null,
     /** O webhook que escreveu ([PUSH_DATA_WEBHOOK]); nulo numa mensagem de usuário ou num servidor que não o manda. */
     val webhookId: String? = null,
-    /** O `avatar_url` do autor externo do webhook ([PUSH_DATA_AUTHOR_AVATAR]), ainda não conferido; só com [webhookId]. */
+    /** A imagem de quem escreveu ([PUSH_DATA_AUTHOR_AVATAR]), ainda não conferida: quem a pede passa por [pushAvatarRequest]. */
     val authorAvatarUrl: String? = null,
+    /** O endereço do servidor ([PUSH_DATA_SERVER_URL]), já normalizado; vem sempre com [recipientId]. */
+    val serverUrl: String? = null,
+    /** Quem recebe ([PUSH_DATA_RECIPIENT]); com [serverUrl], acha a conta do aparelho. */
+    val recipientId: String? = null,
+    /** O nome do servidor ([PUSH_DATA_SERVER_NAME]), já limpo; nulo se não veio. */
+    val serverName: String? = null,
+    /** O tipo da conversa ([PUSH_DATA_CHANNEL_TYPE]); nulo se não veio ou não é conhecido. */
+    val kind: ConversationKind? = null,
+    /** O nome do canal ([PUSH_DATA_CHANNEL_NAME]), já limpo; nulo numa conversa direta ou se não veio. */
+    val channelName: String? = null,
+    /** O nome de exibição de quem escreveu ([PUSH_DATA_AUTHOR_NAME]), já limpo; nulo se não veio. */
+    val authorName: String? = null,
 ) {
     val tag: String get() = pushTag(channelId)
 
     /** O autor e o texto do push, separados ([splitPush]). */
     val text: PushText get() = splitPush(title, body)
 
-    /** De onde vem a imagem de quem escreveu, pela regra de sempre ([avatarSourceOf]); nulo se o push não diz quem escreveu. */
-    val authorSource: AvatarSource? get() = if (authorId == null && webhookId == null) null else avatarSourceOf(authorId, webhookId, authorAvatarUrl)
+    /**
+     * De onde a conta de uma sessão pega a imagem de quem escreveu, pela regra de sempre ([avatarSourceOf]); nulo se o push não diz
+     * quem escreveu. O endereço completo da imagem do próprio webhook ([serverUrl] + `/webhooks/<id>/avatar`) vale como o caminho
+     * dele: a sessão a pede ao servidor da conta, pelo id, e não ao endereço que o push traz.
+     */
+    val authorSource: AvatarSource? get() {
+        if (authorId == null && webhookId == null) return null
+        val url = authorAvatarUrl
+        val relative = if (url != null && serverUrl != null && url.startsWith("$serverUrl/")) url.substring(serverUrl.length) else url
+        return avatarSourceOf(authorId, webhookId, relative)
+    }
 
     /**
      * A chave de quem escreveu ([authorKeyOf]), a mesma que o app dá ao autor da mensagem: num webhook vai com o nome do título,
@@ -109,6 +155,10 @@ data class PushNotification(
  * e da mensagem em [data], no formato dos ids do servidor. O que vem de fora não é confiável: sem isso o push não é do app
  * (nulo) e quem chamou o deixa para o Android mostrar, como sempre. Uma mensagem só de dados, sem texto, também não tem o
  * que mostrar. Quem escreveu (usuário ou webhook) só vale com o id no formato dos do servidor, e o webhook ganha do usuário.
+ *
+ * O contexto de exibição (servidor com `PUBLIC_URL`) também é conferido: o endereço do servidor só vale normalizado como o app
+ * guarda os seus ([ServerUrl.parse]) e junto com o id de quem recebe (um sem o outro sai); os nomes são limpos como o texto das
+ * notificações; o nome do canal sai numa conversa direta. O endereço da imagem só é conferido por quem a pede ([pushAvatarRequest]).
  */
 fun readPush(title: String?, body: String?, data: Map<String, String>, sentAtMillis: Long?): PushNotification? {
     if (title.isNullOrBlank() && body.isNullOrBlank()) return null
@@ -117,12 +167,30 @@ fun readPush(title: String?, body: String?, data: Map<String, String>, sentAtMil
     val notification = data[PUSH_DATA_NOTIFICATION]?.takeIf { NotificationOpen.isSafeId(it) }
     val webhook = data[PUSH_DATA_WEBHOOK]?.takeIf { NotificationOpen.isSafeId(it) }
     val author = data[PUSH_DATA_AUTHOR]?.takeIf { webhook == null && NotificationOpen.isSafeId(it) }
-    val avatarUrl = data[PUSH_DATA_AUTHOR_AVATAR]?.takeIf { webhook != null && it.isNotEmpty() && it.length <= MAX_PUSH_AVATAR_URL }
+    val avatarUrl = data[PUSH_DATA_AUTHOR_AVATAR]?.takeIf { (webhook != null || author != null) && it.isNotEmpty() && it.length <= MAX_PUSH_AVATAR_URL }
+    val server = data[PUSH_DATA_SERVER_URL]?.takeIf { it.length <= MAX_PUSH_AVATAR_URL }
+        ?.let { (ServerUrl.parse(it) as? ServerUrl.Parsed.Ok)?.url?.value?.takeIf { normalized -> normalized == it } }
+    val recipient = data[PUSH_DATA_RECIPIENT]?.takeIf { NotificationOpen.isSafeId(it) }
+    val paired = server != null && recipient != null
+    val kind = when (data[PUSH_DATA_CHANNEL_TYPE]) {
+        "dm" -> ConversationKind.Dm
+        "text", "voice" -> ConversationKind.Channel
+        else -> null
+    }
     return PushNotification(
         channel, message, title.orEmpty(), body.orEmpty(), sentAtMillis?.takeIf { it > 0L }, notification,
         authorId = author, webhookId = webhook, authorAvatarUrl = avatarUrl,
+        serverUrl = server.takeIf { paired },
+        recipientId = recipient.takeIf { paired },
+        serverName = pushName(data[PUSH_DATA_SERVER_NAME]),
+        kind = kind,
+        channelName = pushName(data[PUSH_DATA_CHANNEL_NAME]).takeIf { kind != ConversationKind.Dm },
+        authorName = pushName(data[PUSH_DATA_AUTHOR_NAME]),
     )
 }
+
+/** Um nome do push, limpo como os das notificações; nulo se não veio, é grande demais ou não sobra nada. */
+private fun pushName(raw: String?): String? = raw?.takeIf { it.length <= MAX_PUSH_NAME }?.let { notificationName(it, "") }?.ifEmpty { null }
 
 /**
  * As linhas da notificação de uma conversa depois de [added]: a linha de mesmo id de [existing] é trocada no lugar (o mesmo
@@ -135,6 +203,14 @@ fun <T> mergePushLines(existing: List<T>, added: T, max: Int, idOf: (T) -> Strin
     val merged = if (at >= 0) existing.toMutableList().also { it[at] = added } else existing + added
     return merged.takeLast(max)
 }
+
+/**
+ * O horário da linha de um push refeita com a foto de quem escreveu ([gainsPicture]). O Android não redesenha o avatar de uma
+ * linha trocada por outra com o mesmo texto, o mesmo horário e o mesmo nome: reaproveita o desenho de antes, com a inicial, e a
+ * foto nunca aparece. Um milissegundo de diferença basta para ele desenhar a linha de novo, sem tocar nem piscar. Sem foto
+ * nova, ou se o horário já é outro que o da linha na barra ([shownAt]), fica [at].
+ */
+fun refinedLineTime(at: Long, shownAt: Long?, gainsPicture: Boolean): Long = if (gainsPicture && shownAt == at) at + 1 else at
 
 /**
  * A marca (`tag`) da notificação que o app monta, com o tempo real, para a conversa [conversationId] da conta [accountId]:

@@ -7,12 +7,8 @@ import android.graphics.Color
 import android.security.keystore.KeyInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import chat.papo.mobile.chat.CachedAuthorInput
-import chat.papo.mobile.chat.CachedConversationInput
-import chat.papo.mobile.chat.CachedServerInput
-import chat.papo.mobile.chat.ConversationKind
-import chat.papo.mobile.chat.NotificationCache
-import chat.papo.mobile.chat.NotificationCacheUpdate
+import chat.papo.mobile.chat.IndexedAccountInput
+import chat.papo.mobile.chat.NotificationAccountIndex
 import chat.papo.mobile.platform.AndroidAvatarShrinker
 import chat.papo.mobile.platform.AndroidNotificationCacheStore
 import kotlinx.coroutines.Dispatchers
@@ -168,25 +164,19 @@ class NotificationCacheStoreTest {
     }
 
     @Test
-    fun oCacheCompletoAcompanhaOArquivoCifradoEOsDadosVoltamEmOutraInstancia() = runTest {
-        val photo = png(400, 300, Color.RED)
-        fun cache() = NotificationCache(store(), AndroidAvatarShrinker(), Dispatchers.IO, { true }, { 1_800_000_000_000L })
-        cache().update(
-            "conta-a",
-            NotificationCacheUpdate(
-                server = CachedServerInput("CYBER DIVERGENTES", "eu", photo),
-                conversations = mapOf("7a2e2c1b-2222-4222-8222-222222222222" to CachedConversationInput(ConversationKind.Channel, "geral", null)),
-                authors = listOf(CachedAuthorInput("u:0b6f1c1a-4444-4444-8444-444444444444", "ana", "Ana Souza Teste", photo)),
-            ),
-        )
+    fun oIndiceCompletoAcompanhaOArquivoCifradoEOsDadosVoltamEmOutraInstancia() = runTest {
+        val icon = png(400, 300, Color.RED)
+        val server = "https://papo.exemplo.org"
+        val user = "0b6f1c1a-4444-4444-8444-444444444444"
+        fun index() = NotificationAccountIndex(store(), AndroidAvatarShrinker(), Dispatchers.IO, { true })
+        index().sync(listOf(IndexedAccountInput("a1111111-1111-4111-8111-111111111111", server, user, "usuarioteste", icon)))
 
-        val found = assertNotNull(cache().lookup("7a2e2c1b-2222-4222-8222-222222222222", "ana"))
+        val found = assertNotNull(index().find(server, user))
 
-        assertEquals("CYBER DIVERGENTES", found.server.name)
-        assertEquals("Ana Souza Teste", found.author?.displayName)
-        val image = assertNotNull(found.author?.image).bytes
-        assertTrue(image.size <= NotificationCache.MAX_IMAGE_BYTES)
-        assertFalse("Ana Souza Teste" in file.readBytes().toString(Charsets.ISO_8859_1))
+        assertEquals("usuarioteste", found.account.username)
+        val image = assertNotNull(found.account.icon).bytes
+        assertTrue(image.size <= NotificationAccountIndex.MAX_IMAGE_BYTES)
+        assertFalse("usuarioteste" in file.readBytes().toString(Charsets.ISO_8859_1))
     }
 
     // O redutor de imagens
@@ -198,7 +188,7 @@ class NotificationCacheStoreTest {
         val bitmap = assertNotNull(BitmapFactory.decodeByteArray(small, 0, small.size))
         assertEquals(128, bitmap.width)
         assertEquals(96, bitmap.height)
-        assertTrue(small.size <= NotificationCache.MAX_IMAGE_BYTES, "bytes: ${small.size}")
+        assertTrue(small.size <= NotificationAccountIndex.MAX_IMAGE_BYTES, "bytes: ${small.size}")
     }
 
     @Test

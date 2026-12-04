@@ -35,9 +35,6 @@ interface ConversationDirectory {
 
     /** O nome de exibição do usuário [id], se o app o conhece. */
     fun userName(id: String): String?
-
-    /** O nome de usuário de [id] (o que o servidor põe no título do push), se o app o conhece; sem ele o autor não vai para o [NotificationCache]. */
-    fun username(id: String): String? = null
 }
 
 /**
@@ -92,7 +89,7 @@ fun interface AttachmentThumbnails {
  * Uma mensagem sem texto é descrita pelo que traz ([notificationText]: "📷 Foto", o título do embed). Quando o [notifier] deixa
  * ([SystemNotifier.imagesAllowed]), a miniatura do primeiro anexo que pode aparecer ([previewAttachment]) é pedida a [thumbnails]
  * junto com a imagem do autor e dentro do mesmo prazo ([AVATAR_WAIT]); a que chega depois também troca a notificação sem tocar.
- * Só uma mensagem sem texto leva a miniatura: com legenda a linha fica só com o texto.
+ * Sem texto a miniatura fica no lugar do rótulo; com texto ela vai antes dele, numa linha só dela ([captionImageLabel]), como no Discord.
  * Um anexo que a moderação marca como sensível ou bloqueado depois de a notificação sair a refaz sem a imagem e com o texto
  * genérico, e os embeds que chegam depois ([WsEvent.EmbedsUpdated]) dão o título à linha de uma mensagem só de embed.
  *
@@ -131,8 +128,6 @@ class NotificationDispatcher(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** O relógio do aparelho, só para dar hora à resposta do próprio usuário. */
     private val clock: () -> Instant = { Clock.System.now() },
-    /** Onde as notificações montadas deixam o que um push sem sessão precisará (ver [NotificationCache]); nulo onde a plataforma não tem. */
-    private val memory: NotificationMemory? = null,
     /** De onde vêm as miniaturas dos anexos; nulo onde não se mostram (a notificação fica só com o texto). */
     private val thumbnails: AttachmentThumbnails? = null,
 ) : AccountNotificationActions {
@@ -277,13 +272,12 @@ class NotificationDispatcher(
 
     /**
      * Pede a miniatura do anexo de [event] que pode aparecer ([previewAttachment]), no escopo da sessão: passado o prazo o pedido
-     * segue e a imagem que chegar troca a notificação ([adoptLateImage]). Nulo sem de onde pedir, sem anexo que valha, com texto na
-     * mensagem (o Android troca o texto de uma linha pela imagem: a legenda sumiria) ou quando o [notifier] não mostraria a imagem
-     * (conteúdo escondido, app bloqueado): então nada é pedido (regra 15).
+     * segue e a imagem que chegar troca a notificação ([adoptLateImage]). Nulo sem de onde pedir, sem anexo que valha ou quando o
+     * [notifier] não mostraria a imagem (conteúdo escondido, app bloqueado): então nada é pedido (regra 15).
      */
     private fun requestImage(event: WsEvent.MessageCreated, entry: Pending): ImageRequest? {
         val source = thumbnails ?: return null
-        if (!event.content.isNullOrBlank() || !notifier.imagesAllowed()) return null
+        if (!notifier.imagesAllowed()) return null
         val attachment = previewAttachment(moderated(event, entry)) ?: return null
         val result = scope.async {
             try {
@@ -310,7 +304,7 @@ class NotificationDispatcher(
         val image = request.result.await() ?: return
         val item = conversations[conversationId]?.tracked?.firstOrNull { it.messageId == messageId } ?: return
         if (previewAttachment(item.parts?.attachments.orEmpty())?.id != request.attachmentId || item.line.image == image) return
-        item.line = item.line.copy(image = image)
+        item.line = item.line.copy(image = image, imageLabel = imageLabelOf(item.parts))
         item.imageFor = request.attachmentId
         schedulePost(conversationId)
     }
@@ -420,6 +414,7 @@ class NotificationDispatcher(
             at = parseInstant(event.createdAt),
             authorKey = authorKey,
             image = image?.image,
+            imageLabel = image?.let { imageLabelOf(parts) },
         )
         // A linha da caixa tem o instante da notificação, um pouco depois do da mensagem: é o que acha a mensagem fora do que está guardado.
         val target = row?.let { NotificationTarget(event.id, it.createdAt, approximate = true) }
@@ -463,6 +458,10 @@ class NotificationDispatcher(
         refreshLine(event.channelId, item)
     }
 
+    /** O rótulo da miniatura de uma mensagem com texto ([captionImageLabel]); nulo sem texto, quando a miniatura fica no lugar do rótulo. */
+    private fun imageLabelOf(parts: MessageParts?): String? =
+        parts?.let { captionImageLabel(it.content, it.attachments, directory::userName, texts) }
+
     private fun trackedItem(conversationId: String, messageId: String): Tracked? =
         conversations[conversationId]?.tracked?.firstOrNull { it.messageId == messageId }
 
@@ -471,7 +470,8 @@ class NotificationDispatcher(
         val parts = item.parts ?: return
         val text = notificationText(parts.content, parts.attachments, parts.embeds, directory::userName, texts)
         val keepImage = item.imageFor != null && previewAttachment(parts.attachments)?.id == item.imageFor
-        val line = item.line.copy(text = text, image = item.line.image.takeIf { keepImage })
+        val image = item.line.image.takeIf { keepImage }
+        val line = item.line.copy(text = text, image = image, imageLabel = image?.let { imageLabelOf(parts) })
         if (line == item.line) return
         if (!keepImage) item.imageFor = null
         item.line = line
@@ -568,40 +568,6 @@ class NotificationDispatcher(
         conversation.alertNext = false
         conversation.lastPost = timeSource.markNow()
         outbox.trySend { notifier.post(notification) }
-        remember(conversationId, conversation, lines, info)
-    }
-
-    /**
-     * Deixa no cache das notificações o que esta notificação mostra e um push sem sessão vai precisar: o servidor, a conversa e
-     * quem escreveu (com a imagem, se a tem). Fora da fila de notificações, para não atrasar a próxima; o cache não regrava o que
-     * não mudou. Uma falha aqui não muda nada na notificação.
-     */
-    private fun remember(conversationId: String, conversation: Conversation, lines: List<NotificationLine>, info: NotificationAccountInfo) {
-        val memory = memory ?: return
-        val update = NotificationCacheUpdate(
-            server = CachedServerInput(info.serverName, info.username, info.serverIcon?.image, info.serverUrl),
-            conversations = mapOf(conversationId to CachedConversationInput(conversation.kind, conversation.title, conversation.peerId)),
-            authors = lines.mapNotNull(::cachedAuthorOf).distinctBy { it.key },
-        )
-        scope.launch {
-            try {
-                memory.update(accountId, update)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // O cache é um extra: o conteúdo é de fora e a plataforma pode falhar; nada disto vai para o registro (regra 5).
-            }
-        }
-    }
-
-    /**
-     * Quem escreveu [line], como o cache o guarda. O título de um push é o nome de usuário (ou o nome do webhook), não o nome de
-     * exibição que a linha mostra: sem o nome de usuário conhecido, o autor não entra.
-     */
-    private fun cachedAuthorOf(line: NotificationLine): CachedAuthorInput? {
-        val key = line.authorKey?.takeUnless { line.fromMe } ?: return null
-        val pushName = if (key.startsWith("u:")) directory.username(key.removePrefix("u:")) else line.author
-        return pushName?.let { CachedAuthorInput(key, it, line.author, line.avatar?.image) }
     }
 
     /** Chame no escopo da sessão (a mesma thread do resto): as ações mexem no que o despachante guarda. */

@@ -8,6 +8,8 @@ import chat.papo.mobile.account.AddAccountResult
 import chat.papo.mobile.account.InvalidServerUrl
 import chat.papo.mobile.chat.ActionVariant
 import chat.papo.mobile.chat.ConversationNotification
+import chat.papo.mobile.chat.IndexedAccountInput
+import chat.papo.mobile.chat.NotificationAccounts
 import chat.papo.mobile.chat.PushDetail
 import chat.papo.mobile.chat.PushNotification
 import chat.papo.mobile.chat.SystemNotifications
@@ -179,6 +181,7 @@ class AccountManagerTest {
             notifications: SystemNotifications? = null,
             pushTokens: PushTokens? = null,
             pushSuspended: StateFlow<Boolean> = MutableStateFlow(false),
+            index: NotificationAccounts? = null,
         ) = AccountManager(
             store = store,
             engine = backend.engine,
@@ -190,6 +193,7 @@ class AccountManagerTest {
             notifications = notifications,
             pushTokens = pushTokens,
             pushSuspended = pushSuspended,
+            index = index,
         ).also { it.setForeground(false) } // sem tempo real: o motor falso não fala WebSocket
     }
 
@@ -324,6 +328,50 @@ class AccountManagerTest {
         assertNull(f.store.all().single { it.first.id == bia.account.id }.second)
         // A outra conta segue como estava.
         assertTrue(!manager.accounts.value.single { it.id == ana.account.id }.sessionExpired)
+    }
+
+    /** O índice das notificações: guarda cada lista recebida e cada conta esquecida. */
+    private class FakeIndex : NotificationAccounts {
+        val syncs = ArrayList<List<IndexedAccountInput>>()
+        val forgotten = ArrayList<String>()
+
+        override suspend fun sync(accounts: List<IndexedAccountInput>) {
+            syncs += accounts
+        }
+
+        override suspend fun forgetAccount(accountId: String) {
+            forgotten += accountId
+        }
+    }
+
+    @Test
+    fun oIndiceDasNotificacoesRecebeAsContasDepoisDoLoadSemAsQueSairamEEsqueceARemovida() = runTest {
+        val f = Fixture(this)
+        val index = FakeIndex()
+        val manager = f.manager(this, index = index)
+        runCurrent()
+        assertEquals(emptyList(), index.syncs, "nada antes do load")
+
+        manager.load()
+        val ana = manager.begin(manager.probe("papo.test")).login("ana", "Senha@123")
+        val bia = manager.begin(manager.probe("papo.test")).login("bia", "Senha@456")
+        runCurrent()
+
+        val both = index.syncs.last()
+        assertEquals(listOf(ana.account.id, bia.account.id), both.map { it.accountId })
+        assertEquals(listOf("https://papo.test"), both.map { it.server }.distinct())
+        assertEquals(listOf("id-ana", "id-bia"), both.map { it.userId })
+        assertEquals(listOf("ana", "bia"), both.map { it.username })
+
+        manager.signOut(bia.account.id)
+        runCurrent()
+        assertEquals(listOf(ana.account.id), index.syncs.last().map { it.accountId })
+        assertEquals(listOf(bia.account.id), index.forgotten)
+
+        manager.remove(ana.account.id)
+        runCurrent()
+        assertEquals(emptyList(), index.syncs.last())
+        assertEquals(listOf(bia.account.id, ana.account.id), index.forgotten)
     }
 
     @Test

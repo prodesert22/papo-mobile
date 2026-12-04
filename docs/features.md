@@ -491,22 +491,26 @@ release notes in [releases/](../releases/) describe each version's changes.
   off), it then turns the push, without ringing again, into the same
   notification it builds itself: "Servidor #canal" as the title, the server's
   picture, and the name and picture of who wrote each line, for people and
-  webhooks. With the app lock on and the app locked it cannot read the account,
-  so it uses a small encrypted cache of what notifications showed before (server
-  and channel names, the server's address, display names and pictures of up to
-  40 recent authors), which opens without the fingerprint: the push gets the
-  same look for anyone who already appeared in a notification, and keeps the
-  server's text (user name and message) with an initial for anyone else. When
-  the server says in the push who wrote, or in a direct conversation, and the
-  cache has no picture of that person or webhook yet, the app fetches their
-  public picture from the server (the same one anyone can open, without your
-  session) or from an allowed avatar site, and keeps it in the cache: a new
-  webhook shows its picture from its first push. Hiding the notification
-  content turns the cache off and erases it. A message without text says what it brings
+  webhooks. With the app lock on and the app locked it cannot read the account:
+  a server that sets `PUBLIC_URL` sends in the push the server, channel and
+  author names and the address of the author's public picture, and the app
+  builds the same notification from that, with the server's picture from a
+  small encrypted index of your accounts (server address, your user and the
+  server's picture, nothing about conversations or people), which opens without
+  the fingerprint. The author's picture is fetched without your session, only
+  from that server's own picture addresses for the same author (an `http`
+  server only if it is one of your accounts) or from an allowed avatar site,
+  and is kept only in memory. A server without `PUBLIC_URL`, or with pushes set
+  to hide the content, leaves the push as the server sent it. Hiding the notification
+  content turns the index off and erases it. A message without text says what it brings
   ("📷 Foto", "🎥 Vídeo", "🎤 Mensagem de voz", "📄 file name", "📷 3 fotos", or the
-  embed's title), and a photo, GIF or video without text shows its picture in
-  the notification, kept only in the app's memory and not shown once the app
-  locks; sensitive attachments never show it. A push without text that the app
+  embed's title). A photo, GIF or video shows its picture in the notification:
+  in place of the label when the message has no text, and above the text when
+  it has, as in Discord (collapsed, a small picture on the right). The picture
+  is kept only in the app's memory and not shown once the app locks; sensitive
+  attachments never show it. When a push does not say who wrote (a server
+  without that in the push, and no line in the inbox), the app reads the
+  message itself to find the author's picture, if a session is open. A push without text that the app
   cannot resolve (app locked) says "Enviou um anexo ou embed". Tapping a
   notification opens the message, after the unlock when the app lock is on. Each
   account has its own Android notification channels (mentions and replies,
@@ -704,8 +708,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   lost when the app locks or closes; only text messages are kept.
 - The media auto-download choices cover what conversations show. Avatars, server
   icons and the server's emoji always download, the full-screen viewer downloads
-  what you open in it (and the images you swipe to), and notifications of
-  messages without text still show the photo's thumbnail. Audio, videos and
+  what you open in it (and the images you swipe to), and notifications still
+  show the photo's thumbnail. Audio, videos and
   files already downloaded only on a tap.
 - Files shared from another app are read from that app when the message is
   sent, and only while Papo stays open: closing it with Back before they go
