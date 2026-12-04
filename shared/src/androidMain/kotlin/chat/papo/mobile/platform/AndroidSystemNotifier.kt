@@ -434,6 +434,26 @@ class AndroidSystemNotifier(
         NotificationImages.store.retain(tag, refined.filter { it.hasImage }.map { it.id })
     }
 
+    /**
+     * [lines] com [sender] nas linhas do mesmo autor: a pessoa de uma linha que tem uma das [keys] (a do push cru, a do autor) ou
+     * um dos [names]. Sem isso, a linha que ficou como o push chegou (sem foto, com a chave do push cru) e a linha refeita (com a
+     * chave e a foto do autor) aparecem como duas pessoas. Dentro de uma conversa, o mesmo nome é o mesmo autor (como em
+     * [withKnownSender]); a própria conta nunca muda. Texto, hora e imagem de cada linha ficam.
+     */
+    private fun withSender(lines: List<ShownLine>, sender: Person, keys: Set<String>, names: Set<String>): List<ShownLine> = lines.map { line ->
+        val current = line.message.person
+        val same = current != null && current.key != SELF_KEY && (current.key in keys || current.name?.toString() in names)
+        if (!same) line else ShownLine(line.id, withPerson(line.message, sender), line.picture?.let { withPerson(it, sender) })
+    }
+
+    /** [message] com [person] no lugar de quem a escreveu; o texto, a hora, a imagem e os extras ficam. */
+    private fun withPerson(message: NotificationCompat.MessagingStyle.Message, person: Person): NotificationCompat.MessagingStyle.Message {
+        val copy = NotificationCompat.MessagingStyle.Message(message.text, message.timestamp, person)
+        message.dataMimeType?.let { copy.setData(it, message.dataUri) }
+        copy.extras.putAll(message.extras)
+        return copy
+    }
+
     /** O estilo de [old] com [lines] no lugar das linhas dele: quem a conta é, o título da conversa e se é de grupo ficam. */
     private fun restyled(old: NotificationCompat.MessagingStyle, lines: List<ShownLine>): NotificationCompat.MessagingStyle {
         val style = NotificationCompat.MessagingStyle(old.user).setGroupConversation(old.isGroupConversation)
@@ -478,11 +498,13 @@ class AndroidSystemNotifier(
                 shown.timestamp,
                 gainsPicture = authorIcon != null && shown.person?.icon == null,
             )
+            val sender = person.build()
             val refinedLine = shownLine(
-                push.messageId, NotificationCompat.MessagingStyle.Message(detail.line.text, time, person.build()), push.tag, detail.line.image,
+                push.messageId, NotificationCompat.MessagingStyle.Message(detail.line.text, time, sender), push.tag, detail.line.image,
                 detail.line.imageLabel,
             )
-            val lines = mergeLine(history.lines, refinedLine)
+            val rawName = notificationName(push.text.author, getString(Res.string.notif_system_unknown_user))
+            val lines = withSender(mergeLine(history.lines, refinedLine), sender, setOfNotNull(PUSH_PERSON_KEY + rawName, detail.line.authorKey), setOf(rawName, detail.line.author))
             val header = PushHeader(
                 title = detail.heading,
                 conversationTitle = detail.heading,
