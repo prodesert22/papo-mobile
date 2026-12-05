@@ -1,5 +1,8 @@
 package chat.papo.mobile.chat
 
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import chat.papo.mobile.data.api.PapoJson
@@ -67,7 +70,8 @@ class KlipyException(val status: Int?) : Exception(if (status == null) "A busca 
 
 /**
  * O cliente da API da KLIPY, a busca de GIFs e figurinhas do seletor da gaveta de emoji. Decisão do mantenedor: a chave da API
- * vem da compilação ([chat.papo.mobile.core.BuildInfo.klipyApiKey]) e o aparelho fala direto com a KLIPY, sem passar pelo
+ * vem da compilação ([chat.papo.mobile.core.BuildInfo.klipyApiKey]) ou da própria pessoa ([setUserKey], guardada cifrada por
+ * [KlipyKeyStore]), que vale no lugar da outra enquanto está aqui, e o aparelho fala direto com a KLIPY, sem passar pelo
  * servidor Papo; por isso não é o `PapoClient` e nada de conta, cookie, servidor ou usuário passa por aqui (regra 4). A KLIPY
  * vê o IP do aparelho e o termo buscado, e só quando a pessoa abre a aba de GIFs ou figurinhas.
  *
@@ -76,13 +80,58 @@ class KlipyException(val status: Int?) : Exception(if (status == null) "A busca 
  * memória, igual para todas as contas, então não liga contas entre si nem sobrevive ao fim do app.
  *
  * Não segue redirecionamentos, tem tempos limites e um teto de bytes por resposta. Um só no grafo do app, que o fecha em
- * [close]; o [engine] continua de quem o deu. Com a chave vazia ou inválida, [enabled] é falso e nada sai.
+ * [close]; o [engine] continua de quem o deu. Sem chave válida, [enabled] é falso e nada sai.
  */
 class KlipyClient(engine: HttpClientEngine, apiKey: String) {
-    private val key = apiKey.trim().takeIf { it.isNotEmpty() && it.all(::isKeyChar) }
+    private val buildKey = cleanKlipyKey(apiKey)
+    private val userKey = MutableStateFlow<String?>(null)
+    private val key: String? get() = userKey.value ?: buildKey
 
-    /** Se a compilação tem uma chave: sem ela as abas de GIFs e figurinhas não aparecem. */
+    /** Se a compilação trouxe uma chave: sem ela, só a da pessoa liga as abas. */
+    val hasBuildKey: Boolean get() = buildKey != null
+
+    private val _available = MutableStateFlow(buildKey != null)
+
+    /** Se há uma chave (a da pessoa ou a da compilação): sem ela as abas de GIFs e figurinhas não aparecem. */
+    val available: StateFlow<Boolean> = _available.asStateFlow()
+
     val enabled: Boolean get() = key != null
+
+    /**
+     * A chave da pessoa, que vale no lugar da da compilação; nulo volta à da compilação. Só a guarda na memória: quem a grava
+     * (cifrada) e a tira ao fechar a sessão é o [KlipyKeyStore]. Uma chave fora do formato é ignorada.
+     */
+    fun setUserKey(raw: String?) {
+        userKey.value = raw?.let(::cleanKlipyKey)
+        _available.value = key != null
+    }
+
+    /**
+     * Confere [candidate] com um pedido pequeno (um item em alta): se a KLIPY o aceita, recusa ou não deu para saber (rede,
+     * limite, erro dela). Não muda a chave em uso. Como em toda a classe, nada da chave sai numa mensagem de erro.
+     */
+    suspend fun check(candidate: String): KlipyKeyCheck {
+        val key = cleanKlipyKey(candidate) ?: return KlipyKeyCheck.Invalid
+        val status = try {
+            call {
+                http.prepareGet {
+                    endpoint(key, KlipyKind.Gifs.path, "trending")
+                    parameter("page", 1)
+                    parameter("per_page", 1)
+                    header(HttpHeaders.Accept, "application/json")
+                    header(HttpHeaders.UserAgent, USER_AGENT)
+                }.execute { response -> response.status.value }
+            }
+        } catch (e: KlipyException) {
+            return KlipyKeyCheck.Unreachable
+        }
+        return when {
+            status in 200..299 -> KlipyKeyCheck.Valid
+            status == 429 || status >= 500 -> KlipyKeyCheck.Unreachable
+            status in 400..499 -> KlipyKeyCheck.Invalid
+            else -> KlipyKeyCheck.Unreachable
+        }
+    }
 
     @OptIn(ExperimentalUuidApi::class)
     private val customerId = Uuid.random().toString()
@@ -242,9 +291,19 @@ class KlipyClient(engine: HttpClientEngine, apiKey: String) {
         private val IMAGE_TYPES = setOf(ContentType.Image.PNG, ContentType.Image.JPEG, ContentType("image", "webp"), ContentType.Image.GIF)
         private val DECODABLE = setOf(ImageKind.Png, ImageKind.Apng, ImageKind.Jpeg, ImageKind.Webp, ImageKind.WebpAnimated, ImageKind.Gif)
 
-        private fun isKeyChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_'
     }
 }
+
+/** O que a KLIPY disse de uma chave ([KlipyClient.check]). */
+enum class KlipyKeyCheck { Valid, Invalid, Unreachable }
+
+/** A chave sem espaços em volta, se tem o formato das chaves da KLIPY (letras e números ASCII, `-` e `_`); senão nulo. */
+fun cleanKlipyKey(raw: String): String? =
+    raw.trim().takeIf { it.isNotEmpty() && it.length <= MAX_KEY_CHARS && it.all(::isKeyChar) }
+
+private fun isKeyChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_'
+
+private const val MAX_KEY_CHARS = 200
 
 private val SLUG = Regex("^[A-Za-z0-9_-]{1,200}$")
 

@@ -174,4 +174,10 @@ class SettingsEntriesTest {
             serverEntries(hasSession = false, expired = true, signedOut = true),
         )
     }
+
+    @Test
+    fun comABuscaDeGifsAAbaDoAplicativoTemAChaveDaKlipyDepoisDoToqueDuplo() {
+        val entries = appEntries(systemSettings = false, gifs = true)
+        assertEquals(AppEntry.Gifs, entries[entries.indexOf(AppEntry.DoubleTap) + 1])
+    }
 }

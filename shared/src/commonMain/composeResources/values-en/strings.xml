@@ -1515,4 +1515,18 @@
     <string name="chat_background_failed">Could not use that image.</string>
     <string name="two_pane_empty">Choose a channel or a direct conversation from the list.</string>
     <string name="chat_background_app_hint">A photo from the gallery behind the messages of every server's conversations; a server with its own background uses that one. It stays only on this phone, encrypted.</string>
+    <string name="settings_gifs">GIFs and stickers</string>
+    <string name="klipy_summary_own">With your KLIPY key</string>
+    <string name="klipy_summary_app">With the app's KLIPY key</string>
+    <string name="klipy_summary_off">Off: no KLIPY key</string>
+    <string name="klipy_key_body">GIF and sticker search uses the KLIPY API. You can use a key of your own, created in KLIPY's Partner Panel (partner.klipy.com): searches then count against its limit instead of the app's. The key is stored encrypted on this phone and applies to every account.</string>
+    <string name="klipy_key_field">Your KLIPY key</string>
+    <string name="klipy_key_replace">Another KLIPY key</string>
+    <string name="klipy_key_save">Check and save</string>
+    <string name="klipy_key_remove">Remove my key</string>
+    <string name="klipy_key_saved">Key saved. GIF and sticker search uses your key.</string>
+    <string name="klipy_key_removed">Your key was removed from this phone.</string>
+    <string name="klipy_key_malformed">This does not look like a KLIPY key: only letters, numbers, - and _.</string>
+    <string name="klipy_key_refused">KLIPY refused this key.</string>
+    <string name="klipy_key_unreachable">Could not check the key with KLIPY right now. Try again.</string>
 </resources>

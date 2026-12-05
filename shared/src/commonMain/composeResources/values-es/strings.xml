@@ -1515,4 +1515,18 @@
     <string name="chat_background_failed">No se pudo usar esa imagen.</string>
     <string name="two_pane_empty">Elige un canal o una conversación directa de la lista.</string>
     <string name="chat_background_app_hint">Una foto de la galería detrás de los mensajes de las conversaciones de todos los servidores; un servidor con fondo propio usa el suyo. Queda solo en este teléfono, cifrada.</string>
+    <string name="settings_gifs">GIFs y stickers</string>
+    <string name="klipy_summary_own">Con tu clave de KLIPY</string>
+    <string name="klipy_summary_app">Con la clave de KLIPY de la app</string>
+    <string name="klipy_summary_off">Desactivados: falta una clave de KLIPY</string>
+    <string name="klipy_key_body">La búsqueda de GIFs y stickers usa la API de KLIPY. Puedes usar una clave tuya, creada en el Partner Panel de KLIPY (partner.klipy.com): las búsquedas cuentan en su límite y no en el de la app. La clave se guarda cifrada en este teléfono y vale para todas las cuentas.</string>
+    <string name="klipy_key_field">Tu clave de KLIPY</string>
+    <string name="klipy_key_replace">Otra clave de KLIPY</string>
+    <string name="klipy_key_save">Comprobar y guardar</string>
+    <string name="klipy_key_remove">Quitar mi clave</string>
+    <string name="klipy_key_saved">Clave guardada. La búsqueda de GIFs y stickers usa tu clave.</string>
+    <string name="klipy_key_removed">Tu clave se quitó de este teléfono.</string>
+    <string name="klipy_key_malformed">Esto no parece una clave de KLIPY: solo letras, números, - y _.</string>
+    <string name="klipy_key_refused">KLIPY rechazó esta clave.</string>
+    <string name="klipy_key_unreachable">No se pudo comprobar la clave con KLIPY ahora. Inténtalo de nuevo.</string>
 </resources>

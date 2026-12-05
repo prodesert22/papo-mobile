@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui
 
+import chat.papo.mobile.ui.settings.KlipyKeyScreen
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -193,6 +194,10 @@ private data object DeviceDataRoute
 @Serializable
 private data object DoubleTapRoute
 
+/** A chave da KLIPY da própria pessoa, para os GIFs e figurinhas. */
+@Serializable
+private data object KlipyKeyRoute
+
 /** Apelido e cor da conta [accountId] neste aparelho. */
 @Serializable
 private data class AccountLocalRoute(val accountId: String)
@@ -361,6 +366,8 @@ private fun Unlocked(
     // A conversa de cada conta e o painel dela ficam acima da navegação: o perfil ou a busca por cima da tela principal
     // não os perdem, e girar o aparelho os guarda.
     val panel = rememberConversationPanelState()
+    // Há uma chave da KLIPY (a da compilação ou a da pessoa): as abas de GIFs e figurinhas aparecem assim que ela é salva.
+    val klipyOn by graph.klipy.available.collectAsStateWithLifecycle()
 
     if (!loaded) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
@@ -479,7 +486,7 @@ private fun Unlocked(
                     },
                     chat = { chat, active ->
                         if (selected != null && selectedSession != null) {
-                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares, graph.klipy.takeIf { it.enabled })
+                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares, graph.klipy.takeIf { klipyOn })
                         }
                     },
                 )
@@ -577,6 +584,7 @@ private fun Unlocked(
                 background = graph.background,
                 accountId = accountId,
                 page = if (route.serverTab) SettingsPage.Server else SettingsPage.App,
+                klipy = graph.klipy,
                 nav = SettingsNavigation(
                     back = { navController.popBackStack() },
                     appearance = { navController.navigate(AppearanceRoute) },
@@ -584,6 +592,7 @@ private fun Unlocked(
                     backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
                     doubleTap = { navController.navigate(DoubleTapRoute) },
+                    gifs = { navController.navigate(KlipyKeyRoute) },
                     updates = { navController.navigate(UpdatesRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
@@ -619,6 +628,9 @@ private fun Unlocked(
         }
         composable<DoubleTapRoute> {
             DoubleTapScreen(graph.doubleTap, session, onBack = { navController.popBackStack() })
+        }
+        composable<KlipyKeyRoute> {
+            session.klipyKey?.let { store -> KlipyKeyScreen(store, graph.klipy, onBack = { navController.popBackStack() }) }
         }
         composable<AccountLocalRoute> { entry ->
             val route = entry.toRoute<AccountLocalRoute>()

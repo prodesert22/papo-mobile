@@ -1,7 +1,7 @@
 package chat.papo.mobile.ui.settings
 
 /** Os itens da aba Aplicativo, na ordem em que aparecem. */
-enum class AppEntry { Appearance, Language, DoubleTap, Security, AndroidNotifications, BackgroundNotifications, DeviceData, Updates, About }
+enum class AppEntry { Appearance, Language, DoubleTap, Gifs, Security, AndroidNotifications, BackgroundNotifications, DeviceData, Updates, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
 enum class ServerEntry { Profile, AccountLocal, ServerTheme, AccountPrefs, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut, Delete }
@@ -15,10 +15,11 @@ fun settingsPage(requested: SettingsPage, accountId: String?): SettingsPage =
  * [backgroundNotifications]: a plataforma tem o serviço das notificações em segundo plano; sem ele a opção não existe.
  * [language]: a plataforma deixa escolher o idioma do app; sem isso o item não existe.
  */
-fun appEntries(systemSettings: Boolean, backgroundNotifications: Boolean = false, language: Boolean = false): List<AppEntry> = buildList {
+fun appEntries(systemSettings: Boolean, backgroundNotifications: Boolean = false, language: Boolean = false, gifs: Boolean = false): List<AppEntry> = buildList {
     add(AppEntry.Appearance)
     if (language) add(AppEntry.Language)
     add(AppEntry.DoubleTap)
+    if (gifs) add(AppEntry.Gifs)
     add(AppEntry.Security)
     if (systemSettings) add(AppEntry.AndroidNotifications)
     if (backgroundNotifications) add(AppEntry.BackgroundNotifications)

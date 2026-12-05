@@ -1,5 +1,9 @@
 package chat.papo.mobile.ui.settings
 
+import chat.papo.mobile.resources.settings_gifs
+import chat.papo.mobile.chat.KlipyKeyStore
+import chat.papo.mobile.chat.KlipyClient
+import androidx.compose.material.icons.filled.Gif
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,6 +129,8 @@ class SettingsNavigation(
     val backgroundNotifications: () -> Unit,
     val deviceData: () -> Unit,
     val doubleTap: () -> Unit,
+    /** A chave da KLIPY da pessoa (GIFs e figurinhas). */
+    val gifs: () -> Unit,
     val updates: () -> Unit,
     val about: () -> Unit,
     val editProfile: (accountId: String) -> Unit,
@@ -158,6 +164,8 @@ fun SettingsScreen(
     accountId: String?,
     page: SettingsPage,
     nav: SettingsNavigation,
+    /** A busca de GIFs e figurinhas, de que a aba do app mostra o item da chave; nulo onde não existe. */
+    klipy: KlipyClient? = null,
 ) {
     val shown = settingsPage(page, accountId)
     Scaffold(
@@ -175,20 +183,35 @@ fun SettingsScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, updates, background, nav)
+            if (shown == SettingsPage.Server && accountId != null) ServerTab(session, accountId, nav) else AppTab(appVersion, appTheme, updates, background, nav, klipy, session.klipyKey)
         }
     }
 }
 
 @Composable
-private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck, background: BackgroundNotifications?, nav: SettingsNavigation) {
+private fun AppTab(
+    appVersion: String,
+    appTheme: ThemeSpec,
+    updates: UpdateCheck,
+    background: BackgroundNotifications?,
+    nav: SettingsNavigation,
+    klipy: KlipyClient?,
+    klipyKey: KlipyKeyStore?,
+) {
+    val klipyOwn by (klipyKey?.own ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
+    val klipyOn by (klipy?.available ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
     val permission = LocalNotificationPermission.current
     val updateState by updates.state.collectAsStateWithLifecycle()
     val backgroundOn by (background?.enabled ?: remember { MutableStateFlow(false) }).collectAsStateWithLifecycle()
     val doubleTap by (LocalDoubleTap.current?.choice ?: remember { MutableStateFlow(DoubleTapChoice.Default) }).collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val language = LocalAppLanguage.current
-        appEntries(systemSettings = permission != null, backgroundNotifications = background != null && permission != null, language = language != null).forEach { entry ->
+        appEntries(
+            systemSettings = permission != null,
+            backgroundNotifications = background != null && permission != null,
+            language = language != null,
+            gifs = klipy != null && klipyKey != null,
+        ).forEach { entry ->
             when (entry) {
                 AppEntry.Language -> if (language != null) LanguageItem(language)
                 AppEntry.Appearance -> SettingsItem(
@@ -202,6 +225,12 @@ private fun AppTab(appVersion: String, appTheme: ThemeSpec, updates: UpdateCheck
                     stringResource(Res.string.settings_double_tap),
                     doubleTapSummary(doubleTap),
                     nav.doubleTap,
+                )
+                AppEntry.Gifs -> SettingsItem(
+                    Icons.Filled.Gif,
+                    stringResource(Res.string.settings_gifs),
+                    stringResource(klipySummary(klipyOwn, klipyOn)),
+                    nav.gifs,
                 )
                 AppEntry.Security -> SettingsItem(
                     Icons.Filled.Lock,

@@ -407,8 +407,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   after page. A tap sends the GIF or sticker right away as a message of its own
   (the KLIPY link, which the server turns into the moving picture), replying to
   the message you are replying to and leaving what you typed in the box. The
-  tabs are not there while you edit a message, nor in builds made without a
-  KLIPY API key (see [development](development.md)).
+  tabs are not there while you edit a message.
+- **GIFs and stickers** in the app settings takes a KLIPY API key of your own,
+  from KLIPY's Partner Panel: the app checks it with KLIPY before saving it,
+  keeps it encrypted on the phone for every account, uses it instead of the
+  app's key (in a build made without one it is what turns the tabs on, see
+  [development](development.md)) and never shows it again; you can remove it.
 
 ## People
 

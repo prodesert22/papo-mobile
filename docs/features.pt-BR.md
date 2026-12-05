@@ -410,8 +410,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   página após página. Um toque envia o GIF ou a figurinha na hora, numa mensagem
   só deles (o link da KLIPY, que o servidor transforma na imagem animada),
   respondendo à mensagem que você está respondendo e deixando no campo o que você
-  digitou. As abas não aparecem enquanto você edita uma mensagem, nem em builds
-  feitos sem uma chave da API da KLIPY (veja [desenvolvimento](development.pt-BR.md)).
+  digitou. As abas não aparecem enquanto você edita uma mensagem.
+- **GIFs e figurinhas**, nas configurações do app, recebe uma chave da API da
+  KLIPY sua, do Partner Panel da KLIPY: o app a confere com a KLIPY antes de
+  salvar, guarda cifrada no celular para todas as contas, usa no lugar da chave
+  do app (num build feito sem uma é ela que liga as abas, veja
+  [desenvolvimento](development.pt-BR.md)) e nunca a mostra de novo; dá para
+  removê-la.
 
 ## Pessoas
 

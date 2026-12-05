@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.KlipyKeyStore
 import chat.papo.mobile.chat.DoubleTapSettings
 import chat.papo.mobile.core.BuildInfo
 import app.cash.sqldelight.db.SqlDriver
@@ -264,12 +265,17 @@ class AppSession internal constructor(
     val voiceRecording: VoiceRecording? = null,
     /** Onde o registro é lido e gravado; o padrão serve aos testes. */
     io: CoroutineDispatcher = Dispatchers.Default,
+    /** O cliente da KLIPY do app, que recebe a chave da pessoa enquanto esta sessão está aberta; null nos testes. */
+    klipy: KlipyClient? = null,
 ) : UnlockedSession {
     /**
      * O fundo das conversas do app inteiro, no registro cifrado (tabela `app_setting`): vale nas contas que não têm o seu (ver
      * [chat.papo.mobile.account.AccountSession.chatBackground]).
      */
     val chatBackground = ChatBackgroundStore(RegistryDb(registry).settingQueries.asRows(), scope, io)
+
+    /** A chave da KLIPY da própria pessoa, no registro cifrado (ver [KlipyKeyStore]); null sem o cliente. */
+    val klipyKey: KlipyKeyStore? = klipy?.let { KlipyKeyStore(RegistryDb(registry).settingQueries.asRows(), it, scope, io) }
 
     /** Em chamada o app não bloqueia sozinho nem desliga o tempo real. */
     override val busy: StateFlow<Boolean> get() = calls.active
@@ -302,6 +308,7 @@ class AppSession internal constructor(
         // Antes de fechar os bancos: uma mensagem mandada instantes antes do bloqueio ainda espera a gravação, e fechar a cancela.
         accounts.flushOutboxes()
         accounts.close()
+        klipyKey?.close()
         scope.cancel()
         registry.close()
     }
@@ -778,6 +785,6 @@ class AppGraph(private val platform: PlatformDeps) {
         } else {
             null
         }
-        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording, platform.dispatchers.io)
+        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording, platform.dispatchers.io, klipy)
     }
 }
