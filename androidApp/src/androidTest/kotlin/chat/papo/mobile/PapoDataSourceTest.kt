@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -441,10 +442,9 @@ class PapoDataSourceTest {
     }
 
     @Test
-    fun registraOQueOPapoClientFazNumRedirecionamentoParaOutroHost() {
-        // Hoje o PapoClient segue redirecionamentos e põe o cookie em toda execução. O servidor não
-        // redireciona /attachments nem o relay, então isto não acontece em uso normal; o teste só
-        // fixa o comportamento atual, para uma mudança futura no cliente não passar despercebida.
+    fun redirecionamentoParaOutroHostNaoESeguidoENaoLevaOCookie() {
+        // O PapoClient não segue redirecionamentos: o player recebe o 302 como erro e o cookie da conta nunca sai para o
+        // host do `Location` (antes ele seguia e o levava junto).
         val seen = CopyOnWriteArrayList<HttpRequestData>()
         val engine = MockEngine { request ->
             seen += request
@@ -456,13 +456,17 @@ class PapoDataSourceTest {
         }
         val source = source(client(engine))
 
-        try {
+        val error = try {
             source.open(spec())
+            null
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            e
         } finally {
             source.close()
         }
 
-        val redirected = seen.single { it.url.host == "cdn.outro.test" }
-        assertEquals("Auth=jwt-ana", redirected.cookie)
+        assertEquals(302, error?.responseCode)
+        assertTrue(seen.none { it.url.host == "cdn.outro.test" })
+        assertEquals(listOf("papo.test"), seen.map { it.url.host })
     }
 }
