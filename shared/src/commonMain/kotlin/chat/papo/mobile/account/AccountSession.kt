@@ -145,6 +145,9 @@ class AccountSession(
     /** O tema só deste servidor, se a conta tiver um; no banco cifrado dela. */
     val theme = ServerThemeStore(db.metaQueries, scope, io)
 
+    /** As preferências que o servidor guarda desta conta (tema, notificações, exibição), lidas uma vez ao abrir a sessão. */
+    val settings = AccountSettings(db.metaQueries, scope, io, fetch = { auth.whoami().settings }, send = auth::updateSettings)
+
     /** Dono do servidor, cargos e entradas por canal desta conta; o `ChatStore` o lê e o atualiza. */
     val permissions = AccessStore(db.metaQueries, api, scope, io, server = auth::server)
     val chat = ChatStore(userId, db, api, ws, scope, io, permissions, retention = MessageRetention(db, io, media))
@@ -320,6 +323,7 @@ class AccountSession(
             notifier = system.notifier,
             texts = system.texts,
             scope = scope,
+            serverPrefs = { settings.config.value.notifications },
             thumbnails = attachmentThumbnails,
         )
     }
@@ -363,6 +367,7 @@ class AccountSession(
             inbox.start()
             // Uma vez por sessão: com o app indo e voltando da frente só o tempo real religa (regra 15).
             push?.start()
+            settings.start()
         } else {
             ws.start()
         }

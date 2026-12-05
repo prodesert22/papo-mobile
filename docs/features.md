@@ -118,6 +118,15 @@ release notes in [releases/](../releases/) describe each version's changes.
   hard to read.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
+- **Account preferences** (in the server settings) are kept on the server, so
+  the same account has them on the web and in the TUI too: the theme (app
+  setting, light or dark), notifications (on or off, mentions, sound and
+  message preview) and messages (text size, spacing, time and pictures). A
+  change applies at once and goes to the server a moment later; if the server
+  refuses it, the setting goes back and a warning shows. The account reads
+  them once each time it opens. Light or dark from the server changes the mode
+  of the app's theme while that account is selected, a server theme chosen in
+  the app still wins, and dark keeps an OLED theme.
 
 ## Language
 
@@ -648,7 +657,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   history is trimmed.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
-- A server's own theme stays on this phone.
+- A server's own theme stays on this phone. The account preferences kept on the
+  server for notifications apply to the notifications the app builds while it
+  is connected; push notifications with the app closed or in the background
+  arrive as the server sends them, since the server does not use these
+  preferences itself.
 - Your avatar cannot be removed once set, only replaced, and an animated avatar or
   banner is not cropped: it goes as it is when it fits the size limits and is
   refused otherwise; there is no "invisible"

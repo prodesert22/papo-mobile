@@ -73,6 +73,8 @@ import chat.papo.mobile.ui.call.CallBar
 import chat.papo.mobile.ui.call.CallScreen
 import chat.papo.mobile.ui.call.PipOverlay
 import chat.papo.mobile.ui.call.joinedVoiceChannel
+import chat.papo.mobile.ui.chat.messageDisplayOf
+import chat.papo.mobile.ui.chat.LocalMessageDisplay
 import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
@@ -88,6 +90,7 @@ import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalAutoDownload
 import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalNotificationPermission
+import chat.papo.mobile.ui.settings.AccountPrefsScreen
 import chat.papo.mobile.ui.settings.DoubleTapScreen
 import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -168,6 +171,10 @@ private data object AppearanceRoute
 /** O tema só do servidor da conta [accountId]: o do app ou um próprio. */
 @Serializable
 private data class ServerThemeRoute(val accountId: String)
+
+/** As preferências que o servidor guarda da conta [accountId]: tema, notificações e mensagens. */
+@Serializable
+private data class AccountPrefsRoute(val accountId: String)
 
 /** Bloqueio, capturas de tela e conteúdo das notificações. */
 @Serializable
@@ -581,6 +588,7 @@ private fun Unlocked(
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
                     accountLocal = { navController.navigate(AccountLocalRoute(it)) },
                     serverTheme = { navController.navigate(ServerThemeRoute(it)) },
+                    accountPrefs = { navController.navigate(AccountPrefsRoute(it)) },
                     notifications = { navController.navigate(NotificationsRoute(it)) },
                     blocked = { navController.navigate(BlockedRoute(it)) },
                     password = { navController.navigate(PasswordRoute(it)) },
@@ -659,6 +667,10 @@ private fun Unlocked(
         composable<ServerThemeRoute> { entry ->
             val route = entry.toRoute<ServerThemeRoute>()
             ServerThemeScreen(session, route.accountId, graph.theme, onBack = { navController.popBackStack() })
+        }
+        composable<AccountPrefsRoute> { entry ->
+            val route = entry.toRoute<AccountPrefsRoute>()
+            AccountPrefsScreen(session, route.accountId, onBack = { navController.popBackStack() })
         }
         // ---- fim da trilha B ----
 
@@ -1004,7 +1016,11 @@ private fun ParkedChatContent(
         // A gaveta fica dentro da conversa: o voltar do sistema a fecha antes de fechar o painel.
         val members = rememberDrawerState(DrawerValue.Closed)
         val membersScope = rememberCoroutineScope()
+        // Como as mensagens desta conta aparecem: o que o servidor guarda das preferências dela.
+        val accountConfig by accountSession.settings.config.collectAsStateWithLifecycle()
+        val display = remember(accountConfig.display) { messageDisplayOf(accountConfig.display) }
         MembersDrawer(session = accountSession, channelId = chat.channelId, state = members, onOpenProfile = openProfile) {
+          CompositionLocalProvider(LocalMessageDisplay provides display) {
             ChatScreen(
                 session = accountSession,
                 viewModel = vm,
@@ -1034,6 +1050,7 @@ private fun ParkedChatContent(
                 klipy = klipy,
                 active = active,
             )
+          }
         }
     }
 }

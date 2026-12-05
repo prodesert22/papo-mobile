@@ -139,7 +139,7 @@ class AndroidSystemNotifier(
             notification.kind == ConversationKind.Dm -> channelId(notification.accountId, DMS)
             else -> channelId(notification.accountId, MENTIONS)
         }
-        val visible = content()
+        val visible = if (notification.hideContent) NotificationContent.HideAlways else content()
         // Sem conteúdo a mostrar não há o que decodificar: as fotos dos autores e o ícone grande nem chegam a ser lidos.
         val (people, largeIcon) = if (visible.genericAlways) {
             emptyMap<String, Person>() to null
@@ -815,6 +815,7 @@ class AndroidSystemNotifier(
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             // Uma troca que só atualiza (foto que chegou, resposta dada, volta depois de uma falha) não toca de novo.
             .setOnlyAlertOnce(!n.alert)
+            .setSilent(n.silent)
             .setWhen(last.timestamp)
             .setShowWhen(true)
             .setAutoCancel(true)
@@ -862,6 +863,7 @@ class AndroidSystemNotifier(
             .setGroup(groupKey(n.accountId))
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(!n.alert)
+            .setSilent(n.silent)
             .setWhen(now)
             .setShowWhen(true)
             .setAutoCancel(true)

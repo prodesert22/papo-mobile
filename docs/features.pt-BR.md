@@ -115,6 +115,15 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Um servidor pode ter o próprio tema, usado enquanto aquela conta está
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
+- As **Preferências da conta** (nas configurações do servidor) ficam no
+  servidor, então a mesma conta as tem também na web e no TUI: o tema (do app,
+  claro ou escuro), as notificações (ligadas ou não, menções, som e prévia da
+  mensagem) e as mensagens (tamanho do texto, espaçamento, horário e fotos).
+  Uma mudança vale na hora e vai ao servidor logo depois; se ele a recusa, a
+  opção volta e um aviso aparece. A conta as lê uma vez cada vez que abre.
+  Claro ou escuro do servidor mudam o modo do tema do app enquanto aquela conta
+  está selecionada, um tema do servidor escolhido no app continua valendo, e o
+  escuro mantém um tema OLED.
 
 ## Idioma
 
@@ -651,7 +660,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   antiga que essas pode continuar no histórico guardado até ele ser podado.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
-- O tema próprio de um servidor fica só neste celular.
+- O tema próprio de um servidor fica só neste celular. As preferências de
+  notificação da conta guardadas no servidor valem para as notificações que o
+  app monta enquanto está conectado; as de push, com o app fechado ou em
+  segundo plano, chegam como o servidor as manda, porque o próprio servidor não
+  usa essas preferências.
 - O avatar não pode ser removido depois de definido, só trocado, e avatar ou banner
   animado não é recortado: vai como está quando cabe nos limites de tamanho e é
   recusado quando não cabe; não há status

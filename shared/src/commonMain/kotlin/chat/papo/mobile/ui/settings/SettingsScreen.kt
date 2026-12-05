@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
@@ -50,6 +51,8 @@ import chat.papo.mobile.AppSession
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.BackgroundNotifications
 import chat.papo.mobile.chat.DoubleTapChoice
+import chat.papo.mobile.resources.settings_account_prefs_summary
+import chat.papo.mobile.resources.settings_account_prefs
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.about_update_available
 import chat.papo.mobile.resources.account_blocked_users
@@ -127,6 +130,7 @@ class SettingsNavigation(
     val editProfile: (accountId: String) -> Unit,
     val accountLocal: (accountId: String) -> Unit,
     val serverTheme: (accountId: String) -> Unit,
+    val accountPrefs: (accountId: String) -> Unit,
     val notifications: (accountId: String) -> Unit,
     val blocked: (accountId: String) -> Unit,
     val password: (accountId: String) -> Unit,
@@ -295,6 +299,12 @@ private fun ServerTab(session: AppSession, accountId: String, nav: SettingsNavig
                     stringResource(Res.string.settings_server_theme),
                     stringResource(Res.string.settings_server_theme_summary),
                     { nav.serverTheme(accountId) },
+                )
+                ServerEntry.AccountPrefs -> SettingsItem(
+                    Icons.Filled.Tune,
+                    stringResource(Res.string.settings_account_prefs),
+                    stringResource(Res.string.settings_account_prefs_summary),
+                    { nav.accountPrefs(accountId) },
                 )
                 ServerEntry.Notifications -> SettingsItem(
                     Icons.Filled.Notifications,

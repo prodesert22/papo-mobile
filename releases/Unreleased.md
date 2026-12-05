@@ -7,6 +7,11 @@
   straight to KLIPY, only once you open one of the tabs; KLIPY sees the phone's
   address and the search, never your accounts or messages.
 
+- **Account preferences**, in the server settings, kept on the server like on
+  the web and in the TUI: theme (app setting, light or dark), notifications
+  (on or off, mentions, sound, message preview) and messages (text size,
+  spacing, time and pictures).
+
 ## Changes
 
 - GIFs from Tenor, GIPHY and KLIPY show on their own, as in Discord, without

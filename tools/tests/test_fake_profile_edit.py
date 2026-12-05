@@ -350,5 +350,36 @@ class PerfilStatusTest(FakeTestCase):
         self.assertEqual("away", seen[-1]["status"])
 
 
+FULL = {"theme": "dark", "notifications": {"enabled": True, "messagePreview": False, "sound": True, "mentions": True},
+        "display": {"fontSize": "huge", "messageDensity": "normal", "showTimestamps": True, "showAvatars": False}}
+
+
+class PreferenciasDaContaTest(FakeTestCase):
+    """`PUT /users/settings` grava o `config` de quem pede e o `whoami` o devolve com a versão nova."""
+
+    def setUp(self):
+        super().setUp()
+        self.ana, self.bia = self.login("ana"), self.login("bia")
+
+    def test_grava_sobe_a_versao_e_o_whoami_devolve(self):
+        status, whoami = self.ana.call("GET", "/auth/whoami")
+        self.assertEqual(200, status)
+        self.assertEqual({"version": 0, "config": {}}, whoami["settings"])
+        config = FULL
+        status, saved = self.ana.call("PUT", "/users/settings", {"config": config})
+        self.assertEqual(200, status)
+        self.assertEqual((1, config, self.ana.id), (saved["version"], saved["config"], saved["user_id"]))
+        self.assertEqual({"version": 1, "config": config}, self.ana.call("GET", "/auth/whoami")[1]["settings"])
+        self.assertEqual(2, self.ana.call("PUT", "/users/settings", {"config": dict(FULL, theme="light")})[1]["version"])
+        # Cada conta tem as suas.
+        self.assertEqual({"version": 0, "config": {}}, self.bia.call("GET", "/auth/whoami")[1]["settings"])
+
+    def test_sem_config_da_400(self):
+        self.assertEqual(400, self.ana.call("PUT", "/users/settings", {})[0])
+        self.assertEqual(400, self.ana.call("PUT", "/users/settings", {"config": "dark"})[0])
+        # Parcial, como o servidor: recusado.
+        self.assertEqual(400, self.ana.call("PUT", "/users/settings", {"config": {"theme": "light"}})[0])
+
+
 if __name__ == "__main__":
     unittest.main()

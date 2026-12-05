@@ -1,16 +1,19 @@
 {
   "pt": [
     "Busque e envie GIFs e figurinhas da KLIPY nas novas abas da gaveta de emoji",
+    "Preferências da conta guardadas no servidor: tema, notificações, tamanho do texto, horário e fotos",
     "GIFs aparecem sozinhos na conversa, sem o link e sem o nome do site embaixo",
     "Correção de segurança: a sua sessão não vai mais para outro endereço quando um servidor redireciona"
   ],
   "en": [
     "Search and send GIFs and stickers from KLIPY in the new tabs of the emoji drawer",
+    "Account preferences kept on the server: theme, notifications, text size, time and pictures",
     "GIFs show on their own in the chat, without the link or the site name below",
     "Security fix: your session is no longer sent to another address when a server redirects"
   ],
   "es": [
     "Busca y envía GIFs y stickers de KLIPY en las nuevas pestañas del cajón de emojis",
+    "Preferencias de la cuenta guardadas en el servidor: tema, notificaciones, tamaño del texto, hora y fotos",
     "Los GIFs aparecen solos en la conversación, sin el enlace ni el nombre del sitio debajo",
     "Corrección de seguridad: tu sesión ya no se envía a otra dirección cuando un servidor redirige"
   ]

@@ -121,6 +121,9 @@ token segue valendo) ou 410 (desconhecido, expirado ou usado). Tokens prontos: `
 
 Editar o próprio perfil (sempre ligado; só o próprio usuário, senão 403). Cada rota valida como a OpenAPI diz e responde 400
 `application/problem+json` com o motivo em `detail`; o que foi gravado volta em `GET /users/{id}/profile` e na lista de usuários:
+`PUT /users/settings` grava o `config` (tema, notificações, exibição) de quem pede, que tem de vir com todos os campos (400 senão,
+como o servidor), sobe a versão e o
+devolve no `settings` do `GET /auth/whoami` (versão 0 e `config` vazio antes da primeira gravação).
 `PUT /users/{id}` pede `nickname`, `status` (a frase de status) e `description` (limites 32, 64 e 512 em code points) e aceita `typing`
 (até 64; ausente ou nulo não muda); `PUT /users/{id}/avatar` e `/banner` pedem base64 e formato (GIF, JPEG, JPG, PNG, WEBP), conferem
 os bytes mágicos, no máximo 2 MiB e 512 px (avatar) ou 2048 px (banner); banner vazio remove, avatar vazio é recusado (a OpenAPI não
@@ -173,6 +176,7 @@ SERVER_PASSWORD = sys.argv[2] if len(sys.argv) > 2 else None
 NAME = f"Boteco {PORT}" if SERVER_PASSWORD is None else f"Clube Fechado {PORT}"
 
 USERS = {}      # username -> {id, password}
+USER_SETTINGS = {}  # id do usuário -> {"version": n, "config": {...}}, o que PUT /users/settings gravou
 SESSIONS = {}   # token -> {user, id, created}: as sessões ativas
 REPLACED = {}   # token trocado pelo refresh -> {session, at, tip}: a sessão dele, quando foi trocado e o token que o substituiu
 REFRESH = {"grace": 60.0}   # FAKE_REFRESH_GRACE: segundos em que o token trocado ainda vale (RefreshGracePeriod do servidor)
@@ -1217,6 +1221,18 @@ def serve_channel_edit(handler, method, path, me):
     return True
 
 
+SETTINGS_FIELDS = {"notifications": ("enabled", "messagePreview", "sound", "mentions"),
+                   "display": ("fontSize", "messageDensity", "showTimestamps", "showAvatars")}
+
+
+def settings_config_ok(config):
+    """O `config` do `PUT /users/settings` tem `theme` e todos os campos de `notifications` e `display`, como o servidor exige."""
+    if not isinstance(config, dict) or not isinstance(config.get("theme"), str):
+        return False
+    return all(isinstance(config.get(group), dict) and all(k in config[group] for k in keys)
+               for group, keys in SETTINGS_FIELDS.items())
+
+
 def serve_profile_writes(handler, method, path, me):
     """Responde os PUT do próprio perfil; devolve False se `path` não é um deles."""
     found = re.fullmatch(r"/users/([^/]+)(|/avatar|/banner|/status)", path)
@@ -1582,6 +1598,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def chat_write(self, method, url, me):
         path = url.path
+        # Antes das escritas de perfil: o padrão delas (`/users/{id}`) também casaria com `/users/settings`.
+        if method == "PUT" and path == "/users/settings":
+            config = self.body().get("config")
+            if not settings_config_ok(config):
+                # Como o servidor: um `config` sem algum dos campos é recusado.
+                self.problem(400, "Parâmetro inválido", "campo ausente ou inválido")
+                return
+            previous = USER_SETTINGS.get(me, {"version": 0})
+            stored = {"version": previous["version"] + 1, "config": config}
+            USER_SETTINGS[me] = stored
+            self.send(200, {"user_id": me, "version": stored["version"], "config": config, "updated_at": now()})
+            return
         if serve_profile_writes(self, method, path, me):
             return
         if serve_channel_edit(self, method, path, me):
@@ -1883,7 +1911,7 @@ class Handler(BaseHTTPRequestHandler):
             if s:
                 self.send(200, {"id": USERS[s["user"]]["id"], "username": s["user"], "nickname": None,
                                 "roles": role_summaries(uid(s["user"])) if ACCESS["on"] else [],
-                                "settings": {"version": 1, "config": {}}})
+                                "settings": USER_SETTINGS.get(uid(s["user"]), {"version": 0, "config": {}})})
         elif self.path == "/auth/connected_devices":
             s = self.session()
             if s:

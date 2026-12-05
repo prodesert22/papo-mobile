@@ -4,7 +4,7 @@ package chat.papo.mobile.ui.settings
 enum class AppEntry { Appearance, Language, DoubleTap, Security, AndroidNotifications, BackgroundNotifications, DeviceData, Updates, About }
 
 /** Os itens da aba Servidor, na ordem em que aparecem. */
-enum class ServerEntry { Profile, AccountLocal, ServerTheme, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut, Delete }
+enum class ServerEntry { Profile, AccountLocal, ServerTheme, AccountPrefs, Notifications, Blocked, Password, Devices, ServerInfo, Administration, SignOut, Delete }
 
 /** A tela que vale: a do servidor só com uma conta (a pedida pode ter saído); senão a do app. */
 fun settingsPage(requested: SettingsPage, accountId: String?): SettingsPage =
@@ -37,6 +37,8 @@ fun serverEntries(hasSession: Boolean, expired: Boolean, administers: Boolean = 
     if (hasSession) add(ServerEntry.Profile)
     add(ServerEntry.AccountLocal)
     if (hasSession) add(ServerEntry.ServerTheme)
+    // As preferências guardadas no servidor: sem sessão não há o que ler; com ela expirada, o envio é recusado.
+    if (hasSession && !expired) add(ServerEntry.AccountPrefs)
     if (hasSession) add(ServerEntry.Notifications)
     if (!expired) {
         add(ServerEntry.Blocked)

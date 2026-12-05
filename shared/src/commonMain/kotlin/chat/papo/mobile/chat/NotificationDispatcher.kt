@@ -1,6 +1,7 @@
 package chat.papo.mobile.chat
 
 import chat.papo.mobile.core.parseInstant
+import chat.papo.mobile.data.api.NotificationsConfig
 import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.ws.WsEvent
@@ -125,6 +126,11 @@ class NotificationDispatcher(
     private val notifier: SystemNotifier,
     private val texts: NotificationTexts,
     private val scope: CoroutineScope,
+    /**
+     * As preferências de notificação que o servidor guarda da conta, lidas a cada decisão: desligadas, nada notifica; sem
+     * menções, uma menção vale como mensagem comum; sem som, a notificação sai silenciosa; sem prévia, só o aviso genérico.
+     */
+    private val serverPrefs: () -> NotificationsConfig = { NotificationsConfig() },
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** O relógio do aparelho, só para dar hora à resposta do próprio usuário. */
     private val clock: () -> Instant = { Clock.System.now() },
@@ -235,7 +241,8 @@ class NotificationDispatcher(
         val dm = directory.dm(event.channelId)
             ?: if (directory.channel(event.channelId) == null) awaitDm(event.channelId) else null
         if (dm != null) {
-            fun allowed() = shouldNotifyDm(prefs.effectiveForDm(dm.id), conversationOpen = isOpen(dm.id), permissionGranted = notifier.isPermissionGranted())
+            fun allowed() = serverPrefs().enabled &&
+                shouldNotifyDm(prefs.effectiveForDm(dm.id), conversationOpen = isOpen(dm.id), permissionGranted = notifier.isPermissionGranted())
             if (!allowed()) return
             val started = timeSource.markNow()
             val request = requestImage(event, entry)
@@ -310,8 +317,14 @@ class NotificationDispatcher(
     }
 
     /** Tudo é lido de novo a cada espera: a conversa pode ter sido aberta, ou o canal silenciado, nesse tempo. */
-    private fun allowed(channelId: String, kind: MessageKind): Boolean =
-        shouldNotify(kind, prefs.effectiveFor(channelId), conversationOpen = isOpen(channelId), permissionGranted = notifier.isPermissionGranted())
+    private fun allowed(channelId: String, kind: MessageKind): Boolean {
+        val account = serverPrefs()
+        if (!account.enabled) return false
+        return shouldNotify(
+            accountKind(kind, account), prefs.effectiveFor(channelId),
+            conversationOpen = isOpen(channelId), permissionGranted = notifier.isPermissionGranted(),
+        )
+    }
 
     /**
      * A imagem de quem escreveu [event], esperando [AVATAR_WAIT] no máximo. Só se pede o que o app já pede para a conversa:
@@ -367,10 +380,12 @@ class NotificationDispatcher(
 
     /** Alguma mensagem deste canal notificaria, qualquer que seja o tipo dela? Senão, não adianta esperar para saber o tipo. */
     private fun canNotifyAnything(channelId: String): Boolean {
+        val account = serverPrefs()
+        if (!account.enabled) return false
         val effective = prefs.effectiveFor(channelId)
         val open = isOpen(channelId)
         val granted = notifier.isPermissionGranted()
-        return MessageKind.entries.any { shouldNotify(it, effective, conversationOpen = open, permissionGranted = granted) }
+        return MessageKind.entries.any { shouldNotify(accountKind(it, account), effective, conversationOpen = open, permissionGranted = granted) }
     }
 
     private suspend fun kindOf(event: WsEvent.MessageCreated, entry: Pending): Pair<MessageKind, NotificationItem?> {
@@ -564,6 +579,8 @@ class NotificationDispatcher(
             canReply = actions.canReply(conversationId, conversation.kind),
             alert = conversation.alertNext,
             selfAvatar = selfAvatar,
+            silent = !serverPrefs().sound,
+            hideContent = !serverPrefs().messagePreview,
         )
         conversation.alertNext = false
         conversation.lastPost = timeSource.markNow()
@@ -746,3 +763,7 @@ class NotificationDispatcher(
         private const val MAX_TRACKED = 50
     }
 }
+
+/** Com as menções desligadas nas preferências da conta ([NotificationsConfig.mentions]), uma menção vale como mensagem comum. */
+internal fun accountKind(kind: MessageKind, account: NotificationsConfig): MessageKind =
+    if (kind == MessageKind.Mention && !account.mentions) MessageKind.Plain else kind

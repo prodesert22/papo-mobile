@@ -2,12 +2,15 @@ package chat.papo.mobile.data.api
 
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
 import io.ktor.http.ContentType
+import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class CredentialsRequest(val username: String, val password: String)
@@ -52,6 +55,12 @@ data class UserConfig(
 
 @Serializable
 data class WhoamiSettings(val version: Int = 0, val config: UserConfig = UserConfig())
+
+@Serializable
+data class UpdateSettingsRequest(val config: UserConfig)
+
+/** O JSON do `PUT /users/settings`: o do app, mas com os valores padrão, que o servidor exige. */
+private val SettingsJson = Json(PapoJson) { encodeDefaults = true }
 
 @Serializable
 data class WhoamiResponse(
@@ -145,6 +154,17 @@ class AuthApi(private val client: PapoClient) {
     }
 
     suspend fun whoami(): WhoamiResponse = http.get { url(path("/auth/whoami")) }.bodyOrThrow()
+
+    /**
+     * Grava as preferências da conta (`PUT /users/settings`) e devolve o que o servidor guardou, com a versão nova. A resposta
+     * traz também `user_id` e `updated_at`, que o app não usa. Nunca repetir sozinho depois de um 429 (regra 15).
+     */
+    suspend fun updateSettings(config: UserConfig): WhoamiSettings = http.put {
+        url(path("/users/settings"))
+        // Com todos os campos, também os que estão no padrão: o servidor recusa (400) um `config` parcial, e o `PapoJson`
+        // omite os valores padrão.
+        setBody(TextContent(SettingsJson.encodeToString(UpdateSettingsRequest.serializer(), UpdateSettingsRequest(config)), ContentType.Application.Json))
+    }.bodyOrThrow()
 
     /**
      * Troca a senha com o token de um link de redefinição (público, limitado por endereço: nunca repetir sozinho).
