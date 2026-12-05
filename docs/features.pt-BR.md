@@ -115,6 +115,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Um servidor pode ter o próprio tema, usado enquanto aquela conta está
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
+- Uma foto de fundo para as conversas de um servidor: em **Aparência deste
+  servidor**, escolha uma foto da galeria, troque ou tire, e ajuste quanto a cor
+  do tema a cobre para as mensagens continuarem legíveis. Ela é reduzida e fica
+  cifrada neste celular, nos dados daquela conta.
+- Numa tela larga (tablet, ou o celular deitado), a lista de canais e a
+  conversa aberta ficam lado a lado. Com um teclado físico, Enter envia a
+  mensagem, Shift+Enter começa outra linha e Ctrl+K abre a troca de conversa; o
+  teclado da tela continua usando o Enter para outra linha.
 - As **Preferências da conta** (nas configurações do servidor) ficam no
   servidor, então a mesma conta as tem também em outros clientes Papo: o tema (do app,
   claro ou escuro), as notificações (ligadas ou não, menções, som e prévia da
@@ -359,6 +367,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem,
   sozinhos, sem o nome do site nem o título do GIF; uma mensagem que é só um link
   assim mostra só o GIF, sem o endereço.
+- Anexos SVG de até 1 MiB aparecem como imagem na mensagem e no visualizador,
+  desenhados no celular sem carregar nada de fora do arquivo.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
   das prévias de links dela: deslize entre eles, dê zoom de até 5x e salve ou
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.

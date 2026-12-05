@@ -2,6 +2,8 @@
   "pt": [
     "Busque e envie GIFs e figurinhas da KLIPY nas novas abas da gaveta de emoji",
     "Preferências da conta guardadas no servidor: tema, notificações, tamanho do texto, horário e fotos",
+    "Coloque uma foto de fundo nas conversas de cada servidor, em Aparência deste servidor",
+    "Em tablets e no celular deitado, a lista e a conversa ficam lado a lado, e anexos SVG aparecem como imagem",
     "GIFs aparecem sozinhos na conversa, sem o link e sem o nome do site embaixo",
     "A busca por nomes acha a pessoa mesmo faltando uma letra",
     "Correção de segurança: a sua sessão não vai mais para outro endereço quando um servidor redireciona",
@@ -10,6 +12,8 @@
   "en": [
     "Search and send GIFs and stickers from KLIPY in the new tabs of the emoji drawer",
     "Account preferences kept on the server: theme, notifications, text size, time and pictures",
+    "Set a background picture for each server's conversations, in This server’s appearance",
+    "On tablets and sideways phones the list and the conversation show side by side, and SVG files show as pictures",
     "GIFs show on their own in the chat, without the link or the site name below",
     "Name search finds people even with a letter missing",
     "Security fix: your session is no longer sent to another address when a server redirects",
@@ -18,6 +22,8 @@
   "es": [
     "Busca y envía GIFs y stickers de KLIPY en las nuevas pestañas del cajón de emojis",
     "Preferencias de la cuenta guardadas en el servidor: tema, notificaciones, tamaño del texto, hora y fotos",
+    "Pon una foto de fondo en las conversaciones de cada servidor, en Apariencia de este servidor",
+    "En tabletas y con el teléfono de lado, la lista y la conversación quedan lado a lado, y los SVG se ven como imagen",
     "Los GIFs aparecen solos en la conversación, sin el enlace ni el nombre del sitio debajo",
     "La búsqueda por nombre encuentra a la persona aunque falte una letra",
     "Corrección de seguridad: tu sesión ya no se envía a otra dirección cuando un servidor redirige",
