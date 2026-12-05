@@ -238,8 +238,9 @@ class EmbedsTest {
     fun mensagemQueESoOLinkDoGifEscondeOTexto() {
         val link = "https://klipy.com/gifs/funny-cat"
         assertTrue(isOnlyGifLink(link, listOf(gifAt(link))))
-        // Espaços em volta, maiúsculas no servidor, `www.` e a barra do fim não mudam o endereço.
-        assertTrue(isOnlyGifLink("  $link\n", listOf(gifAt("https://WWW.klipy.com/gifs/funny-cat/"))))
+        assertTrue(isOnlyGifLink("  $link\n", listOf(gifAt(link))))
+        // O servidor guarda o endereço que a KLIPY devolve, sem o sufixo do slug da busca: vale do mesmo jeito.
+        assertTrue(isOnlyGifLink("https://klipy.com/gifs/cat-67-1--k78iAQxLj", listOf(gifAt("https://klipy.com/gifs/cat-67-1"))))
         assertTrue(isOnlyGifLink("https://tenor.com/view/x-123", listOf(gifAt("https://tenor.com/view/x-123"))))
     }
 
@@ -252,8 +253,8 @@ class EmbedsTest {
         assertFalse(isOnlyGifLink("olha $link", listOf(gifAt(link))))
         // Em spoiler.
         assertFalse(isOnlyGifLink("||$link||", listOf(gifAt(link))))
-        // Outro endereço, outro caminho.
-        assertFalse(isOnlyGifLink(link, listOf(gifAt("https://klipy.com/gifs/other"))))
+        // Um embed próprio da mensagem (webhook) não veio do link.
+        assertFalse(isOnlyGifLink(link, listOf(gifAt(link).copy(sourceType = "custom"))))
         // Cartão comum, não GIF.
         assertFalse(isOnlyGifLink(link, listOf(gifAt(link, fetchMethod = "opengraph"))))
         // GIF sem imagem para mostrar.

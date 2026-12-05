@@ -9,5 +9,6 @@
 
 ## Changes
 
-- A message that is only a GIF link from Tenor, GIPHY or KLIPY shows just the
-  GIF, without the address above it.
+- GIFs from Tenor, GIPHY and KLIPY show on their own, as in Discord, without
+  the site's name and the GIF's title below them, and a message that is only a
+  GIF link shows just the GIF, without the address above it.

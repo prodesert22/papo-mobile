@@ -343,8 +343,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   `spoiler_attachments`; on an older one the file still goes with the
   `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields
-  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message; a
-  message that is only such a link shows just the GIF, without the address.
+  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message,
+  on their own, without the site's name or the GIF's title; a message that is
+  only such a link shows just the GIF, without the address.
 - A viewer for a message's images, GIFs and videos, and the images of its link
   previews: swipe between them, zoom up to 5x, and save or share images and
   GIFs. Attached GIFs move in the list.

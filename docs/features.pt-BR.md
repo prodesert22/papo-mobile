@@ -345,8 +345,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
   `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e
-  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem; uma
-  mensagem que é só um link assim mostra só o GIF, sem o endereço.
+  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem,
+  sozinhos, sem o nome do site nem o título do GIF; uma mensagem que é só um link
+  assim mostra só o GIF, sem o endereço.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
   das prévias de links dela: deslize entre eles, dê zoom de até 5x e salve ou
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.

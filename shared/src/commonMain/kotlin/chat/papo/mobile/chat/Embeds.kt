@@ -71,13 +71,16 @@ fun isGifEmbed(embed: EmbedDto): Boolean = embed.fetchMethod == "gif" && embed.t
  * A mensagem é só o endereço de um GIF que já virou embed (o que o seletor da KLIPY envia, ou um link colado do Tenor, GIPHY ou
  * KLIPY)? Então o texto não aparece, só o GIF: o endereço repetiria o que o cartão já mostra. Enquanto o embed não chega, ou se
  * a mensagem tem qualquer outra coisa além do endereço (texto, spoiler, outro link), o texto fica.
+ *
+ * O endereço do embed não é comparado com o da mensagem: o servidor guarda o da página que o provedor devolve, que pode ser
+ * outro (a KLIPY tira o sufixo do slug que a busca dá). Um embed de link só nasce dos links do texto, e o texto é um link só,
+ * então o GIF veio dele. Um embed próprio da mensagem (`custom`, de webhook) não conta.
  */
 fun isOnlyGifLink(content: String, embeds: List<EmbedDto>): Boolean {
     val text = content.trim()
     if (text.isEmpty() || text.any { it.isWhitespace() }) return false
     if (!text.startsWith("https://") && !text.startsWith("http://")) return false
-    val address = comparableUrl(text)
-    return embeds.any { embed -> isGifEmbed(embed) && embed.url?.let(::comparableUrl) == address }
+    return embeds.any { embed -> isGifEmbed(embed) && embed.sourceType != "custom" }
 }
 
 /**
