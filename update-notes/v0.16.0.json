@@ -7,7 +7,7 @@
     "GIFs aparecem sozinhos na conversa, sem o link e sem o nome do site embaixo",
     "A busca por nomes acha a pessoa mesmo faltando uma letra",
     "Correção de segurança: a sua sessão não vai mais para outro endereço quando um servidor redireciona",
-    "Com a fonte do sistema grande, a barra da conversa cresce, e alguns botões ficaram maiores para tocar"
+    "Fotos de celular aparecem em pé, e alguns vídeos MP4 voltam a tocar em vez de virar arquivo"
   ],
   "en": [
     "Search and send GIFs and stickers from KLIPY in the new tabs of the emoji drawer",
@@ -17,7 +17,7 @@
     "GIFs show on their own in the chat, without the link or the site name below",
     "Name search finds people even with a letter missing",
     "Security fix: your session is no longer sent to another address when a server redirects",
-    "With a large system font the conversation bar grows, and some buttons are bigger to tap"
+    "Phone photos show upright, and some MP4 videos play again instead of showing as files"
   ],
   "es": [
     "Busca y envía GIFs y stickers de KLIPY en las nuevas pestañas del cajón de emojis",
@@ -27,6 +27,6 @@
     "Los GIFs aparecen solos en la conversación, sin el enlace ni el nombre del sitio debajo",
     "La búsqueda por nombre encuentra a la persona aunque falte una letra",
     "Corrección de seguridad: tu sesión ya no se envía a otra dirección cuando un servidor redirige",
-    "Con la fuente del sistema grande la barra de la conversación crece, y algunos botones son más grandes"
+    "Las fotos del teléfono se ven derechas, y algunos videos MP4 vuelven a reproducirse en vez de verse como archivo"
   ]
 }

@@ -1,6 +1,14 @@
 package chat.papo.mobile.account
 
 import chat.papo.mobile.chat.DoubleTapEmojiStore
+import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.media.EXIF_SCAN_BYTES
+import chat.papo.mobile.media.HttpRangeFetch
+import chat.papo.mobile.media.decodeTurn
+import chat.papo.mobile.media.encodeTurn
+import chat.papo.mobile.media.thumbnailTurnFromHead
+import chat.papo.mobile.media.attachmentTurnKey
+import chat.papo.mobile.media.ImageTurn
 import chat.papo.mobile.media.LocalThumbnails
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
@@ -144,6 +152,23 @@ class AccountSession(
     val recentSearches = RecentSearchFilters()
     /** O tema só deste servidor, se a conta tiver um; no banco cifrado dela. */
     val theme = ServerThemeStore(db.metaQueries, scope, io)
+
+    /**
+     * O giro que a miniatura de [attachment] precisa para ficar em pé (ver [thumbnailTurnFromHead]): só um JPEG com miniatura
+     * deitada pode ser uma foto de retrato que o servidor não endireitou. Lê o começo do original uma vez, pelo cliente da
+     * conta e com Range, e guarda a resposta num byte no cache cifrado. Falhas passam para quem chama.
+     */
+    suspend fun thumbnailTurn(attachment: AttachmentDto): ImageTurn? {
+        if (!attachment.mimeType.lowercase().startsWith("image/jpeg")) return null
+        val width = attachment.thumbnailWidth ?: return null
+        val height = attachment.thumbnailHeight ?: return null
+        if (width <= height) return null
+        val code = media.get(attachmentTurnKey(attachment.id)) {
+            val head = HttpRangeFetch(client, api.attachmentUrl(attachment.id)).fetch(0, EXIF_SCAN_BYTES - 1)
+            byteArrayOf(encodeTurn(thumbnailTurnFromHead(head, width, height)))
+        } ?: return null
+        return code.firstOrNull()?.let(::decodeTurn)
+    }
 
     /** A imagem de fundo das conversas desta conta, se houver; no banco cifrado dela. */
     val chatBackground = ChatBackgroundStore(db.metaQueries.asRows(), scope, io)

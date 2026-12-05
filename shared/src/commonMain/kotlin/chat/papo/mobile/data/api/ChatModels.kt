@@ -172,7 +172,12 @@ data class AttachmentDto(
     val spoiler: Boolean = false,
 ) {
     val isImage get() = mimeType.startsWith("image/")
-    val isVideo get() = mimeType.startsWith("video/")
+    /**
+     * É um vídeo: o servidor diz `video/`, ou não soube o tipo e o nome é de um vídeo. O servidor deduz o tipo pelo conteúdo, e
+     * a detecção dele dá `application/octet-stream` a alguns MP4 (os do Twitter, por exemplo); o player reconhece o formato
+     * pelos bytes, então basta o app saber que é vídeo.
+     */
+    val isVideo get() = isVideoAttachment(mimeType, fileName)
     val isSensitive get() = moderationStatus == "sensitive"
 
     /**
@@ -443,3 +448,16 @@ data class ReactionListDto(
     val reactions: List<ReactionGroupDto> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
 )
+
+/** Os tipos que o servidor dá quando não reconhece o conteúdo. */
+private val GENERIC_MIMES = setOf("", "application/octet-stream", "binary/octet-stream")
+
+/** As extensões de vídeo que o Android toca. */
+private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
+
+/** Ver [AttachmentDto.isVideo]. */
+fun isVideoAttachment(mimeType: String, fileName: String): Boolean {
+    val mime = mimeType.substringBefore(';').trim().lowercase()
+    if (mime.startsWith("video/")) return true
+    return mime in GENERIC_MIMES && fileName.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+}
