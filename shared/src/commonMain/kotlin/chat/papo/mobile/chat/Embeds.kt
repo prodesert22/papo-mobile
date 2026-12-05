@@ -68,6 +68,19 @@ fun embedMediaAspect(embed: EmbedDto): Float? {
 fun isGifEmbed(embed: EmbedDto): Boolean = embed.fetchMethod == "gif" && embed.thumbnail != null
 
 /**
+ * A mensagem é só o endereço de um GIF que já virou embed (o que o seletor da KLIPY envia, ou um link colado do Tenor, GIPHY ou
+ * KLIPY)? Então o texto não aparece, só o GIF: o endereço repetiria o que o cartão já mostra. Enquanto o embed não chega, ou se
+ * a mensagem tem qualquer outra coisa além do endereço (texto, spoiler, outro link), o texto fica.
+ */
+fun isOnlyGifLink(content: String, embeds: List<EmbedDto>): Boolean {
+    val text = content.trim()
+    if (text.isEmpty() || text.any { it.isWhitespace() }) return false
+    if (!text.startsWith("https://") && !text.startsWith("http://")) return false
+    val address = comparableUrl(text)
+    return embeds.any { embed -> isGifEmbed(embed) && embed.url?.let(::comparableUrl) == address }
+}
+
+/**
  * A imagem do [embed] abre no visualizador de mídia ao toque? O cartão decide por aqui e o visualizador monta as páginas por
  * aqui ([chat.papo.mobile.ui.media.viewerItems]), então um não mostra o que o outro não abre. Precisa de uma imagem que o
  * servidor sirva. A do GIF abre sempre. A de um embed com vídeo não: o cartão tem o gesto do vídeo (o ▶ toca na caixa, o

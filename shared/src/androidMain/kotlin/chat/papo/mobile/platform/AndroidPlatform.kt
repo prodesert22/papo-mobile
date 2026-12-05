@@ -56,6 +56,7 @@ fun createAndroidGraph(
     @RawRes libraryDefinitionsRes: Int,
     pushTokens: AndroidPushTokens,
     callPresentation: AndroidCallPresentation,
+    klipyApiKey: String = "",
 ): AppGraph {
     val app = context.applicationContext
     val crypto = JcaCrypto()
@@ -82,7 +83,7 @@ fun createAndroidGraph(
             voice = WebRtcVoiceEngineFactory(app, requests),
             callPresentation = callPresentation,
             videoPosters = AndroidVideoPosterExtractor(),
-            build = buildInfo(app),
+            build = buildInfo(app, klipyApiKey),
             webPlayerData = YouTubeWebData,
             audio = androidAudioEngineFactory(app),
             notifier = notifier,
@@ -167,11 +168,12 @@ private fun readAssetText(app: Context, name: String): String? = try {
 }
 
 /** A compilação instalada, lida do pacote; sem o pacote (não acontece no aparelho), uma vazia. */
-private fun buildInfo(app: Context): BuildInfo {
-    val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull() ?: return BuildInfo()
+private fun buildInfo(app: Context, klipyApiKey: String): BuildInfo {
+    val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull() ?: return BuildInfo(klipyApiKey = klipyApiKey)
     return BuildInfo(
         versionName = info.versionName.orEmpty(),
         versionCode = PackageInfoCompat.getLongVersionCode(info),
         debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
+        klipyApiKey = klipyApiKey,
     )
 }

@@ -81,6 +81,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   o componente web do celular guarda cookies e cache sem cifrar na pasta do app.
   Eles são apagados quando o player fecha e quando o app trava; algumas bases
   vazias com o nome do YouTube ficam até a próxima vez que o app abrir.
+- As abas de GIFs e figurinhas falam com a KLIPY direto do celular, não pelo
+  seu servidor, e só depois que você abre uma delas: a KLIPY vê o endereço do
+  celular e o que você busca, nunca suas contas, servidores ou mensagens. Enviar
+  um item avisa à KLIPY qual foi enviado, com um número aleatório sorteado cada
+  vez que o app abre. As prévias ficam no cache de mídia cifrado da conta.
 
 ## Armazenamento e dados
 
@@ -340,7 +345,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
   `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e
-  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem.
+  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem; uma
+  mensagem que é só um link assim mostra só o GIF, sem o endereço.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
   das prévias de links dela: deslize entre eles, dê zoom de até 5x e salve ou
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.
@@ -373,6 +379,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   todas as categorias e das reações rápidas e ficam em "Ocultos", no fim; a busca
   pelo nome ainda os encontra. As duas listas ficam no celular, por conta, e não
   são sincronizadas com o servidor nem com outros aparelhos.
+- GIFs e figurinhas da KLIPY: a gaveta de emoji tem as abas **GIFs** e
+  **Figurinhas**, que mostram o que está em alta e buscam enquanto você digita,
+  página após página. Um toque envia o GIF ou a figurinha na hora, numa mensagem
+  só deles (o link da KLIPY, que o servidor transforma na imagem animada),
+  respondendo à mensagem que você está respondendo e deixando no campo o que você
+  digitou. As abas não aparecem enquanto você edita uma mensagem, nem em builds
+  feitos sem uma chave da API da KLIPY (veja [desenvolvimento](development.pt-BR.md)).
 
 ## Pessoas
 

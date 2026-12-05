@@ -7,6 +7,7 @@ import chat.papo.mobile.chat.embedMediaAspect
 import chat.papo.mobile.chat.fieldRows
 import chat.papo.mobile.chat.hasViewableImage
 import chat.papo.mobile.chat.isGifEmbed
+import chat.papo.mobile.chat.isOnlyGifLink
 import chat.papo.mobile.chat.safeLink
 import chat.papo.mobile.data.api.EmbedDto
 import chat.papo.mobile.data.api.EmbedFieldDto
@@ -226,6 +227,39 @@ class EmbedsTest {
         assertFalse(isGifEmbed(embed(thumbnail = media(498, 280))))
         // Sem a thumbnail não há o que animar: segue como cartão comum.
         assertFalse(isGifEmbed(embed(fetchMethod = "gif")))
+    }
+
+    // isOnlyGifLink
+
+    private fun gifAt(url: String, fetchMethod: String = "gif") =
+        EmbedDto(id = "g", sourceType = "link", fetchMethod = fetchMethod, url = url, thumbnail = media(200, 100))
+
+    @Test
+    fun mensagemQueESoOLinkDoGifEscondeOTexto() {
+        val link = "https://klipy.com/gifs/funny-cat"
+        assertTrue(isOnlyGifLink(link, listOf(gifAt(link))))
+        // Espaços em volta, maiúsculas no servidor, `www.` e a barra do fim não mudam o endereço.
+        assertTrue(isOnlyGifLink("  $link\n", listOf(gifAt("https://WWW.klipy.com/gifs/funny-cat/"))))
+        assertTrue(isOnlyGifLink("https://tenor.com/view/x-123", listOf(gifAt("https://tenor.com/view/x-123"))))
+    }
+
+    @Test
+    fun oTextoFicaSeHaMaisQueOLinkOuNaoHaGif() {
+        val link = "https://klipy.com/gifs/funny-cat"
+        // O embed ainda não chegou.
+        assertFalse(isOnlyGifLink(link, emptyList()))
+        // Texto junto do link.
+        assertFalse(isOnlyGifLink("olha $link", listOf(gifAt(link))))
+        // Em spoiler.
+        assertFalse(isOnlyGifLink("||$link||", listOf(gifAt(link))))
+        // Outro endereço, outro caminho.
+        assertFalse(isOnlyGifLink(link, listOf(gifAt("https://klipy.com/gifs/other"))))
+        // Cartão comum, não GIF.
+        assertFalse(isOnlyGifLink(link, listOf(gifAt(link, fetchMethod = "opengraph"))))
+        // GIF sem imagem para mostrar.
+        assertFalse(isOnlyGifLink(link, listOf(gifAt(link).copy(thumbnail = null))))
+        assertFalse(isOnlyGifLink("", listOf(gifAt(link))))
+        assertFalse(isOnlyGifLink("javascript:alert(1)", listOf(gifAt("javascript:alert(1)"))))
     }
 
     // hasViewableImage

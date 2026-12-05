@@ -2,33 +2,57 @@ package chat.papo.mobile.ui.chat
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.EmojiRef
+import chat.papo.mobile.chat.KlipyClient
+import chat.papo.mobile.chat.KlipyItem
+import chat.papo.mobile.chat.KlipyKind
+import chat.papo.mobile.resources.Res
+import chat.papo.mobile.resources.gif_tab_emoji
+import chat.papo.mobile.resources.gif_tab_gifs
+import chat.papo.mobile.resources.gif_tab_stickers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -204,10 +228,16 @@ class EmojiPanelState(private val scope: CoroutineScope) {
     }
 }
 
+/** As abas da gaveta: emoji sempre; GIFs e figurinhas só com a busca da KLIPY. */
+enum class EmojiPanelTab { Emoji, Gifs, Stickers }
+
 /**
  * A gaveta em si, logo abaixo do campo de mensagem. [visibleHeightPx] é quanto dela aparece;
  * o conteúdo é montado com [contentHeightPx] e cortado, para a grade não se rearrumar a
  * cada quadro enquanto o teclado entra ou sai.
+ *
+ * Com [klipy] (a compilação tem a chave da KLIPY e a mensagem não está sendo editada) a gaveta ganha as abas de GIFs e de
+ * figurinhas no alto, e o toque num item vai para [onPickKlipy]. Sem ele, é só o seletor de emoji, como sempre foi.
  */
 @Composable
 fun EmojiPanel(
@@ -216,30 +246,99 @@ fun EmojiPanel(
     visibleHeightPx: Float,
     contentHeightPx: Float,
     onPick: (EmojiRef) -> Unit,
+    klipy: KlipyClient? = null,
+    onPickKlipy: (KlipyItem) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val drag = rememberDraggableState { delta -> state.dragBy(delta) }
+    val dragModifier = Modifier.draggable(
+        state = drag,
+        orientation = Orientation.Vertical,
+        onDragStopped = { velocity -> state.settle(velocity) },
+    )
+    var tab by rememberSaveable { mutableStateOf(EmojiPanelTab.Emoji) }
+    val shown = if (klipy == null) EmojiPanelTab.Emoji else tab
     Box(
         Modifier
             .fillMaxWidth()
             .height(with(density) { visibleHeightPx.toDp() })
             .clipToBounds(),
     ) {
-        EmojiPickerContent(
-            session = session,
-            onPick = onPick,
-            showHandle = true,
-            modifier = Modifier
+        Column(
+            Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(Alignment.Top, unbounded = true)
                 .height(with(density) { contentHeightPx.toDp() }),
-            headerModifier = Modifier.draggable(
-                state = drag,
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity -> state.settle(velocity) },
-            ),
-            gridModifier = Modifier.nestedScroll(state.nestedScroll),
-            onSearchFocusChange = { state.searchFocused = it },
-        )
+        ) {
+            if (klipy != null) PanelTabs(shown, onSelect = { tab = it }, modifier = dragModifier)
+            val contentModifier = Modifier.fillMaxWidth().weight(1f)
+            when (shown) {
+                EmojiPanelTab.Emoji -> EmojiPickerContent(
+                    session = session,
+                    onPick = onPick,
+                    // Com as abas, a alça fica em cima delas.
+                    showHandle = klipy == null,
+                    modifier = contentModifier,
+                    headerModifier = dragModifier,
+                    gridModifier = Modifier.nestedScroll(state.nestedScroll),
+                    onSearchFocusChange = { state.searchFocused = it },
+                )
+                EmojiPanelTab.Gifs, EmojiPanelTab.Stickers -> if (klipy != null) {
+                    KlipyPicker(
+                        session = session,
+                        client = klipy,
+                        kind = if (shown == EmojiPanelTab.Gifs) KlipyKind.Gifs else KlipyKind.Stickers,
+                        onPick = onPickKlipy,
+                        modifier = contentModifier,
+                        gridModifier = Modifier.nestedScroll(state.nestedScroll),
+                        onSearchFocusChange = { state.searchFocused = it },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A alça e as abas Emoji, GIFs e Figurinhas; a área toda arrasta a gaveta, como a alça do seletor de emoji. */
+@Composable
+private fun PanelTabs(selected: EmojiPanelTab, onSelect: (EmojiPanelTab) -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (tab in EmojiPanelTab.entries) {
+                val active = tab == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(selected = active, role = Role.Tab) { onSelect(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(
+                            when (tab) {
+                                EmojiPanelTab.Emoji -> Res.string.gif_tab_emoji
+                                EmojiPanelTab.Gifs -> Res.string.gif_tab_gifs
+                                EmojiPanelTab.Stickers -> Res.string.gif_tab_stickers
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }

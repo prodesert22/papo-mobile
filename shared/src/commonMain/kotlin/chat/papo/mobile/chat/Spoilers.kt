@@ -19,7 +19,7 @@ fun EmbedDto.previewsHiddenLink(hidden: Set<String>, shown: Collection<String>):
 }
 
 /** [url] para comparar com outro: esquema e servidor em minúsculas, sem o `www.` e sem a barra do fim. */
-private fun comparableUrl(url: String): String {
+internal fun comparableUrl(url: String): String {
     val trimmed = url.trimEnd('/')
     val scheme = trimmed.indexOf("://")
     if (scheme < 0) return trimmed

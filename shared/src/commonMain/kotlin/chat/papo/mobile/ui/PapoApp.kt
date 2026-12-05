@@ -51,6 +51,7 @@ import chat.papo.mobile.account.Account
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.KlipyClient
 import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
@@ -468,7 +469,7 @@ private fun Unlocked(
                     },
                     chat = { chat, active ->
                         if (selected != null && selectedSession != null) {
-                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares)
+                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares, graph.klipy.takeIf { it.enabled })
                         }
                     },
                 )
@@ -975,6 +976,7 @@ private fun ParkedChatContent(
     navController: NavHostController,
     openChat: (accountId: String, chat: ParkedChat) -> Unit,
     shares: ShareRequests,
+    klipy: KlipyClient?,
 ) {
     val storeKey = ParkedChatStores.keyOf(accountId, chat, accountSession)
     key(storeKey) {
@@ -1026,6 +1028,7 @@ private fun ParkedChatContent(
                 onOpenMembers = { membersScope.launch { members.open() } },
                 onOpenChannelSettings = { navController.navigate(ChannelSettingsRoute(accountId, chat.channelId)) },
                 onOpenEmbedEditor = { navController.navigate(EmbedEditorRoute(accountId, chat.channelId, storeKey)) },
+                klipy = klipy,
                 active = active,
             )
         }

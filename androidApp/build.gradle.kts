@@ -47,6 +47,15 @@ val releaseSigning: Map<String, String>? = run {
     if (keys.any { properties.getProperty(it).isNullOrBlank() }) null else keys.associateWith { properties.getProperty(it) }
 }
 
+// A chave da API da KLIPY (busca de GIFs e figurinhas): variável de ambiente no CI, `papo.klipyApiKey` no `local.properties`
+// (fora do git) na máquina de quem compila. Sem nenhuma das duas, o app sai sem as abas de GIFs e figurinhas. A chave nunca
+// entra no repositório.
+val klipyApiKey: String = providers.environmentVariable("KLIPY_API_KEY").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+        ?.let { text -> Properties().apply { load(text.reader()) }.getProperty("papo.klipyApiKey")?.trim() }
+    ?: ""
+require(klipyApiKey.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "KLIPY_API_KEY com caracteres inválidos" }
+
 // Um APK por arquitetura mais o universal. Só nas releases (-Ppapo.abiSplits=true):
 // no dia a dia o APK de debug continua único e com o nome de sempre.
 val abiSplits = providers.gradleProperty("papo.abiSplits").orNull == "true"
@@ -83,10 +92,12 @@ android {
         versionCode = papoVersionCode
         versionName = papoVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Keystore de debug fixa no projeto: a padrão fica em ~/.android e, se for

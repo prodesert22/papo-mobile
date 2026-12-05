@@ -345,6 +345,15 @@
     <string name="emoji_favorite_state">Favorito</string>
     <string name="emoji_hide">Ocultar</string>
     <string name="emoji_unhide">Mostrar</string>
+    <string name="gif_tab_emoji">Emoji</string>
+    <string name="gif_tab_gifs">GIFs</string>
+    <string name="gif_tab_stickers">Figurinhas</string>
+    <string name="gif_search">Buscar GIFs na KLIPY</string>
+    <string name="sticker_search">Buscar figurinhas na KLIPY</string>
+    <string name="gif_none">Nada encontrado.</string>
+    <string name="gif_failed">Não foi possível falar com a KLIPY.</string>
+    <string name="gif_powered_by">Powered by KLIPY</string>
+    <string name="gif_send">Enviar %1$s</string>
     <string name="msg_reply">Responder</string>
     <string name="msg_copy">Copiar texto</string>
     <string name="msg_edit">Editar</string>

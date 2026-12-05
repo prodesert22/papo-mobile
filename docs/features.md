@@ -84,6 +84,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   web component keeps its cookies and cache unencrypted in the app's folder.
   They are deleted when the player closes and when the app locks; a few empty
   databases named after YouTube stay until the app is next opened.
+- The GIF and sticker tabs talk to KLIPY directly from the phone, not through
+  your server, and only once you open one of them: KLIPY sees the phone's
+  address and what you search, never your accounts, servers or messages. Sending
+  one tells KLIPY which item was sent, with a random number drawn each time the
+  app starts. The previews are kept in the account's encrypted media cache.
 
 ## Storage and data
 
@@ -338,7 +343,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   `spoiler_attachments`; on an older one the file still goes with the
   `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields
-  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message.
+  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message; a
+  message that is only such a link shows just the GIF, without the address.
 - A viewer for a message's images, GIFs and videos, and the images of its link
   previews: swipe between them, zoom up to 5x, and save or share images and
   GIFs. Attached GIFs move in the list.
@@ -370,6 +376,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   reactions and are kept in "Ocultos", at the end; a search by name still finds
   them. Both lists stay on the phone, per account, and are not synchronized
   with the server or other devices.
+- GIFs and stickers from KLIPY: the emoji drawer has **GIFs** and
+  **Figurinhas** tabs that show what is trending and search as you type, page
+  after page. A tap sends the GIF or sticker right away as a message of its own
+  (the KLIPY link, which the server turns into the moving picture), replying to
+  the message you are replying to and leaving what you typed in the box. The
+  tabs are not there while you edit a message, nor in builds made without a
+  KLIPY API key (see [development](development.md)).
 
 ## People
 

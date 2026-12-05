@@ -18,6 +18,7 @@ import chat.papo.mobile.chat.BatteryExemption
 import chat.papo.mobile.chat.COUNT_MARK
 import chat.papo.mobile.chat.CountedLabel
 import chat.papo.mobile.chat.ExternalAvatarClient
+import chat.papo.mobile.chat.KlipyClient
 import chat.papo.mobile.chat.NAME_MARK
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationAccountIndex
@@ -363,6 +364,12 @@ class AppGraph(private val platform: PlatformDeps) {
     private val externalAvatars = ExternalAvatarClient(platform.httpEngine)
 
     /**
+     * A busca de GIFs e figurinhas na KLIPY, com a chave que a compilação trouxe (sem ela, [KlipyClient.enabled] é falso e as
+     * abas não aparecem). Fala direto com a KLIPY, sem nada das contas (ver [KlipyClient]): um só para todas. Fechado em [close].
+     */
+    val klipy = KlipyClient(platform.httpEngine, platform.build.klipyApiKey)
+
+    /**
      * A imagem pública de quem escreveu um push com o app bloqueado, sem sessão: pelo [externalAvatars], sem cookie, no ritmo de
      * cada servidor, sem repetir por um tempo a busca que não trouxe nada e só na memória (ver [PushAuthorAvatars]). Só existe
      * onde a plataforma reduz imagens.
@@ -543,6 +550,7 @@ class AppGraph(private val platform: PlatformDeps) {
         updates.close()
         updater?.close()
         externalAvatars.close()
+        klipy.close()
         platform.background?.close()
         scope.cancel()
     }

@@ -97,6 +97,7 @@ import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.hidesDestination
 import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.previewPieces
+import chat.papo.mobile.chat.isOnlyGifLink
 import chat.papo.mobile.chat.previewsHiddenLink
 import chat.papo.mobile.core.formatTime
 import chat.papo.mobile.data.api.AttachmentDto
@@ -574,7 +575,9 @@ internal fun MessageItem(
                     }
                 }
                 val revealedText = spoilers.textOf(message.id, message.content)
-                if (message.content.isNotEmpty()) {
+                // Uma mensagem que é só o endereço de um GIF mostra só o GIF.
+                val onlyGif = remember(message.content, message.embeds) { isOnlyGifLink(message.content, message.embeds) }
+                if (message.content.isNotEmpty() && !onlyGif) {
                     MessageBodyText(
                         session, message.content, users, emojiIds, unicodeEmojis, highlightEveryone,
                         revealed = revealedText, onReveal = { spoilers.revealText(message.id, message.content, it) },
