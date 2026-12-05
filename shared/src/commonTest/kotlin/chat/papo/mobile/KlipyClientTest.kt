@@ -102,14 +102,25 @@ class KlipyClientTest {
     }
 
     @Test
-    fun picksTheSmallestPreviewAndPrefersWebp() = runTest {
-        val api = Api(body = page(item("a", files = file("sm", "gif", "a") + "," + file("md", "webp", "a") + "," + file("xs", "gif", "a", 120, 90))))
+    fun picksTheSmallWebpPreviewFirst() = runTest {
+        // Na KLIPY cada versão traz vários formatos no mesmo objeto.
+        fun tier(name: String, vararg formats: Pair<String, Int>) = """"$name":{""" + formats.joinToString(",") { (format, w) ->
+            """"$format":{"url":"https://static.klipy.com/ii/x/$name.$format","width":$w,"height":90}"""
+        } + "}"
+        val api = Api(
+            body = page(
+                item("a", files = tier("xs", "gif" to 90, "webp" to 91) + "," + tier("sm", "gif" to 220, "webp" to 221, "mp4" to 222)),
+                item("b", files = tier("xs", "gif" to 120, "mp4" to 90) + "," + tier("md", "mp4" to 400)),
+            ),
+        )
         val client = KlipyClient(api.engine, key)
-        val only = client.page(KlipyKind.Gifs, "", 1, "pt").items.single()
-        assertEquals("https://static.klipy.com/ii/a/xs.gif", only.previewUrl)
-        assertEquals(120, only.width)
-        assertEquals(90, only.height)
-        assertEquals("https://klipy.com/gifs/a", only.link)
+        val (a, b) = client.page(KlipyKind.Gifs, "", 1, "pt").items
+        assertEquals("https://static.klipy.com/ii/x/sm.webp", a.previewUrl)
+        assertEquals(221, a.width)
+        assertEquals(90, a.height)
+        assertEquals("https://klipy.com/gifs/a", a.link)
+        // Sem WebP nem `sm`, o GIF pequeno; vídeo nunca.
+        assertEquals("https://static.klipy.com/ii/x/xs.gif", b.previewUrl)
         client.close()
     }
 

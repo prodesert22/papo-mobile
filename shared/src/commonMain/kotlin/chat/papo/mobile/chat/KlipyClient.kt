@@ -250,13 +250,15 @@ private data class KlipyItemDto(
 @Serializable
 private data class KlipyFileDto(val url: String = "", val width: Int = 0, val height: Int = 0)
 
-/** As versões da miniatura, da menor para a maior, e os formatos, do preferido ao último recurso. */
-private val PREVIEW_TIERS = listOf("xs", "sm", "md")
-private val PREVIEW_FORMATS = listOf("webp", "gif")
+/**
+ * A versão e o formato da miniatura, do preferido ao último recurso. A `sm` (cerca de 220 px, centenas de KiB em WebP) enche
+ * uma coluna sem borrar; a `xs` (cerca de 90 px) só entra sem ela. O WebP é bem menor que o GIF da mesma versão.
+ */
+private val PREVIEW_CHOICES = listOf("sm" to "webp", "xs" to "webp", "md" to "webp", "sm" to "gif", "xs" to "gif")
 
 /**
  * Lê uma resposta de trending/search. Descarta anúncios, itens de outro tipo (clipes), sem slug válido ou sem uma miniatura
- * em [PREVIEW_TIERS] e [PREVIEW_FORMATS] com endereço de mídia da KLIPY e tamanho. Lança [KlipyException] se o corpo não é a
+ * em [PREVIEW_CHOICES] com endereço de mídia da KLIPY e tamanho. Lança [KlipyException] se o corpo não é a
  * resposta esperada ou ela diz que falhou.
  */
 internal fun parseKlipyPage(kind: KlipyKind, body: String): KlipyPage {
@@ -273,11 +275,8 @@ internal fun parseKlipyPage(kind: KlipyKind, body: String): KlipyPage {
         // Sem tipo, vale o da aba; anúncios e clipes ficam de fora.
         if (item.type.isNotEmpty() && item.type != expected) return@mapNotNull null
         if (!isKlipySlug(item.slug)) return@mapNotNull null
-        val preview = PREVIEW_TIERS.firstNotNullOfOrNull { tier ->
-            val formats = item.file[tier] ?: return@firstNotNullOfOrNull null
-            PREVIEW_FORMATS.firstNotNullOfOrNull { format ->
-                formats[format]?.takeIf { it.width > 0 && it.height > 0 && isKlipyMediaUrl(it.url) }
-            }
+        val preview = PREVIEW_CHOICES.firstNotNullOfOrNull { (tier, format) ->
+            item.file[tier]?.get(format)?.takeIf { it.width > 0 && it.height > 0 && isKlipyMediaUrl(it.url) }
         } ?: return@mapNotNull null
         KlipyItem(kind, item.slug, item.title.take(MAX_TITLE_CHARS), preview.url, preview.width, preview.height)
     }.distinctBy { it.slug }
