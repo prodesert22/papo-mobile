@@ -1507,11 +1507,12 @@
     <string name="account_prefs_show_avatars">Show pictures</string>
     <string name="account_prefs_show_avatars_body">The picture of who wrote next to the messages.</string>
     <string name="chat_background">Conversation background</string>
-    <string name="chat_background_hint">A photo from the gallery behind the messages of this server's conversations. It stays only on this phone, encrypted.</string>
+    <string name="chat_background_hint">A photo from the gallery behind the messages of this server's conversations, instead of the app's. It stays only on this phone, encrypted.</string>
     <string name="chat_background_choose">Choose image</string>
     <string name="chat_background_replace">Change image</string>
     <string name="chat_background_remove">Remove</string>
     <string name="chat_background_dim">Cover with the theme color</string>
     <string name="chat_background_failed">Could not use that image.</string>
     <string name="two_pane_empty">Choose a channel or a direct conversation from the list.</string>
+    <string name="chat_background_app_hint">A photo from the gallery behind the messages of every server's conversations; a server with its own background uses that one. It stays only on this phone, encrypted.</string>
 </resources>

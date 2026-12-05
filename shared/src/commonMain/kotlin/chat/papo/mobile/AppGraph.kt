@@ -3,6 +3,8 @@ package chat.papo.mobile
 import chat.papo.mobile.chat.DoubleTapSettings
 import chat.papo.mobile.core.BuildInfo
 import app.cash.sqldelight.db.SqlDriver
+import chat.papo.mobile.account.asRows
+import chat.papo.mobile.account.ChatBackgroundStore
 import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
@@ -116,6 +118,7 @@ import chat.papo.mobile.voice.CallNoticeTexts
 import chat.papo.mobile.voice.CallPresentation
 import chat.papo.mobile.voice.VoiceEngineFactory
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -259,7 +262,15 @@ class AppSession internal constructor(
     val audio: AudioPlayback? = null,
     /** A gravação de mensagens de voz (uma por vez no app); null sem gravador na plataforma. */
     val voiceRecording: VoiceRecording? = null,
+    /** Onde o registro é lido e gravado; o padrão serve aos testes. */
+    io: CoroutineDispatcher = Dispatchers.Default,
 ) : UnlockedSession {
+    /**
+     * O fundo das conversas do app inteiro, no registro cifrado (tabela `app_setting`): vale nas contas que não têm o seu (ver
+     * [chat.papo.mobile.account.AccountSession.chatBackground]).
+     */
+    val chatBackground = ChatBackgroundStore(RegistryDb(registry).settingQueries.asRows(), scope, io)
+
     /** Em chamada o app não bloqueia sozinho nem desliga o tempo real. */
     override val busy: StateFlow<Boolean> get() = calls.active
 
@@ -767,6 +778,6 @@ class AppGraph(private val platform: PlatformDeps) {
         } else {
             null
         }
-        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording)
+        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording, platform.dispatchers.io)
     }
 }

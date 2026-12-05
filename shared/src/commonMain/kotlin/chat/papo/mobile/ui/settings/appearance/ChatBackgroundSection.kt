@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.settings.appearance
 
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +55,7 @@ import org.jetbrains.compose.resources.stringResource
  * [ChatBackgroundStore]), trocar, tirar e o quanto a cor do tema a cobre, com a prévia logo acima.
  */
 @Composable
-fun ChatBackgroundSection(store: ChatBackgroundStore) {
+fun ChatBackgroundSection(store: ChatBackgroundStore, hint: StringResource = Res.string.chat_background_hint) {
     val platform = LocalPlatformUi.current
     val io = LocalIoDispatcher.current
     val scope = rememberCoroutineScope()
@@ -80,7 +81,7 @@ fun ChatBackgroundSection(store: ChatBackgroundStore) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SettingsPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle(stringResource(Res.string.chat_background))
         Text(
-            stringResource(Res.string.chat_background_hint),
+            stringResource(hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -73,6 +73,7 @@ import chat.papo.mobile.ui.call.CallBar
 import chat.papo.mobile.ui.call.CallScreen
 import chat.papo.mobile.ui.call.PipOverlay
 import chat.papo.mobile.ui.call.joinedVoiceChannel
+import chat.papo.mobile.ui.chat.LocalAppChatBackground
 import chat.papo.mobile.ui.chat.messageDisplayOf
 import chat.papo.mobile.ui.chat.LocalMessageDisplay
 import chat.papo.mobile.ui.chat.ChannelListPane
@@ -662,7 +663,7 @@ private fun Unlocked(
 
         // ---- 0.9.0 · trilha B: tema (só a trilha B muda estes blocos) ----
         composable<AppearanceRoute> {
-            AppearanceScreen(graph.theme, onBack = { navController.popBackStack() })
+            AppearanceScreen(graph.theme, session.chatBackground, onBack = { navController.popBackStack() })
         }
         composable<ServerThemeRoute> { entry ->
             val route = entry.toRoute<ServerThemeRoute>()
@@ -1020,7 +1021,7 @@ private fun ParkedChatContent(
         val accountConfig by accountSession.settings.config.collectAsStateWithLifecycle()
         val display = remember(accountConfig.display) { messageDisplayOf(accountConfig.display) }
         MembersDrawer(session = accountSession, channelId = chat.channelId, state = members, onOpenProfile = openProfile) {
-          CompositionLocalProvider(LocalMessageDisplay provides display) {
+          CompositionLocalProvider(LocalMessageDisplay provides display, LocalAppChatBackground provides session.chatBackground.state) {
             ChatScreen(
                 session = accountSession,
                 viewModel = vm,

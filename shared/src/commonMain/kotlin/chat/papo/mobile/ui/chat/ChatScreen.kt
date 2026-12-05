@@ -728,9 +728,10 @@ fun ChatScreen(
                 return@Column
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                // A imagem de fundo desta conta, se houver, atrás de tudo; as mensagens não pintam fundo próprio.
-                val backdrop by session.chatBackground.state.collectAsStateWithLifecycle()
-                ChatBackdrop(backdrop, Modifier.matchParentSize())
+                // A imagem de fundo desta conta ou, sem ela, a do app, atrás de tudo; as mensagens não pintam fundo próprio.
+                val ownBackdrop by session.chatBackground.state.collectAsStateWithLifecycle()
+                val appBackdrop by LocalAppChatBackground.current.collectAsStateWithLifecycle()
+                ChatBackdrop(ownBackdrop ?: appBackdrop, Modifier.matchParentSize())
                 // Vazia de verdade: a busca deu certo e não trouxe nada.
                 if (messages.isEmpty() && pending.isEmpty() && state.loadedOnce && state.loadProblem == null) {
                     Text(

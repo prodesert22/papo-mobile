@@ -1,5 +1,7 @@
 package chat.papo.mobile.ui.settings.appearance
 
+import chat.papo.mobile.resources.chat_background_app_hint
+import chat.papo.mobile.account.ChatBackgroundStore
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +23,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** O tema global do app: modo, predefinição, cores e prévia. O que se escolhe aqui vale em todos os servidores sem tema próprio. */
 @Composable
-fun AppearanceScreen(store: AppThemeStore, onBack: () -> Unit) {
+fun AppearanceScreen(store: AppThemeStore, chatBackground: ChatBackgroundStore?, onBack: () -> Unit) {
     val spec by store.spec.collectAsStateWithLifecycle()
     SettingsDetailScaffold(stringResource(Res.string.settings_appearance), onBack) {
         // A tela em volta pode estar com o tema do servidor da conta: o que se edita aqui é o do app.
@@ -32,6 +34,8 @@ fun AppearanceScreen(store: AppThemeStore, onBack: () -> Unit) {
             modifier = Modifier.padding(start = SettingsPadding, top = 12.dp, end = SettingsPadding),
         )
         ThemeEditor(spec, store::set)
+        // O fundo das conversas do app inteiro; só existe com o app destravado (ele fica no registro cifrado).
+        chatBackground?.let { ChatBackgroundSection(it, hint = Res.string.chat_background_app_hint) }
     }
 }
 

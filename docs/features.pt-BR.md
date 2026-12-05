@@ -115,10 +115,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Um servidor pode ter o próprio tema, usado enquanto aquela conta está
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
-- Uma foto de fundo para as conversas de um servidor: em **Aparência deste
-  servidor**, escolha uma foto da galeria, troque ou tire, e ajuste quanto a cor
-  do tema a cobre para as mensagens continuarem legíveis. Ela é reduzida e fica
-  cifrada neste celular, nos dados daquela conta.
+- Uma foto de fundo para as conversas: em **Aparência** para todos os
+  servidores, e em **Aparência deste servidor** para um só, no lugar da do app.
+  Escolha uma foto da galeria, troque ou tire, e ajuste quanto a cor do tema a
+  cobre para as mensagens continuarem legíveis. Ela é reduzida e fica cifrada
+  neste celular (a do app junto da lista de contas, a de um servidor nos dados
+  daquela conta).
 - Numa tela larga (tablet, ou o celular deitado), a lista de canais e a
   conversa aberta ficam lado a lado. Com um teclado físico, Enter envia a
   mensagem, Shift+Enter começa outra linha e Ctrl+K abre a troca de conversa; o

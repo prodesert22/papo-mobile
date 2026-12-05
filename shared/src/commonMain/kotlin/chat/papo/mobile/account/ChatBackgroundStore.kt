@@ -2,6 +2,7 @@ package chat.papo.mobile.account
 
 import chat.papo.mobile.data.api.PapoJson
 import chat.papo.mobile.data.db.account.MetaQueries
+import chat.papo.mobile.data.db.registry.SettingQueries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -22,15 +23,50 @@ import kotlin.io.encoding.Base64
  */
 class ChatBackground(val image: ByteArray, val dim: Float, val version: Int)
 
+/** Uma tabela chave-valor de um banco cifrado, onde o fundo fica guardado. */
+interface SettingRows {
+    fun get(key: String): String?
+
+    fun put(key: String, value: String)
+
+    fun remove(key: String)
+}
+
+/** A tabela `meta` do banco cifrado de uma conta. */
+fun MetaQueries.asRows(): SettingRows = object : SettingRows {
+    override fun get(key: String) = this@asRows.get(key).executeAsOneOrNull()
+
+    override fun put(key: String, value: String) {
+        this@asRows.put(key, value)
+    }
+
+    override fun remove(key: String) {
+        this@asRows.remove(key)
+    }
+}
+
+/** A tabela `app_setting` do registro cifrado, para o que vale no app inteiro. */
+fun SettingQueries.asRows(): SettingRows = object : SettingRows {
+    override fun get(key: String) = this@asRows.get(key).executeAsOneOrNull()
+
+    override fun put(key: String, value: String) {
+        this@asRows.put(key, value)
+    }
+
+    override fun remove(key: String) {
+        this@asRows.remove(key)
+    }
+}
+
 /**
- * O fundo das conversas desta conta. Fica na tabela `meta` do banco cifrado da conta (chave [KEY]), como o tema do servidor:
- * não sai do aparelho, não vale para outra conta (regra 4) e some com ela, no "apagar dados locais" e com a chave mestra
- * invalidada (regra 8). Sem imagem não há linha.
+ * Um fundo das conversas: o de uma conta, na tabela `meta` do banco cifrado dela (não vale para outra conta, regra 4, e some
+ * com ela), ou o do app inteiro, na tabela `app_setting` do registro cifrado, que vale onde a conta não tem o seu. Os dois saem
+ * no "apagar dados locais" e com a chave mestra invalidada (regra 8). A chave é [KEY]; sem imagem não há linha.
  *
  * [loaded] diz se a primeira leitura terminou; antes dela [state] é nulo como se não houvesse imagem.
  */
 class ChatBackgroundStore(
-    private val meta: MetaQueries,
+    private val rows: SettingRows,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
 ) {
@@ -47,7 +83,7 @@ class ChatBackgroundStore(
     init {
         scope.launch {
             val stored = try {
-                withContext(io) { decode(meta.get(KEY).executeAsOneOrNull()) }
+                withContext(io) { decode(rows.get(KEY)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -83,7 +119,7 @@ class ChatBackgroundStore(
                 val latest = _state.value
                 try {
                     withContext(io) {
-                        if (latest == null) meta.remove(KEY) else meta.put(KEY, encode(latest.image, latest.dim))
+                        if (latest == null) rows.remove(KEY) else rows.put(KEY, encode(latest.image, latest.dim))
                     }
                 } catch (e: CancellationException) {
                     throw e

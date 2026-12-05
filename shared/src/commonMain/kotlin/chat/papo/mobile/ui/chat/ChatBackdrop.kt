@@ -1,5 +1,8 @@
 package chat.papo.mobile.ui.chat
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,6 +19,9 @@ import chat.papo.mobile.account.ChatBackgroundStore
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.PlatformImage
 import kotlinx.coroutines.CancellationException
+
+/** O fundo das conversas do app inteiro, que vale nas contas sem o seu; fora de uma sessão destravada, nenhum. */
+val LocalAppChatBackground = staticCompositionLocalOf<StateFlow<ChatBackground?>> { MutableStateFlow(null) }
 
 /**
  * A imagem de fundo da conversa, recortada para cobrir a área, com a cor de fundo do tema por cima na proporção

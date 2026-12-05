@@ -118,10 +118,12 @@ release notes in [releases/](../releases/) describe each version's changes.
   hard to read.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
-- A background picture for a server's conversations: in **This server’s
-  appearance**, pick a photo from the gallery, change or remove it, and choose
-  how much the theme's color covers it so the messages stay readable. It is
-  reduced and kept encrypted on this phone, in that account's data.
+- A background picture for the conversations: in **Appearance** for every
+  server, and in **This server’s appearance** for one server, in place of the
+  app's. Pick a photo from the gallery, change or remove it, and choose how much
+  the theme's color covers it so the messages stay readable. It is reduced and
+  kept encrypted on this phone (the app's with the account list, a server's in
+  that account's data).
 - On a wide screen (a tablet, or a phone held sideways), the channel list and
   the open conversation show side by side. With a physical keyboard, Enter
   sends the message, Shift+Enter starts a new line and Ctrl+K opens the

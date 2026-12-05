@@ -1,6 +1,7 @@
 package chat.papo.mobile
 
 import chat.papo.mobile.account.ChatBackgroundStore
+import chat.papo.mobile.account.asRows
 import chat.papo.mobile.data.db.account.AccountDb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +23,7 @@ class ChatBackgroundStoreTest {
 
     private fun TestScope.store(meta: chat.papo.mobile.data.db.account.MetaQueries): ChatBackgroundStore {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return ChatBackgroundStore(meta, CoroutineScope(dispatcher), dispatcher)
+        return ChatBackgroundStore(meta.asRows(), CoroutineScope(dispatcher), dispatcher)
     }
 
     @Test
@@ -59,6 +60,22 @@ class ChatBackgroundStoreTest {
         s.setImage(byteArrayOf(9))
         assertEquals(ChatBackgroundStore.MAX_DIM, s.state.value!!.dim)
         assertTrue(s.state.value!!.version != version)
+    }
+
+    @Test
+    fun oFundoDoAppFicaNoRegistroCifrado() = runTest {
+        val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
+        chat.papo.mobile.data.db.registry.RegistryDb.Schema.create(driver)
+        val settings = chat.papo.mobile.data.db.registry.RegistryDb(driver).settingQueries
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first = ChatBackgroundStore(settings.asRows(), CoroutineScope(dispatcher), dispatcher)
+        advanceUntilIdle()
+        first.setImage(image)
+        advanceUntilIdle()
+        assertTrue(settings.get(ChatBackgroundStore.KEY).executeAsOneOrNull() != null)
+        val next = ChatBackgroundStore(settings.asRows(), CoroutineScope(dispatcher), dispatcher)
+        advanceUntilIdle()
+        assertContentEquals(image, next.state.value!!.image)
     }
 
     @Test

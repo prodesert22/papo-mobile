@@ -1521,11 +1521,12 @@
     <string name="account_prefs_show_avatars">Mostrar fotos</string>
     <string name="account_prefs_show_avatars_body">A foto de quem escreveu ao lado das mensagens.</string>
     <string name="chat_background">Fundo da conversa</string>
-    <string name="chat_background_hint">Uma foto da galeria atrás das mensagens das conversas deste servidor. Ela fica só neste celular, cifrada.</string>
+    <string name="chat_background_hint">Uma foto da galeria atrás das mensagens das conversas deste servidor, no lugar da do app. Ela fica só neste celular, cifrada.</string>
     <string name="chat_background_choose">Escolher imagem</string>
     <string name="chat_background_replace">Trocar imagem</string>
     <string name="chat_background_remove">Remover</string>
     <string name="chat_background_dim">Cobrir com a cor do tema</string>
     <string name="chat_background_failed">Não foi possível usar essa imagem.</string>
     <string name="two_pane_empty">Escolha um canal ou uma conversa direta na lista.</string>
+    <string name="chat_background_app_hint">Uma foto da galeria atrás das mensagens das conversas de todos os servidores; um servidor com fundo próprio usa o dele. Ela fica só neste celular, cifrada.</string>
 </resources>

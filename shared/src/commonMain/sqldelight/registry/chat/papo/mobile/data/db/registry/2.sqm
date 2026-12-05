@@ -1,0 +1,5 @@
+-- Versão 2 -> 3: configurações do app inteiro guardadas cifradas (ver Setting.sq).
+CREATE TABLE app_setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
