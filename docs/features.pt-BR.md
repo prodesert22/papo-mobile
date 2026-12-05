@@ -116,7 +116,7 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
 - As **Preferências da conta** (nas configurações do servidor) ficam no
-  servidor, então a mesma conta as tem também na web e no TUI: o tema (do app,
+  servidor, então a mesma conta as tem também em outros clientes Papo: o tema (do app,
   claro ou escuro), as notificações (ligadas ou não, menções, som e prévia da
   mensagem) e as mensagens (tamanho do texto, espaçamento, horário e fotos).
   Uma mudança vale na hora e vai ao servidor logo depois; se ele a recusa, a
@@ -637,8 +637,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   contagem de menções, então em segundo plano cada push soma um, e ler em outro
   aparelho não o tira.
 - Silenciar, o nível geral do servidor e suprimir `@everyone` ou as menções
-  ficam neste celular: o servidor não os guarda, então eles não seguem você no
-  web nem em outro celular. Conversas diretas não têm nível no servidor, só
+  ficam neste celular: o servidor não os guarda, então eles não seguem você em
+  outros clientes Papo nem em outro celular. Conversas diretas não têm nível no servidor, só
   silenciar.
 - A contagem de menções lê até 500 notificações por conta e mostra "99+" além
   disso. O que você lê em outro aparelho só chega ao celular quando o app

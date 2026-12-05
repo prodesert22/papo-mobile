@@ -660,7 +660,7 @@
     <string name="notif_suppress_everyone_note">Suppressing removes the notification and also the @everyone mention count.</string>
     <string name="notif_suppress_mentions_note">Applies to @username and to replies to your messages. Suppressing removes the notification and also the mention count.</string>
     <string name="notif_sync_title">Sync with the server</string>
-    <string name="notif_level_note_synced">This choice is saved on the server and also applies in the TUI and on the web. It controls system notifications.</string>
+    <string name="notif_level_note_synced">This choice is saved on the server and also applies in other Papo clients. It controls system notifications.</string>
     <string name="notif_level_note_local">This choice stays only on this device. It controls system notifications; the mention count does not change.</string>
     <string name="notif_level_nothing_warning">With sync on, the server stops recording this channel’s mentions: its mention count disappears.</string>
     <string name="notif_level_account_title">Level in channels without sync</string>
@@ -672,8 +672,8 @@
     <string name="notif_save_not_sent">No connection: the setting was not sent. Choose the option again to retry.</string>
     <string name="notif_save_unauthorized">Your session ended. Sign in again to change the notifications.</string>
     <string name="notif_save_uncertain">Result not confirmed. The channels were updated: check the level before choosing again.</string>
-    <string name="notif_sync_note_channel">When synced, the channel level is the one the server keeps and applies in the TUI and on the web. Without sync, the level stays only on this device. Mute and suppression always stay on this device.</string>
-    <string name="notif_sync_note_account">With sync on, channels use the level the server keeps, and changes apply in the TUI and on the web. The level above applies to channels without sync. Turning it on or off does not change any channel’s level right away. Mute and suppression always stay on this device.</string>
+    <string name="notif_sync_note_channel">When synced, the channel level is the one the server keeps and applies in other Papo clients. Without sync, the level stays only on this device. Mute and suppression always stay on this device.</string>
+    <string name="notif_sync_note_account">With sync on, channels use the level the server keeps, and changes apply in other Papo clients. The level above applies to channels without sync. Turning it on or off does not change any channel’s level right away. Mute and suppression always stay on this device.</string>
     <string name="notif_local_only_note">Mute and suppression stay only on this device.</string>
 
     <!-- Notificações: caixa e contagens -->
@@ -1477,7 +1477,7 @@
     <string name="attach_compress_needed_total">The files are over %1$s MB together. Compress the videos or remove a file to send.</string>
     <string name="settings_account_prefs">Account preferences</string>
     <string name="settings_account_prefs_summary">Theme, notifications and messages, kept on the server</string>
-    <string name="account_prefs_intro">These preferences are kept on the server and apply to this account on the web and in the TUI too.</string>
+    <string name="account_prefs_intro">These preferences are kept on the server and apply to this account in other Papo clients too.</string>
     <string name="account_prefs_failed">The server did not accept the change. Try again later.</string>
     <string name="account_prefs_theme">Theme</string>
     <string name="account_prefs_theme_hint">Used when this account follows the app theme. Dark keeps the OLED theme chosen in the app.</string>

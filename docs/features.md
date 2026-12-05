@@ -119,7 +119,7 @@ release notes in [releases/](../releases/) describe each version's changes.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
 - **Account preferences** (in the server settings) are kept on the server, so
-  the same account has them on the web and in the TUI too: the theme (app
+  the same account has them in other Papo clients too: the theme (app
   setting, light or dark), notifications (on or off, mentions, sound and
   message preview) and messages (text size, spacing, time and pictures). A
   change applies at once and goes to the server a moment later; if the server
@@ -633,8 +633,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   mention count, so in the background each push adds one, and reading on
   another device does not clear it.
 - Mute, the server-wide level and hiding `@everyone` or mentions stay on this
-  phone: the server does not store them, so they do not follow you to the web or
-  to another phone. Direct conversations have no level on the server, only mute.
+  phone: the server does not store them, so they do not follow you to other Papo
+  clients or to another phone. Direct conversations have no level on the server, only mute.
 - The mention count reads up to 500 notifications per account and shows "99+"
   beyond that. Reading on another device reaches the phone only when the app
   reconnects or comes back to the front, because the server does not announce
