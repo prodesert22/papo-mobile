@@ -23,3 +23,8 @@
 - The app no longer follows a redirect from a Papo server. Before, a server
   answering with a redirect to another address made the app send your session
   to that address too.
+- With a large system font, the conversation's top bar grows to fit the
+  channel name and topic, so the topic no longer covers the first message.
+- The buttons at the top of the channel list and the category tabs of the
+  emoji drawer are now 48 dp, the minimum touch size of the accessibility
+  guidelines.

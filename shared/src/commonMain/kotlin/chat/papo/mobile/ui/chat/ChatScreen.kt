@@ -78,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -572,9 +573,14 @@ fun ChatScreen(
         }
     }
 
+    // O nome e o tópico ocupam ~44 sp; com a fonte do sistema grande eles passam dos 64 dp da barra e o tópico vazaria sobre
+    // a primeira mensagem. A barra cresce junto, nunca abaixo da altura padrão.
+    val fontScale = LocalDensity.current.fontScale
+    val topBarHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, (TOP_BAR_TEXT_SP * fontScale + TOP_BAR_PADDING_DP).dp)
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = topBarHeight,
                 title = {
                     Row(openDmProfile, verticalAlignment = Alignment.CenterVertically) {
                         if (dmUser != null) {
@@ -1122,6 +1128,10 @@ private val MessageListBottomGap = 12.dp
 
 /** Quantos itens acima do fim a lista precisa estar para oferecer o atalho sem contagem. */
 private const val FAR_FROM_BOTTOM_ITEMS = 10
+
+/** A altura do nome (titleLarge, 28 sp) mais a do tópico (labelMedium, 16 sp) na barra da conversa, e a folga em volta. */
+private const val TOP_BAR_TEXT_SP = 44f
+private const val TOP_BAR_PADDING_DP = 20f
 
 /** Atalho para o fim da conversa: com [unseen] a pílula conta o que chegou; sem nada novo, é só a seta. */
 @Composable

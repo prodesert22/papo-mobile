@@ -301,7 +301,7 @@ fun EmojiPickerContent(
                         val title = stringResource(sectionTitle(section))
                         Box(
                             Modifier
-                                .size(width = TAB_WIDTH, height = 40.dp)
+                                .size(width = TAB_WIDTH, height = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (section == current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                 .clickable(onClickLabel = title) { scope.launch { gridState.animateScrollToItem(index) } }
@@ -623,4 +623,5 @@ private const val DIMMED_ALPHA = 0.4f
 private const val GLYPH_CACHE = 400
 
 private val GLYPH_STYLE = TextStyle(fontSize = 28.sp)
-private val TAB_WIDTH = 44.dp
+// 48 dp: o alvo de toque mínimo das diretrizes de acessibilidade.
+private val TAB_WIDTH = 48.dp
