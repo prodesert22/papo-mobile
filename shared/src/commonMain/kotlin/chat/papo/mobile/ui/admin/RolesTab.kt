@@ -65,7 +65,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.papo.mobile.account.AccountSession
@@ -129,6 +128,7 @@ import chat.papo.mobile.resources.channel_edit_name_empty
 import chat.papo.mobile.resources.members_none
 import chat.papo.mobile.resources.theme_color_swatch_description
 import chat.papo.mobile.resources.theme_color_swatches
+import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.UserAvatar
 import chat.papo.mobile.ui.components.parseHexColor
 import chat.papo.mobile.ui.settings.ConfirmDialog
@@ -250,7 +250,7 @@ private fun RoleRow(role: AdminRoleDto, enabled: Boolean, onEdit: () -> Unit, on
 private fun RoleEditorDialog(session: AccountSession, viewModel: RolesViewModel, form: RoleForm, busy: Boolean) {
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = viewModel::closeEditor, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = viewModel::closeEditor, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         // A janela do diálogo vai até atrás da barra de status e mantém os ícones claros: uma faixa escura atrás deles os
         // deixa legíveis também no tema claro.
         val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()

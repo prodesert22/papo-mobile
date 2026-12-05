@@ -3,6 +3,7 @@ package chat.papo.mobile.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
 import chat.papo.mobile.media.CameraProblem
@@ -194,6 +195,12 @@ interface PlatformUi {
 
     /** Abre a tela do app nas configurações do sistema, onde a pessoa libera uma permissão que negou de vez. */
     fun openAppSettings()
+
+    /**
+     * As propriedades de um diálogo que desenha sob as barras do sistema e cuida ele mesmo dos recuos (visualizadores, editores
+     * de tela cheia). No Android é o `decorFitsSystemWindows = false`, que não existe no `DialogProperties` comum.
+     */
+    fun edgeToEdgeDialog(usePlatformDefaultWidth: Boolean = true, dismissOnClickOutside: Boolean = true): DialogProperties
 }
 
 /** Tamanho máximo de cada imagem ou vídeo recebido pelo teclado ou colado: ele fica na memória até ser enviado ou tirado. */

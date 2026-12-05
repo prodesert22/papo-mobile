@@ -75,7 +75,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.Message
@@ -328,7 +327,7 @@ internal fun PendingImageViewer(file: OutgoingFile, onDismiss: () -> Unit) {
 @Composable
 private fun ViewerWindow(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val platform = LocalPlatformUi.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         platform.HideSystemBars()
         Box(Modifier.fillMaxSize().background(Color.Black), content = content)
     }

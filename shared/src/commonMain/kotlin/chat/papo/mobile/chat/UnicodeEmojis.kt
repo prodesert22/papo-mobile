@@ -40,7 +40,7 @@ class UnicodeEmoji(
 class UnicodeEmojiCatalog(val emojis: List<UnicodeEmoji>) {
     private val byShortcode: Map<String, UnicodeEmoji> = buildMap {
         // O primeiro emoji que declara um atalho fica com ele.
-        for (emoji in emojis) for (code in emoji.shortcodeKeys) putIfAbsent(code, emoji)
+        for (emoji in emojis) for (code in emoji.shortcodeKeys) getOrPut(code) { emoji }
     }
 
     /** Primeiros code points de emojis que já são figura sozinhos (😀). */

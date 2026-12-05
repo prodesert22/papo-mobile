@@ -77,6 +77,7 @@ import chat.papo.mobile.resources.admin_emojis_refused_too_heavy
 import chat.papo.mobile.resources.admin_emojis_search
 import chat.papo.mobile.resources.admin_emojis_search_none
 import chat.papo.mobile.ui.chat.EmojiImage
+import chat.papo.mobile.ui.components.LocalIoDispatcher
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.profile.text
 import chat.papo.mobile.ui.settings.ConfirmDialog
@@ -95,8 +96,9 @@ private val EmojiSize = 40.dp
 @Composable
 internal fun EmojisTab(session: AccountSession) {
     val reducer = LocalPlatformUi.current.imageReducer
+    val io = LocalIoDispatcher.current
     // A sessão entra na chave: o que se faz numa sessão nunca passa para outra conta.
-    val viewModel = viewModel(key = "admin-emojis/${session.accountId}/${session.hashCode()}") { EmojisViewModel(session, reducer) }
+    val viewModel = viewModel(key = "admin-emojis/${session.accountId}/${session.hashCode()}") { EmojisViewModel(session, reducer, io) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()

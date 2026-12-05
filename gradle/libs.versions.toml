@@ -20,6 +20,7 @@ kotlinx-io = "0.9.3"
 normalize = "1.4.0"
 ktor = "3.6.1"
 navigation = "2.10.0"
+navigationevent = "1.1.0"
 lifecycle = "2.11.0"
 coil = "3.6.3"
 # Anima APNG (o ImageDecoder do Android o entrega parado). Apache-2.0; decodifica dos bytes em memória, sem arquivo nem cache em disco.
@@ -69,6 +70,8 @@ compose-resources = { module = "org.jetbrains.compose.components:components-reso
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-material3" }
 compose-icons = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "compose-icons" }
 navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigation" }
+# O voltar com prévia (`NavigationBackHandler`) usado no código comum; antes só chegava pelo lado Android, e os metadados comuns não o achavam.
+navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
 lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 

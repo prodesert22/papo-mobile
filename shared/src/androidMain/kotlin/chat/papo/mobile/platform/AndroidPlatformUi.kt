@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -301,6 +302,13 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         val latest by rememberUpdatedState(onMedia)
         return remember(scope) { receivedMedia.modifier(scope) { latest(it) } }
     }
+
+    override fun edgeToEdgeDialog(usePlatformDefaultWidth: Boolean, dismissOnClickOutside: Boolean): DialogProperties =
+        DialogProperties(
+            dismissOnClickOutside = dismissOnClickOutside,
+            usePlatformDefaultWidth = usePlatformDefaultWidth,
+            decorFitsSystemWindows = false,
+        )
 }
 
 /**

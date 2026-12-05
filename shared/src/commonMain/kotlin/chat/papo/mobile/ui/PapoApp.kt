@@ -81,6 +81,7 @@ import chat.papo.mobile.ui.chat.EmbedEditorViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
 import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
+import chat.papo.mobile.ui.components.LocalIoDispatcher
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
@@ -288,6 +289,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
         LocalUriHandler provides uriHandler,
         LocalAutoDownload provides graph.autoDownload,
         LocalDoubleTap provides graph.doubleTap,
+        LocalIoDispatcher provides graph.ioDispatcher,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----
       val globalTheme by graph.theme.spec.collectAsStateWithLifecycle()
@@ -518,9 +520,10 @@ private fun Unlocked(
                 LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
             } else {
                 val reducer = LocalPlatformUi.current.imageReducer
+                val io = LocalIoDispatcher.current
                 // A sessão entra na chave: o que se edita numa sessão nunca vai para outra.
                 val vm = viewModel(key = "edit-profile/${route.accountId}/${accountSession.hashCode()}") {
-                    EditProfileViewModel(accountSession, reducer)
+                    EditProfileViewModel(accountSession, reducer, io)
                 }
                 EditProfileScreen(accountSession, vm, onBack = { navController.popBackStack() })
             }

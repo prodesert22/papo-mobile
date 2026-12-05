@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -164,6 +163,7 @@ import chat.papo.mobile.resources.channel_edit_counter
 import chat.papo.mobile.resources.channel_edit_name_empty
 import chat.papo.mobile.resources.server_channels
 import chat.papo.mobile.ui.chat.EmojiTextField
+import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.parseHexColor
 import chat.papo.mobile.ui.settings.ConfirmDialog
 import org.jetbrains.compose.resources.StringResource
@@ -523,7 +523,7 @@ private fun NewChannelDialog(
     AlertDialog(
         onDismissRequest = viewModel::closeForm,
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        properties = DialogProperties(decorFitsSystemWindows = false),
+        properties = LocalPlatformUi.current.edgeToEdgeDialog(),
         title = { Text(stringResource(Res.string.admin_channel_form_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

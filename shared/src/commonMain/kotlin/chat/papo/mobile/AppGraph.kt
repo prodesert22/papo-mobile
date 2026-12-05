@@ -117,6 +117,7 @@ import chat.papo.mobile.voice.CallPresentation
 import chat.papo.mobile.voice.VoiceEngineFactory
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -302,6 +303,9 @@ class AppGraph(private val platform: PlatformDeps) {
     val build: BuildInfo get() = platform.build
 
     val appVersion: String get() = platform.build.versionName
+
+    /** O dispatcher de E/S da plataforma, para as telas (ver [chat.papo.mobile.ui.components.LocalIoDispatcher]). */
+    val ioDispatcher: CoroutineDispatcher get() = platform.dispatchers.io
 
     /** O JSON das bibliotecas de terceiros, lido sob demanda fora da thread principal; o chamador não o guarda depois de usar. */
     suspend fun readLibraryDefinitions(): String? = withContext(platform.dispatchers.io) { platform.libraryDefinitions() }

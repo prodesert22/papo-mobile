@@ -113,7 +113,11 @@ jobs:
             echo "GOOGLE_SERVICES_JSON is not set: building without push."
           fi
       - name: Run unit tests, lint and build the debug APK
-        run: ./gradlew :shared:testAndroidHostTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
+        # The metadata tasks compile the shared code without the Android classpath: a JVM or Android API in commonMain
+        # fails here even though the Android build passes (AGENTS.md rule 9).
+        run: >-
+          ./gradlew :shared:testAndroidHostTest :androidApp:lintDebug :androidApp:assembleDebug
+          :shared:compileCommonMainKotlinMetadata :shared:compileIosMainKotlinMetadata --console=plain
       - name: Keep the reports
         if: failure()
         uses: actions/upload-artifact@v7

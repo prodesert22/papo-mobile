@@ -280,8 +280,10 @@ private class LinkParts(val from: Int, val textFrom: Int, val textTo: Int, val t
 private fun linkAround(text: String, start: Int, end: Int): LinkParts? {
     val whole = wholeLink.matchEntire(text.substring(start, end))
     if (whole != null) {
-        val label = whole.groups[1]!!.range
-        return LinkParts(start, start + label.first, start + label.last + 1, end)
+        // O texto começa logo depois do `[` do começo (a expressão é ancorada): a faixa sai do tamanho dele. `MatchGroup.range`
+        // só existe na JVM.
+        val label = whole.groupValues[1]
+        return LinkParts(start, start + 1, start + 1 + label.length, end)
     }
     if (start == 0 || text[start - 1] != '[') return null
     val tail = linkTail.find(text.substring(end)) ?: return null
