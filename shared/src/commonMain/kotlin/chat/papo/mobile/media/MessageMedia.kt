@@ -60,7 +60,7 @@ enum class ImagePreview {
     None,
 }
 
-/** Os formatos de imagem que o aparelho decodifica. Os outros (SVG, TIFF, ícones) ficam no cartão de arquivo. */
+/** Os formatos de imagem que o aparelho decodifica. Os outros (TIFF, ícones) ficam no cartão de arquivo; o SVG tem regra própria ([isSvg]). */
 private val DECODABLE_IMAGES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "image/avif", "image/bmp")
 
 /** O tipo sem parâmetros e em minúsculas (`image/JPEG; q=1` vira `image/jpeg`). */
@@ -77,6 +77,9 @@ const val LIST_ORIGINAL_MAX_BYTES = 8L * 1024 * 1024
  */
 fun imagePreview(attachment: AttachmentDto): ImagePreview {
     val mime = baseMime(attachment.mimeType)
+    // O servidor não guarda SVG como imagem (o tipo sai da detecção pelo conteúdo: `text/xml`, `text/plain`), nem gera miniatura:
+    // o app o reconhece pelo nome e desenha o original, se for pequeno.
+    if (isSvg(attachment)) return if (attachment.sizeBytes in 1..SVG_MAX_BYTES) ImagePreview.Original else ImagePreview.None
     return when {
         !mime.startsWith("image/") -> ImagePreview.None
         attachment.thumbnailId != null -> ImagePreview.Thumbnail
@@ -99,3 +102,35 @@ fun listUsesOriginalGif(attachment: AttachmentDto, thumbnailMayAnimate: Boolean)
     !thumbnailMayAnimate &&
         attachment.mimeType.equals("image/gif", ignoreCase = true) &&
         attachment.sizeBytes in 1..LIST_GIF_MAX_BYTES
+
+/** O maior SVG que o app desenha; maior que isso fica no cartão de arquivo, para o desenho não pesar. */
+const val SVG_MAX_BYTES = 1L * 1024 * 1024
+
+/** Os tipos com que um SVG chega do servidor: o certo, ou o que a detecção pelo conteúdo dá a um XML ou texto. */
+private val SVG_MIMES = setOf("image/svg+xml", "text/xml", "application/xml", "text/plain", "application/octet-stream")
+
+/**
+ * O anexo é um SVG: o nome termina em `.svg` e o tipo é um dos que um SVG recebe. Quem desenha confere de novo pelos bytes
+ * ([looksLikeSvg]): um arquivo com o nome trocado não vira imagem.
+ */
+fun isSvg(attachment: AttachmentDto): Boolean =
+    attachment.fileName.lowercase().endsWith(".svg") && baseMime(attachment.mimeType) in SVG_MIMES
+
+/**
+ * Os bytes começam como um documento SVG: depois de uma marca BOM, espaços, a declaração `<?xml ...?>`, comentários ou
+ * `<!DOCTYPE>`, o primeiro elemento é `<svg`. Lê só o começo.
+ */
+fun looksLikeSvg(bytes: ByteArray): Boolean {
+    var text = bytes.copyOf(minOf(bytes.size, SVG_SNIFF_BYTES)).decodeToString().removePrefix("\uFEFF")
+    while (true) {
+        text = text.trimStart()
+        text = when {
+            text.startsWith("<?") -> text.substringAfter("?>", missingDelimiterValue = "")
+            text.startsWith("<!--") -> text.substringAfter("-->", missingDelimiterValue = "")
+            text.startsWith("<!") -> text.substringAfter(">", missingDelimiterValue = "")
+            else -> return text.startsWith("<svg", ignoreCase = true) && text.length > 4 && !text[4].isLetterOrDigit()
+        }
+    }
+}
+
+private const val SVG_SNIFF_BYTES = 4096

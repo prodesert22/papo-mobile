@@ -1,5 +1,11 @@
 package chat.papo.mobile.platform
 
+import chat.papo.mobile.media.looksLikeSvg
+import chat.papo.mobile.media.SVG_MAX_BYTES
+import com.caverock.androidsvg.SVGParseException
+import com.caverock.androidsvg.SVG
+import com.caverock.androidsvg.RenderOptions
+import android.graphics.Canvas
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -39,6 +45,8 @@ internal class AndroidImages(context: Context) {
     }
 
     private fun decodeNow(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? {
+        // O `ImageDecoder` não lê SVG: ele é desenhado pela AndroidSVG, se os bytes forem mesmo de um SVG.
+        if (looksLikeSvg(bytes)) return decodeSvg(bytes, maxPx)
         // Só gasta o caminho de animação quem pode animar: o formato vem dos bytes, não do `format` do servidor.
         val kind = sniffImage(bytes)
         // O `ImageDecoder` não anima APNG (entrega o primeiro quadro), então ele tem decodificador próprio.
@@ -99,3 +107,45 @@ private class AnimatedImage(private val animation: AnimatedImagePainter, size: P
     /** Parar solta os quadros e os bitmaps do APNG; o que sobra (o array de bytes, que é do cache) tem outro dono. */
     override fun close() = animation.close()
 }
+
+/**
+ * Desenha o SVG de [bytes] num bitmap cujo lado maior é [maxPx] (até [SVG_MAX_SIDE]), parado. A AndroidSVG não busca nada fora
+ * do documento: nenhum `SVGExternalFileResolver` é registrado, então imagens e fontes externas ficam de fora, e as entidades
+ * XML vão desligadas. Um arquivo maior que [SVG_MAX_BYTES] ou que não se lê como SVG devolve null.
+ */
+internal fun decodeSvg(bytes: ByteArray, maxPx: Int): PlatformImage? {
+    if (bytes.size > SVG_MAX_BYTES) return null
+    SVG.setInternalEntitiesEnabled(false)
+    val svg = try {
+        SVG.getFromString(bytes.decodeToString())
+    } catch (e: SVGParseException) {
+        return null
+    }
+    val box = svg.documentViewBox
+    var width = svg.documentWidth.takeIf { it > 0f } ?: box?.width() ?: DEFAULT_SVG_SIDE
+    var height = svg.documentHeight.takeIf { it > 0f } ?: box?.height() ?: DEFAULT_SVG_SIDE
+    if (width <= 0f || height <= 0f) {
+        width = DEFAULT_SVG_SIDE
+        height = DEFAULT_SVG_SIDE
+    }
+    if (box == null) svg.setDocumentViewBox(0f, 0f, width, height)
+    // Vetor: a imagem sai no tamanho pedido, maior ou menor que o do documento, sem perder nitidez.
+    val side = minOf(maxPx, SVG_MAX_SIDE).toFloat()
+    val scale = side / maxOf(width, height)
+    val outWidth = (width * scale).toInt().coerceAtLeast(1)
+    val outHeight = (height * scale).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+    return try {
+        svg.renderToCanvas(Canvas(bitmap), RenderOptions().viewPort(0f, 0f, outWidth.toFloat(), outHeight.toFloat()))
+        StillImage(bitmap)
+    } catch (e: RuntimeException) {
+        bitmap.recycle()
+        null
+    }
+}
+
+/** O maior lado em que um SVG é desenhado, qualquer que seja o pedido: 2048² em ARGB são 16 MiB. */
+private const val SVG_MAX_SIDE = 2048
+
+/** O lado de um SVG que não diz o próprio tamanho. */
+private const val DEFAULT_SVG_SIDE = 512f

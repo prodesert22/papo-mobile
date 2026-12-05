@@ -89,6 +89,7 @@ kotlin {
                 exclude(group = "androidx.appcompat", module = "appcompat")
             }
             implementation(libs.androidx.vectordrawable.animated)
+            implementation(libs.androidsvg)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.ui.compose)
             implementation(libs.media3.transformer)
