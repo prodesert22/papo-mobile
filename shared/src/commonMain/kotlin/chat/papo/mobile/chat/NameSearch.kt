@@ -28,7 +28,22 @@ private fun matchRank(name: String, query: String, bareQuery: String): Int? = wh
     // Sem as quebras, a consulta pode atravessá-las: `lum` acha "Lu Moraes". Uma consulta feita só de quebras
     // ficaria vazia e acharia todo mundo, por isso só vale com letras.
     bareQuery.isNotEmpty() && bareQuery in name.withoutBreaks() -> 4
+    // Por último, as letras na ordem, com buracos entre elas: `cantr` acha "cantorvivo" e `jsl` acha "José Lima". Só com
+    // [MIN_FUZZY] letras ou mais, senão quase todo nome casaria.
+    bareQuery.length >= MIN_FUZZY && isSubsequence(bareQuery, name.withoutBreaks()) -> 5
     else -> null
+}
+
+/** Menor consulta (sem as quebras de palavra) que casa por subsequência. */
+private const val MIN_FUZZY = 3
+
+/** As letras de [query] aparecem em [text] na mesma ordem, não necessariamente juntas. */
+internal fun isSubsequence(query: String, text: String): Boolean {
+    var next = 0
+    for (c in text) {
+        if (next < query.length && c == query[next]) next++
+    }
+    return next == query.length
 }
 
 /**
@@ -37,7 +52,8 @@ private fun matchRank(name: String, query: String, bareQuery: String): Int? = wh
  * com ela, os que têm uma palavra começando com ela, os que a contêm e, por fim,
  * os que só a contêm atravessando quebras de palavra (espaço, `_`, `.` e `-`),
  * que são ignoradas nos dois lados: `lum` acha "Lu Moraes" e `lu m` acha `lu_moraes`.
- * As letras da consulta têm de ficar juntas; não há casamento aproximado.
+ * Por último, com 3 letras ou mais, os que têm as letras da consulta na ordem com buracos entre elas
+ * (`cantr` acha "cantorvivo"): quem esqueceu uma letra ao digitar ainda acha a pessoa.
  * Dentro de cada grupo vale a ordem de entrada. Consulta vazia devolve tudo.
  */
 fun <T> searchByName(query: String, items: List<T>, names: (T) -> List<String>): List<T> {

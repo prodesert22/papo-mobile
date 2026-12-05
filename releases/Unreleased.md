@@ -17,6 +17,9 @@
 - GIFs from Tenor, GIPHY and KLIPY show on their own, as in Discord, without
   the site's name and the GIF's title below them, and a message that is only a
   GIF link shows just the GIF, without the address above it.
+- Searching for a name (mentions, members, the conversation switcher) also finds
+  it with a letter missing, as long as three or more letters come in order:
+  `cantr` finds "cantorvivo". These come after the exact matches.
 
 ## Fixes
 

@@ -285,7 +285,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   web, e fica só na memória: nunca é gravada no armazenamento do celular.
 - Respostas, edição e exclusão, reações, mensagens fixadas e menções. As
   menções acham as pessoas por qualquer parte do nome, sem se importar com
-  acentos (numa conversa direta, só as duas pessoas dela). Enquanto você
+  acentos, e, por último, por três ou mais letras dele na ordem, mesmo faltando
+  uma (`cantr` acha "cantorvivo"); numa conversa direta, só as duas pessoas
+  dela. Enquanto você
   digita, a menção, e o `@everyone` quando você pode usá-lo, aparece na cor das
   menções no campo de mensagem, e as mensagens que mencionam você ou respondem
   a você ficam destacadas. As sugestões mostram o status de cada pessoa no

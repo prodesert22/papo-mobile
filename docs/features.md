@@ -287,7 +287,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   it is kept only in memory: never written to the phone's storage.
 - Replies, editing and deleting, reactions, pinned messages and
   mentions. Mentions find people by any part of their name, without caring about
-  accents (in a direct conversation, only its two people). While you type, a
+  accents, and, last, by three or more of its letters in order even with a
+  letter missing (`cantr` finds "cantorvivo"); in a direct conversation, only
+  its two people. While you type, a
   mention, and `@everyone` when you may use it, shows in the mention color in
   the message field, and messages that mention you or reply to you are
   highlighted. The suggestions show each person's status on the avatar
