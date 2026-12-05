@@ -1513,4 +1513,5 @@
     <string name="chat_background_remove">Quitar</string>
     <string name="chat_background_dim">Cubrir con el color del tema</string>
     <string name="chat_background_failed">No se pudo usar esa imagen.</string>
+    <string name="two_pane_empty">Elige un canal o una conversación directa de la lista.</string>
 </resources>

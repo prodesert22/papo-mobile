@@ -1,5 +1,13 @@
 package chat.papo.mobile.ui.chat
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -244,6 +252,7 @@ import chat.papo.mobile.resources.presence_online
 import chat.papo.mobile.resources.profile_open
 import chat.papo.mobile.resources.switcher_title
 import chat.papo.mobile.resources.voice_open_settings
+import chat.papo.mobile.ui.home.LocalTwoPane
 import chat.papo.mobile.ui.channel.ChannelTopicSheet
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
@@ -624,8 +633,11 @@ fun ChatScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                    // Com a lista ao lado (tela larga) não há para onde voltar.
+                    if (!LocalTwoPane.current) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                        }
                     }
                 },
                 actions = {
@@ -970,6 +982,7 @@ fun ChatScreen(
                 onPreviewFile = { previewing = it },
                 onCancelContext = viewModel::cancelContext,
                 onSubmit = viewModel::submit,
+                onQuickSwitch = onSwitch,
                 voice = voice,
                 voiceOwner = viewModel.voiceOwner,
                 onSendVoice = viewModel::sendVoice,
@@ -1390,6 +1403,8 @@ private fun Composer(
     onPreviewFile: (OutgoingFile) -> Unit,
     onCancelContext: () -> Unit,
     onSubmit: () -> Unit,
+    /** Ctrl+K num teclado físico: a troca rápida de conversa. */
+    onQuickSwitch: () -> Unit,
     voice: VoiceRecording?,
     voiceOwner: String,
     onSendVoice: () -> Unit,
@@ -1673,6 +1688,28 @@ private fun Composer(
                         .weight(1f)
                         .focusRequester(focus)
                         .onFocusChanged { if (it.isFocused && panel.isOpen) panel.toKeyboard() }
+                        // Teclado físico: Enter envia, Shift+Enter quebra a linha, Ctrl+K troca de conversa (ver [composerKey]).
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || !platform.isHardwareKey(event)) return@onPreviewKeyEvent false
+                            val action = composerKey(
+                                enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
+                                k = event.key == Key.K,
+                                shift = event.isShiftPressed,
+                                ctrl = event.isCtrlPressed,
+                                alt = event.isAltPressed,
+                            )
+                            when (action) {
+                                ComposerKey.Send -> {
+                                    if (!state.savingEdit && (draft.text.isNotBlank() || state.files.isNotEmpty()) && state.filesReady) onSubmit()
+                                    true
+                                }
+                                ComposerKey.QuickSwitch -> {
+                                    onQuickSwitch()
+                                    true
+                                }
+                                null -> false
+                            }
+                        }
                         .then(if (canAttach && state.editing == null) receiveMedia else Modifier),
                 )
                 IconButton(onClick = toggleEmoji, enabled = !state.savingEdit) {

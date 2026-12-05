@@ -15,12 +15,19 @@ import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -34,15 +41,17 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -50,6 +59,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -57,6 +67,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.conversation_panel_resume
+import chat.papo.mobile.resources.two_pane_empty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -218,6 +229,61 @@ private val PanelFling = spring<Float>(dampingRatio = Spring.DampingRatioNoBounc
  */
 @Composable
 fun ConversationPanelHost(
+    panel: ConversationPanelState,
+    parked: ParkedChat?,
+    home: @Composable () -> Unit,
+    chat: @Composable (chat: ParkedChat, active: Boolean) -> Unit,
+) {
+    // Numa tela larga (tablet, celular deitado) cabem as duas: a lista à esquerda e a conversa ao lado, sem painel nem gesto.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= TwoPaneMinWidth) {
+            TwoPanes(parked, home, chat)
+        } else {
+            SlidingPanel(panel, parked, home, chat)
+        }
+    }
+}
+
+/** A largura a partir da qual lista e conversa ficam lado a lado (a classe "expandida" das diretrizes do Material). */
+val TwoPaneMinWidth = 840.dp
+
+/** A largura da coluna da lista (contas e canais) com as duas lado a lado. */
+private val ListPaneWidth = 400.dp
+
+/**
+ * A conversa está ao lado da lista, não num painel por cima: ela não tem para onde voltar, e a seta de voltar some. Falso fora
+ * desse arranjo.
+ */
+val LocalTwoPane = staticCompositionLocalOf { false }
+
+@Composable
+private fun TwoPanes(
+    parked: ParkedChat?,
+    home: @Composable () -> Unit,
+    chat: @Composable (chat: ParkedChat, active: Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.width(ListPaneWidth).fillMaxHeight()) { home() }
+        VerticalDivider()
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            if (parked != null) {
+                CompositionLocalProvider(LocalTwoPane provides true) { chat(parked, true) }
+            } else {
+                Text(
+                    stringResource(Res.string.two_pane_empty),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A conversa num painel por cima da lista, que desliza com o dedo: o arranjo das telas estreitas. */
+@Composable
+private fun SlidingPanel(
     panel: ConversationPanelState,
     parked: ParkedChat?,
     home: @Composable () -> Unit,

@@ -1,5 +1,8 @@
 package chat.papo.mobile.platform
 
+import androidx.compose.ui.input.key.KeyEvent
+import android.view.KeyCharacterMap
+import android.view.InputDevice
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -301,6 +304,14 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         val scope = rememberCoroutineScope()
         val latest by rememberUpdatedState(onMedia)
         return remember(scope) { receivedMedia.modifier(scope) { latest(it) } }
+    }
+
+    override fun isHardwareKey(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        // O teclado da tela usa o aparelho virtual; um teclado físico (USB, Bluetooth, o do Chromebook) é um aparelho de verdade.
+        if (native.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        val device = native.device ?: return false
+        return !device.isVirtual && native.isFromSource(InputDevice.SOURCE_KEYBOARD)
     }
 
     override fun edgeToEdgeDialog(usePlatformDefaultWidth: Boolean, dismissOnClickOutside: Boolean): DialogProperties =

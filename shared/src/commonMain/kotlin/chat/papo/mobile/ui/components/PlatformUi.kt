@@ -3,6 +3,7 @@ package chat.papo.mobile.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.data.api.PapoClient
@@ -201,6 +202,12 @@ interface PlatformUi {
      * de tela cheia). No Android é o `decorFitsSystemWindows = false`, que não existe no `DialogProperties` comum.
      */
     fun edgeToEdgeDialog(usePlatformDefaultWidth: Boolean = true, dismissOnClickOutside: Boolean = true): DialogProperties
+
+    /**
+     * [event] veio de um teclado físico (não do teclado da tela)? Só então o Enter do campo de mensagem envia: alguns teclados
+     * virtuais também mandam a tecla Enter, e neles ela tem de continuar quebrando a linha.
+     */
+    fun isHardwareKey(event: KeyEvent): Boolean
 }
 
 /** Tamanho máximo de cada imagem ou vídeo recebido pelo teclado ou colado: ele fica na memória até ser enviado ou tirado. */
