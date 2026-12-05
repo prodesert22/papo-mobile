@@ -145,6 +145,9 @@ class AccountSession(
     /** O tema só deste servidor, se a conta tiver um; no banco cifrado dela. */
     val theme = ServerThemeStore(db.metaQueries, scope, io)
 
+    /** A imagem de fundo das conversas desta conta, se houver; no banco cifrado dela. */
+    val chatBackground = ChatBackgroundStore(db.metaQueries, scope, io)
+
     /** As preferências que o servidor guarda desta conta (tema, notificações, exibição), lidas uma vez ao abrir a sessão. */
     val settings = AccountSettings(db.metaQueries, scope, io, fetch = { auth.whoami().settings }, send = auth::updateSettings)
 

@@ -1506,4 +1506,11 @@
     <string name="account_prefs_show_timestamps_body">La hora junto al nombre de quien escribió.</string>
     <string name="account_prefs_show_avatars">Mostrar fotos</string>
     <string name="account_prefs_show_avatars_body">La foto de quien escribió junto a los mensajes.</string>
+    <string name="chat_background">Fondo de la conversación</string>
+    <string name="chat_background_hint">Una foto de la galería detrás de los mensajes de las conversaciones de este servidor. Queda solo en este teléfono, cifrada.</string>
+    <string name="chat_background_choose">Elegir imagen</string>
+    <string name="chat_background_replace">Cambiar imagen</string>
+    <string name="chat_background_remove">Quitar</string>
+    <string name="chat_background_dim">Cubrir con el color del tema</string>
+    <string name="chat_background_failed">No se pudo usar esa imagen.</string>
 </resources>
