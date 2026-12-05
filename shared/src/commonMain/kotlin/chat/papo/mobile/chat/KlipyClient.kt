@@ -1,5 +1,7 @@
 package chat.papo.mobile.chat
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import chat.papo.mobile.data.api.PapoJson
 import chat.papo.mobile.media.ImageKind
 import chat.papo.mobile.media.sniffImage
@@ -147,6 +149,27 @@ class KlipyClient(engine: HttpClientEngine, apiKey: String) {
      */
     suspend fun preview(url: String): ByteArray? {
         if (!isKlipyMediaUrl(url)) return null
+        previewLock.withLock { previews.remove(url)?.let { previews[url] = it; return it } }
+        val bytes = fetchPreview(url) ?: return null
+        previewLock.withLock {
+            previews[url] = bytes
+            previewBytes += bytes.size
+            val oldest = previews.keys.iterator()
+            while (previewBytes > MAX_CACHED_PREVIEW_BYTES && oldest.hasNext()) {
+                val key = oldest.next()
+                previewBytes -= previews[key]?.size ?: 0
+                oldest.remove()
+            }
+        }
+        return bytes
+    }
+
+    /** As miniaturas já baixadas, da mais antiga à mais nova (o LRU de [preview]); só na memória, somem com o processo. */
+    private val previews = LinkedHashMap<String, ByteArray>()
+    private var previewBytes = 0L
+    private val previewLock = Mutex()
+
+    private suspend fun fetchPreview(url: String): ByteArray? {
         return call {
             http.prepareGet(url) {
                 header(HttpHeaders.Accept, ACCEPT_IMAGE)
@@ -196,6 +219,9 @@ class KlipyClient(engine: HttpClientEngine, apiKey: String) {
     companion object {
         /** Itens por página: o bastante para encher a gaveta duas vezes sem gastar o limite de pedidos da chave. */
         const val PER_PAGE = 24
+
+        /** Quanto de miniaturas fica na memória entre uma aba e outra; o que passa sai pelo mais antigo. */
+        const val MAX_CACHED_PREVIEW_BYTES = 16L * 1024 * 1024
 
         /** O teto de uma miniatura da grade; as versões `xs`/`sm` da KLIPY ficam em dezenas ou poucas centenas de KiB. */
         const val MAX_IMAGE_BYTES = 2 * 1024 * 1024

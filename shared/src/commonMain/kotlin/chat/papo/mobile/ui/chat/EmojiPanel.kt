@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -283,7 +284,7 @@ fun EmojiPanel(
                     gridModifier = Modifier.nestedScroll(state.nestedScroll),
                     onSearchFocusChange = { state.searchFocused = it },
                 )
-                EmojiPanelTab.Gifs, EmojiPanelTab.Stickers -> if (klipy != null) {
+                EmojiPanelTab.Gifs, EmojiPanelTab.Stickers -> if (klipy != null) key(shown) {
                     KlipyPicker(
                         session = session,
                         client = klipy,

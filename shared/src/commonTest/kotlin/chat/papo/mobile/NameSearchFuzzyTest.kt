@@ -37,6 +37,15 @@ class NameSearchFuzzyTest {
     }
 
     @Test
+    fun nomeDeContaNaoUsaOAproximado() {
+        // "eco" acharia e(xemplo)-c(om)-o(m) no nome da conta; ali só o casamento exato vale.
+        val accounts = listOf("ana @ papo.exemplo.com")
+        assertEquals(emptyList(), searchByName("eco", accounts, fuzzy = false) { listOf(it) })
+        assertEquals(accounts, searchByName("eco", accounts) { listOf(it) })
+        assertEquals(accounts, searchByName("papo", accounts, fuzzy = false) { listOf(it) })
+    }
+
+    @Test
     fun ordemDasLetrasImporta() {
         assertTrue(isSubsequence("abc", "axbxc"))
         assertFalse(isSubsequence("acb", "abc"))

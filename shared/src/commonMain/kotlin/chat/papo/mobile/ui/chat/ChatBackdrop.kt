@@ -40,11 +40,14 @@ fun ChatBackdrop(background: ChatBackground?, modifier: Modifier = Modifier) {
     }
 }
 
-/** A imagem de [background] decodificada (parada, sem animação), refeita só quando a imagem muda, não o escurecimento. */
+/**
+ * A imagem de [background] decodificada (parada, sem animação), refeita só quando a imagem muda, não o escurecimento. A chave
+ * é o próprio array de bytes: o fundo do app e o de uma conta são lojas diferentes e as versões delas se repetem.
+ */
 @Composable
 fun rememberBackgroundImage(background: ChatBackground, maxPx: Int = ChatBackgroundStore.MAX_PX): PlatformImage? {
     val platform = LocalPlatformUi.current
-    val image by produceState<PlatformImage?>(null, background.version, maxPx) {
+    val image by produceState<PlatformImage?>(null, background.image, maxPx) {
         value = try {
             platform.decodeImage(background.image, maxPx, animate = false)
         } catch (e: CancellationException) {

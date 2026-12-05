@@ -9,6 +9,8 @@ import chat.papo.mobile.data.db.account.AccountDb
 import chat.papo.mobile.data.db.account.MetaQueries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -44,11 +46,16 @@ class AccountSettingsTest {
         }
     }
 
-    private fun TestScope.settings(server: Server, meta: MetaQueries = AccountDb(TestResources.driver()).metaQueries): AccountSettings {
+    private fun TestScope.settings(
+        server: Server,
+        meta: MetaQueries = AccountDb(TestResources.driver()).metaQueries,
+        now: () -> Long = { 1_000_000L },
+        scope: CoroutineScope? = null,
+    ): AccountSettings {
         // Um escopo sobre o agendador do teste, não o `backgroundScope`: o `advanceUntilIdle` não espera o trabalho deste, e
         // o envio fica parado num `delay`. Nada aqui fica rodando sem fim.
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return AccountSettings(meta, CoroutineScope(dispatcher), dispatcher, fetch = server::fetch, send = server::send)
+        return AccountSettings(meta, scope ?: CoroutineScope(dispatcher), dispatcher, fetch = server::fetch, send = server::send, nowMillis = now)
     }
 
     @Test
@@ -134,5 +141,83 @@ class AccountSettingsTest {
         advanceUntilIdle()
         assertEquals(listOf(UserConfig(theme = "light")), server.sent)
         assertEquals("light", store.config.value.theme)
+    }
+
+    @Test
+    fun oEnvioMudaSoOQueFoiMudadoAquiSobreOQueOServidorTem() = runTest {
+        // A leitura da abertura falhou (ou nem houve): o app só conhece o padrão, e outro cliente gravou fonte enorme.
+        val web = UserConfig(theme = "dark", display = DisplayConfig(fontSize = "huge"))
+        val server = Server(WhoamiSettings(7, web))
+        val store = settings(server)
+        advanceUntilIdle()
+        store.update { it.copy(notifications = it.notifications.copy(sound = false)) }
+        advanceUntilIdle()
+        val sent = server.sent.single()
+        assertEquals("dark", sent.theme)
+        assertEquals("huge", sent.display.fontSize)
+        assertFalse(sent.notifications.sound)
+        assertEquals(sent, store.config.value)
+    }
+
+    @Test
+    fun umaLeituraMaisVelhaNaoDesfazOQueFoiEnviado() = runTest {
+        val meta = AccountDb(TestResources.driver()).metaQueries
+        val server = Server(WhoamiSettings(5, dark))
+        val first = settings(server, meta)
+        first.start()
+        advanceUntilIdle()
+        first.update { it.copy(theme = "light") }
+        advanceUntilIdle()
+        assertEquals(6, server.remote.version)
+
+        // Uma réplica atrasada ainda responde a versão 5.
+        var now = 1_000_000L
+        val stale = Server(WhoamiSettings(5, dark))
+        val next = settings(stale, meta, now = { now })
+        now += AccountSettings.READ_INTERVAL.inWholeMilliseconds
+        next.start()
+        advanceUntilIdle()
+        assertEquals(1, stale.fetches)
+        assertEquals("light", next.config.value.theme)
+    }
+
+    @Test
+    fun aMudancaDeUmaSessaoQueFechouSaiNaProxima() = runTest {
+        val meta = AccountDb(TestResources.driver()).metaQueries
+        val server = Server(WhoamiSettings(2, dark))
+        val closing = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val first = settings(server, meta, scope = closing)
+        advanceUntilIdle()
+        first.update { it.copy(display = it.display.copy(showTimestamps = false)) }
+        runCurrent() // guardada; o envio espera
+        closing.cancel() // o app bloqueou antes do envio
+        advanceUntilIdle()
+        assertEquals(0, server.sent.size)
+
+        val next = settings(server, meta)
+        advanceUntilIdle()
+        assertFalse(next.config.value.display.showTimestamps) // abre já com a mudança
+        next.start()
+        advanceUntilIdle()
+        assertEquals(1, server.sent.size)
+        assertFalse(server.remote.config.display.showTimestamps)
+        assertEquals("dark", server.remote.config.theme)
+        assertFalse(next.failed.value)
+    }
+
+    @Test
+    fun aAberturaLeOServidorNoMaximoUmaVezPorHora() = runTest {
+        val meta = AccountDb(TestResources.driver()).metaQueries
+        var now = 1_000_000L
+        val server = Server(WhoamiSettings(3, dark))
+        settings(server, meta, now = { now }).start()
+        advanceUntilIdle()
+        settings(server, meta, now = { now }).start()
+        advanceUntilIdle()
+        assertEquals(1, server.fetches)
+        now += AccountSettings.READ_INTERVAL.inWholeMilliseconds
+        settings(server, meta, now = { now }).start()
+        advanceUntilIdle()
+        assertEquals(2, server.fetches)
     }
 }

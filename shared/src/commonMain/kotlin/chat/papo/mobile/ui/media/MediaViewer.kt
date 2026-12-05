@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.media
 
+import chat.papo.mobile.media.isSvg
 import chat.papo.mobile.media.LOCAL_THUMBNAIL_PX
 import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.ImagePreview
@@ -568,7 +569,7 @@ private fun MessageImagePage(session: AccountSession, messageId: String, attachm
         if (original != null && imagePreview(attachment) == ImagePreview.OnTap) {
             session.localThumbnails.generate(attachment.id, original) { platform.shrinkImage(it, LOCAL_THUMBNAIL_PX) }
         }
-        original?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true) }
+        original?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true, svg = isSvg(attachment)) }
     }
     // Só enquanto o original carrega: ao chegar (ou falhar) a miniatura sai da composição, e a imagem dela é fechada.
     val preview = if (load == ImageLoad.Loading && attachment.thumbnailId != null) {

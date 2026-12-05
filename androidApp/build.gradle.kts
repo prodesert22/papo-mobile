@@ -54,7 +54,9 @@ val klipyApiKey: String = providers.environmentVariable("KLIPY_API_KEY").orNull?
     ?: providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
         ?.let { text -> Properties().apply { load(text.reader()) }.getProperty("papo.klipyApiKey")?.trim() }
     ?: ""
-require(klipyApiKey.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "KLIPY_API_KEY com caracteres inválidos" }
+require(klipyApiKey.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }) {
+    "KLIPY_API_KEY com caracteres inválidos (só letras e números ASCII, '-' e '_')"
+}
 
 // Um APK por arquitetura mais o universal. Só nas releases (-Ppapo.abiSplits=true):
 // no dia a dia o APK de debug continua único e com o nome de sempre.

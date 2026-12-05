@@ -1,5 +1,11 @@
 package chat.papo.mobile.ui.chat
 
+import kotlinx.coroutines.CancellationException
+import chat.papo.mobile.ui.components.PlatformImage
+import chat.papo.mobile.ui.components.LocalPlatformUi
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,15 +68,13 @@ import chat.papo.mobile.resources.gif_powered_by
 import chat.papo.mobile.resources.gif_search
 import chat.papo.mobile.resources.gif_send
 import chat.papo.mobile.resources.sticker_search
-import chat.papo.mobile.ui.components.rememberMediaPainter
 import chat.papo.mobile.ui.components.rememberedPainter
-import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * A aba de GIFs ou de figurinhas da gaveta de emoji: busca na KLIPY (em branco, os em alta) e a grade dos resultados, que pede a
  * próxima página ao chegar perto do fim. O toque num item chama [onPick], que o envia. As miniaturas vêm da KLIPY pelo [client]
- * e ficam no cache de mídia cifrado da conta de [session], como o resto das imagens.
+ * e ficam só na memória dele: o que se folheia não vai para o disco.
  *
  * [gridModifier] vai em volta da grade (a gaveta põe ali a rolagem aninhada), como no seletor de emoji.
  */
@@ -93,13 +97,17 @@ fun KlipyPicker(
     val state by feed.state.collectAsStateWithLifecycle()
     val gridState = rememberLazyStaggeredGridState()
     LaunchedEffect(query) { gridState.scrollToItem(0) }
-    // Perto do fim da grade, a próxima página.
+    // Perto do fim da grade, a próxima página. O estado da busca entra na conta: uma página que ainda cabe inteira na tela (ou
+    // a volta depois de tentar de novo) não muda o "perto do fim", e sem ele a próxima nunca seria pedida.
     LaunchedEffect(feed, gridState) {
         snapshotFlow {
             val info = gridState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - PREFETCH_ITEMS
-        }.distinctUntilChanged().collect { near -> if (near) feed.more() }
+            val near = info.totalItemsCount > 0 && last >= info.totalItemsCount - PREFETCH_ITEMS
+            near to feed.state.value
+        }.collect { (near, current) ->
+            if (near && current is KlipyFeedState.Ready && current.hasNext && !current.loadingMore && !current.moreFailed) feed.more()
+        }
     }
 
     Column(modifier) {
@@ -145,7 +153,7 @@ fun KlipyPicker(
                     ) {
                         items(current.items, key = { it.slug }) { item -> KlipyCell(session, client, item, onPick) }
                         if (current.loadingMore || current.moreFailed) {
-                            item(key = "more", span = StaggeredGridItemSpan.FullLine) {
+                            item(key = ":more", span = StaggeredGridItemSpan.FullLine) {
                                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                                     if (current.moreFailed) Failed(Modifier, feed::retry) else CircularProgressIndicator(Modifier.size(24.dp))
                                 }
@@ -168,9 +176,7 @@ fun KlipyPicker(
 
 @Composable
 private fun KlipyCell(session: AccountSession, client: KlipyClient, item: KlipyItem, onPick: (KlipyItem) -> Unit) {
-    val image by rememberMediaPainter(session, "klipy/${item.kind.path}/${item.slug}", PREVIEW_PX, animate = true) {
-        client.preview(item.previewUrl)
-    }
+    val image = rememberKlipyPreview(client, item.previewUrl)
     val label = stringResource(Res.string.gif_send, item.title.ifBlank { item.slug })
     val sticker = item.kind == KlipyKind.Stickers
     Box(
@@ -207,3 +213,28 @@ private const val PREFETCH_ITEMS = 6
 private const val PREVIEW_PX = 400
 private const val MIN_ASPECT = 0.5f
 private const val MAX_ASPECT = 3f
+
+/**
+ * A miniatura de um item, decodificada pela plataforma (anima). Os bytes ficam só na memória do [KlipyClient] (ver
+ * [KlipyClient.preview]): o que se folheia na KLIPY não vai para o disco. Esta função é a dona da imagem decodificada.
+ */
+@Composable
+private fun rememberKlipyPreview(client: KlipyClient, url: String): PlatformImage? {
+    val platform = LocalPlatformUi.current
+    val image by produceState<PlatformImage?>(null, url) {
+        value = try {
+            client.preview(url)?.let { platform.decodeImage(it, PREVIEW_PX, animate = true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // sem a miniatura, o quadro fica com o fundo
+        }
+    }
+    val current = image
+    DisposableEffect(current) { onDispose { current?.close() } }
+    LifecycleStartEffect(current) {
+        current?.start()
+        onStopOrDispose { current?.stop() }
+    }
+    return current
+}

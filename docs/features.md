@@ -88,7 +88,7 @@ release notes in [releases/](../releases/) describe each version's changes.
   your server, and only once you open one of them: KLIPY sees the phone's
   address and what you search, never your accounts, servers or messages. Sending
   one tells KLIPY which item was sent, with a random number drawn each time the
-  app starts. The previews are kept in the account's encrypted media cache.
+  app starts. The previews are kept only in memory, never on the phone's storage.
 
 ## Storage and data
 
@@ -297,8 +297,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   it is kept only in memory: never written to the phone's storage.
 - Replies, editing and deleting, reactions, pinned messages and
   mentions. Mentions find people by any part of their name, without caring about
-  accents, and, last, by three or more of its letters in order even with a
-  letter missing (`cantr` finds "cantorvivo"); in a direct conversation, only
+  accents, and, last, by three or more of its letters in order even with
+  letters missing in between (`cantr` finds "cantorvivo"); in a direct conversation, only
   its two people. While you type, a
   mention, and `@everyone` when you may use it, shows in the mention color in
   the message field, and messages that mention you or reply to you are
@@ -368,7 +368,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   on their own, without the site's name or the GIF's title; a message that is
   only such a link shows just the GIF, without the address.
 - SVG attachments up to 1 MiB show as pictures in the message and the viewer,
-  drawn on the phone without loading anything from outside the file.
+  drawn on the phone without loading anything from outside the file. An SVG
+  with an embedded picture, or one that repeats its shapes many times over,
+  shows as a file instead, so a crafted file cannot tie up the phone.
 - A viewer for a message's images, GIFs and videos, and the images of its link
   previews: swipe between them, zoom up to 5x, and save or share images and
   GIFs. Attached GIFs move in the list.

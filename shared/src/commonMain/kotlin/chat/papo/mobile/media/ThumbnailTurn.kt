@@ -8,6 +8,12 @@ data class ImageTurn(val degrees: Int, val mirror: Boolean) {
     val swapsSides: Boolean get() = degrees % 180 != 0
 }
 
+/** O começo do original que se lê primeiro: o EXIF (até 64 KiB) e, na maioria das fotos, o quadro com as medidas. */
+const val TURN_HEAD_BYTES = 64L * 1024
+
+/** Até onde se lê quando a foto é de retrato e as medidas ficaram mais adiante (blocos grandes antes do quadro). */
+const val TURN_MAX_BYTES = 512L * 1024
+
 /** Onde a resposta de [thumbnailTurnFromHead] para [attachmentId] fica guardada: um byte, pedido uma vez só. */
 fun attachmentTurnKey(attachmentId: String): String = "${MESSAGE_MEDIA_PREFIX}att-turn/$attachmentId"
 

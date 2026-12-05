@@ -85,7 +85,7 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   seu servidor, e só depois que você abre uma delas: a KLIPY vê o endereço do
   celular e o que você busca, nunca suas contas, servidores ou mensagens. Enviar
   um item avisa à KLIPY qual foi enviado, com um número aleatório sorteado cada
-  vez que o app abre. As prévias ficam no cache de mídia cifrado da conta.
+  vez que o app abre. As prévias ficam só na memória, nunca no armazenamento do celular.
 
 ## Armazenamento e dados
 
@@ -296,7 +296,7 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Respostas, edição e exclusão, reações, mensagens fixadas e menções. As
   menções acham as pessoas por qualquer parte do nome, sem se importar com
   acentos, e, por último, por três ou mais letras dele na ordem, mesmo faltando
-  uma (`cantr` acha "cantorvivo"); numa conversa direta, só as duas pessoas
+  letras entre elas (`cantr` acha "cantorvivo"); numa conversa direta, só as duas pessoas
   dela. Enquanto você
   digita, a menção, e o `@everyone` quando você pode usá-lo, aparece na cor das
   menções no campo de mensagem, e as mensagens que mencionam você ou respondem
@@ -370,7 +370,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   sozinhos, sem o nome do site nem o título do GIF; uma mensagem que é só um link
   assim mostra só o GIF, sem o endereço.
 - Anexos SVG de até 1 MiB aparecem como imagem na mensagem e no visualizador,
-  desenhados no celular sem carregar nada de fora do arquivo.
+  desenhados no celular sem carregar nada de fora do arquivo. Um SVG com uma
+  imagem embutida, ou que repete suas formas muitas vezes, aparece como arquivo,
+  para que um arquivo feito de propósito não trave o celular.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
   das prévias de links dela: deslize entre eles, dê zoom de até 5x e salve ou
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.

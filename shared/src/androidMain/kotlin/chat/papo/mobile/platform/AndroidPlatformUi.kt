@@ -280,7 +280,8 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
             }
         }
 
-    override suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = images.decode(bytes, maxPx, animate)
+    override suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean, svg: Boolean): PlatformImage? =
+        images.decode(bytes, maxPx, animate, svg)
 
     override fun shareMedia(name: String, mimeType: String, bytes: ByteArray): Boolean {
         val type = SharedMedia.sendType(mimeType)

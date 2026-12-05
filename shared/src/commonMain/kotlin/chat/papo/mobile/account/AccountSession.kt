@@ -2,7 +2,10 @@ package chat.papo.mobile.account
 
 import chat.papo.mobile.chat.DoubleTapEmojiStore
 import chat.papo.mobile.data.api.AttachmentDto
-import chat.papo.mobile.media.EXIF_SCAN_BYTES
+import chat.papo.mobile.media.jpegSize
+import chat.papo.mobile.media.exifOrientation
+import chat.papo.mobile.media.TURN_MAX_BYTES
+import chat.papo.mobile.media.TURN_HEAD_BYTES
 import chat.papo.mobile.media.HttpRangeFetch
 import chat.papo.mobile.media.decodeTurn
 import chat.papo.mobile.media.encodeTurn
@@ -154,18 +157,28 @@ class AccountSession(
     val theme = ServerThemeStore(db.metaQueries, scope, io)
 
     /**
-     * O giro que a miniatura de [attachment] precisa para ficar em pé (ver [thumbnailTurnFromHead]): só um JPEG com miniatura
-     * deitada pode ser uma foto de retrato que o servidor não endireitou. Lê o começo do original uma vez, pelo cliente da
-     * conta e com Range, e guarda a resposta num byte no cache cifrado. Falhas passam para quem chama.
+     * O giro que a miniatura de [attachment] (da mensagem [messageId]) precisa para ficar em pé (ver [thumbnailTurnFromHead]):
+     * só um JPEG com miniatura deitada pode ser uma foto de retrato que o servidor não endireitou. Lê o começo do original
+     * uma vez, pelo cliente da conta e com Range: [TURN_HEAD_BYTES] bastam na maioria das fotos; só com uma orientação de
+     * retrato e o quadro com as medidas mais adiante (blocos grandes antes dele) lê até [TURN_MAX_BYTES]. A resposta fica
+     * num byte no cache cifrado, com as mídias da mensagem. Uma falha não se repete por um tempo (como os avatares) e um 410
+     * marca o anexo como bloqueado ([guardGone]); quem chama trata a exceção.
      */
-    suspend fun thumbnailTurn(attachment: AttachmentDto): ImageTurn? {
+    suspend fun thumbnailTurn(messageId: String, attachment: AttachmentDto): ImageTurn? {
         if (!attachment.mimeType.lowercase().startsWith("image/jpeg")) return null
         val width = attachment.thumbnailWidth ?: return null
         val height = attachment.thumbnailHeight ?: return null
         if (width <= height) return null
-        val code = media.get(attachmentTurnKey(attachment.id)) {
-            val head = HttpRangeFetch(client, api.attachmentUrl(attachment.id)).fetch(0, EXIF_SCAN_BYTES - 1)
-            byteArrayOf(encodeTurn(thumbnailTurnFromHead(head, width, height)))
+        val code = media.get(attachmentTurnKey(attachment.id), holdFailures = true) {
+            guardGone(messageId, attachment.id) {
+                val source = HttpRangeFetch(client, api.attachmentUrl(attachment.id))
+                var head = source.fetch(0, TURN_HEAD_BYTES - 1)
+                if (exifOrientation(head) in 5..8 && jpegSize(head) == null && head.size >= TURN_HEAD_BYTES) {
+                    head = source.fetch(0, TURN_MAX_BYTES - 1)
+                }
+                // Sem as medidas até aqui a resposta é "não girar": guardada, para não baixar o começo da foto toda vez.
+                byteArrayOf(encodeTurn(thumbnailTurnFromHead(head, width, height)))
+            }
         } ?: return null
         return code.firstOrNull()?.let(::decodeTurn)
     }

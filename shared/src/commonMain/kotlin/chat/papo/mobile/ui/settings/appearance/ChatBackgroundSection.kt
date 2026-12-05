@@ -99,7 +99,8 @@ fun ChatBackgroundSection(store: ChatBackgroundStore, hint: StringResource = Res
             Text(stringResource(Res.string.chat_background_dim), style = MaterialTheme.typography.titleSmall)
             Slider(
                 value = current.dim,
-                onValueChange = store::setDim,
+                onValueChange = { store.setDim(it, save = false) },
+                onValueChangeFinished = store::saveDim,
                 valueRange = 0f..ChatBackgroundStore.MAX_DIM,
             )
         }

@@ -1,5 +1,8 @@
 package chat.papo.mobile.platform
 
+import chat.papo.mobile.media.svgWithinLimits
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import chat.papo.mobile.media.looksLikeSvg
 import chat.papo.mobile.media.SVG_MAX_BYTES
 import com.caverock.androidsvg.SVGParseException
@@ -35,7 +38,13 @@ internal class AndroidImages(context: Context) {
     private fun animationsEnabled(): Boolean =
         Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
-    suspend fun decode(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = withContext(Dispatchers.Default) {
+    suspend fun decode(bytes: ByteArray, maxPx: Int, animate: Boolean, svg: Boolean = false): PlatformImage? {
+        // O SVG é desenhado na thread dele: um documento pesado não prende o Dispatchers.Default do resto do app.
+        if (svg && looksLikeSvg(bytes)) return withContext(svgDispatcher) { decodeSvg(bytes, maxPx) }
+        return decodeRaster(bytes, maxPx, animate)
+    }
+
+    private suspend fun decodeRaster(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = withContext(Dispatchers.Default) {
         try {
             decodeNow(bytes, maxPx, animate && animationsEnabled())
         } catch (e: IOException) {
@@ -45,8 +54,6 @@ internal class AndroidImages(context: Context) {
     }
 
     private fun decodeNow(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? {
-        // O `ImageDecoder` não lê SVG: ele é desenhado pela AndroidSVG, se os bytes forem mesmo de um SVG.
-        if (looksLikeSvg(bytes)) return decodeSvg(bytes, maxPx)
         // Só gasta o caminho de animação quem pode animar: o formato vem dos bytes, não do `format` do servidor.
         val kind = sniffImage(bytes)
         // O `ImageDecoder` não anima APNG (entrega o primeiro quadro), então ele tem decodificador próprio.
@@ -115,9 +122,11 @@ private class AnimatedImage(private val animation: AnimatedImagePainter, size: P
  */
 internal fun decodeSvg(bytes: ByteArray, maxPx: Int): PlatformImage? {
     if (bytes.size > SVG_MAX_BYTES) return null
+    val text = bytes.decodeToString()
+    if (!svgWithinLimits(text)) return null
     SVG.setInternalEntitiesEnabled(false)
     val svg = try {
-        SVG.getFromString(bytes.decodeToString())
+        SVG.getFromString(text)
     } catch (e: SVGParseException) {
         return null
     }
@@ -149,3 +158,8 @@ private const val SVG_MAX_SIDE = 2048
 
 /** O lado de um SVG que não diz o próprio tamanho. */
 private const val DEFAULT_SVG_SIDE = 512f
+
+/** Uma thread só para desenhar SVG: o desenho não pode ser interrompido, então ele não ocupa a do resto das imagens. */
+private val svgDispatcher = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "papo-svg").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+}.asCoroutineDispatcher()

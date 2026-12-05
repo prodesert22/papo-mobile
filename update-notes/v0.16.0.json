@@ -5,7 +5,7 @@
     "Coloque uma foto de fundo nas conversas, para o app inteiro ou só para um servidor",
     "Em tablets e no celular deitado, a lista e a conversa ficam lado a lado, e anexos SVG aparecem como imagem",
     "GIFs aparecem sozinhos na conversa, sem o link e sem o nome do site embaixo",
-    "A busca por nomes acha a pessoa mesmo faltando uma letra",
+    "A busca por nomes acha a pessoa mesmo faltando letras",
     "Correção de segurança: a sua sessão não vai mais para outro endereço quando um servidor redireciona",
     "Fotos de celular aparecem em pé, e alguns vídeos MP4 voltam a tocar em vez de virar arquivo"
   ],
@@ -15,7 +15,7 @@
     "Set a background picture for the conversations, for the whole app or just one server",
     "On tablets and sideways phones the list and the conversation show side by side, and SVG files show as pictures",
     "GIFs show on their own in the chat, without the link or the site name below",
-    "Name search finds people even with a letter missing",
+    "Name search finds people even with letters missing",
     "Security fix: your session is no longer sent to another address when a server redirects",
     "Phone photos show upright, and some MP4 videos play again instead of showing as files"
   ],
@@ -25,7 +25,7 @@
     "Pon una foto de fondo en las conversaciones, para toda la app o solo para un servidor",
     "En tabletas y con el teléfono de lado, la lista y la conversación quedan lado a lado, y los SVG se ven como imagen",
     "Los GIFs aparecen solos en la conversación, sin el enlace ni el nombre del sitio debajo",
-    "La búsqueda por nombre encuentra a la persona aunque falte una letra",
+    "La búsqueda por nombre encuentra a la persona aunque falten letras",
     "Corrección de seguridad: tu sesión ya no se envía a otra dirección cuando un servidor redirige",
     "Las fotos del teléfono se ven derechas, y algunos videos MP4 vuelven a reproducirse en vez de verse como archivo"
   ]

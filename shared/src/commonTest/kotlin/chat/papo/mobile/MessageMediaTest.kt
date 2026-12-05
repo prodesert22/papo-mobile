@@ -14,6 +14,7 @@ import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.listUsesOriginalGif
 import chat.papo.mobile.media.messageMediaKeys
 import chat.papo.mobile.media.attachmentLocalThumbKey
+import chat.papo.mobile.media.attachmentTurnKey
 import chat.papo.mobile.media.posterKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,8 +47,8 @@ class MessageMediaTest {
 
         assertEquals(
             setOf(
-                attachmentThumbKey("a1"), attachmentOriginalKey("a1"), posterKey("a1"), attachmentLocalThumbKey("a1"),
-                attachmentThumbKey("a2"), attachmentOriginalKey("a2"), posterKey("a2"), attachmentLocalThumbKey("a2"),
+                attachmentThumbKey("a1"), attachmentOriginalKey("a1"), posterKey("a1"), attachmentLocalThumbKey("a1"), attachmentTurnKey("a1"),
+                attachmentThumbKey("a2"), attachmentOriginalKey("a2"), posterKey("a2"), attachmentLocalThumbKey("a2"), attachmentTurnKey("a2"),
                 embedImageKey("e1"), embedAuthorKey("e1"),
             ),
             keys,

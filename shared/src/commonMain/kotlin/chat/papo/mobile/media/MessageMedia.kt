@@ -37,6 +37,7 @@ internal fun messageMediaKeys(attachments: List<AttachmentDto>, embeds: List<Emb
         keys += attachmentOriginalKey(attachment.id)
         keys += posterKey(attachment.id)
         keys += attachmentLocalThumbKey(attachment.id)
+        keys += attachmentTurnKey(attachment.id)
     }
     for (embed in embeds) {
         keys += embedImageKey(embed.id)
@@ -134,3 +135,21 @@ fun looksLikeSvg(bytes: ByteArray): Boolean {
 }
 
 private const val SVG_SNIFF_BYTES = 4096
+
+/**
+ * O documento SVG [text] pode ser desenhado sem risco de prender o aparelho: elementos que repetem outros (`<use>`) e os que
+ * se desenham várias vezes (`<pattern>`, `<marker>`, `<symbol>`) multiplicam o trabalho a cada nível, então ficam limitados
+ * a [SVG_MAX_REUSE] no total; imagens embutidas no SVG (`<image>` com `data:`, `<feImage>`, que podem ser enormes depois de
+ * decodificadas) não são aceitas; e o documento tem no máximo [SVG_MAX_ELEMENTS] elementos.
+ */
+fun svgWithinLimits(text: String): Boolean {
+    val lower = text.lowercase()
+    fun count(tag: String): Int = Regex("<$tag[\\s/>]").findAll(lower).count()
+    // Uma imagem embutida (`data:`) seria decodificada inteira; uma de fora nunca é buscada (não há quem resolva endereços).
+    if (Regex("<image[^>]*data:").containsMatchIn(lower) || count("feimage") > 0) return false
+    if (count("use") + count("pattern") + count("marker") + count("symbol") > SVG_MAX_REUSE) return false
+    return lower.count { it == '<' } <= SVG_MAX_ELEMENTS
+}
+
+private const val SVG_MAX_REUSE = 16
+private const val SVG_MAX_ELEMENTS = 20_000

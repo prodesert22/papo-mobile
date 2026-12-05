@@ -83,7 +83,13 @@ interface PlatformUi {
      * devolve o primeiro quadro. Null quando [bytes] não é uma imagem. Roda fora da thread principal,
      * não altera [bytes] (o `ByteArray` do cache é compartilhado) e não deixa nada aberto se for cancelada.
      */
-    suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage?
+    suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = decodeImage(bytes, maxPx, animate, svg = false)
+
+    /**
+     * Como [decodeImage], e com [svg] também desenha um documento SVG (só para um anexo que é SVG, ver
+     * [chat.papo.mobile.media.isSvg]): nenhum outro caminho de imagem (avatares, embeds, emojis) passa pelo desenho de SVG.
+     */
+    suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean, svg: Boolean): PlatformImage?
 
     /**
      * Devolve a ação que abre o seletor de fotos e vídeos do sistema, que dispensa a permissão de armazenamento.

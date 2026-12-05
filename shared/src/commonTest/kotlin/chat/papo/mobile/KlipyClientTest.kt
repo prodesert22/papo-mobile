@@ -193,20 +193,23 @@ class KlipyClientTest {
         assertEquals(1, api.requests.size)
         // Sem chave na mídia, sem cookie.
         assertFalse(api.requests.single().url.toString().contains(key))
+        // A mesma miniatura de novo vem da memória, sem outro pedido.
+        assertContentEquals(gif, client.preview("https://static.klipy.com/ii/a/xs.gif"))
+        assertEquals(1, api.requests.size)
 
         api.bytes = "not an image".encodeToByteArray()
-        assertNull(client.preview("https://static.klipy.com/ii/a/xs.gif"))
+        assertNull(client.preview("https://static.klipy.com/ii/b1/xs.gif"))
         api.type = "text/html"
         api.bytes = gif
-        assertNull(client.preview("https://static.klipy.com/ii/a/xs.gif"))
+        assertNull(client.preview("https://static.klipy.com/ii/b2/xs.gif"))
         api.type = "image/gif"
         api.bytes = ByteArray(KlipyClient.MAX_IMAGE_BYTES + 1) { 'G'.code.toByte() }
-        assertNull(client.preview("https://static.klipy.com/ii/a/xs.gif"))
+        assertNull(client.preview("https://static.klipy.com/ii/b3/xs.gif"))
         api.bytes = gif
         api.status = HttpStatusCode.NotFound
-        assertNull(client.preview("https://static.klipy.com/ii/a/xs.gif"))
+        assertNull(client.preview("https://static.klipy.com/ii/b4/xs.gif"))
         api.status = HttpStatusCode.TooManyRequests
-        assertFailsWith<KlipyException> { client.preview("https://static.klipy.com/ii/a/xs.gif") }
+        assertFailsWith<KlipyException> { client.preview("https://static.klipy.com/ii/b5/xs.gif") }
         client.close()
     }
 

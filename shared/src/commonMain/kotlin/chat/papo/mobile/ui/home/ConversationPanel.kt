@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -234,12 +236,18 @@ fun ConversationPanelHost(
     home: @Composable () -> Unit,
     chat: @Composable (chat: ParkedChat, active: Boolean) -> Unit,
 ) {
+    // A lista e a conversa mudam de lugar ao girar a tela (ou abrir um dobrável) sem ser refeitas: a posição da conversa, a
+    // gaveta aberta e o vídeo tocando seguem iguais. A atividade trata a rotação sozinha, então nada mais os restauraria.
+    val currentHome by rememberUpdatedState(home)
+    val currentChat by rememberUpdatedState(chat)
+    val movableHome = remember { movableContentOf { currentHome() } }
+    val movableChat = remember { movableContentOf { shown: ParkedChat, active: Boolean -> currentChat(shown, active) } }
     // Numa tela larga (tablet, celular deitado) cabem as duas: a lista à esquerda e a conversa ao lado, sem painel nem gesto.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= TwoPaneMinWidth) {
-            TwoPanes(parked, home, chat)
+            TwoPanes(parked, movableHome, movableChat)
         } else {
-            SlidingPanel(panel, parked, home, chat)
+            SlidingPanel(panel, parked, movableHome, movableChat)
         }
     }
 }

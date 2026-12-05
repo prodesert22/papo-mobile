@@ -104,13 +104,21 @@ class ChatBackgroundStore(
         persist()
     }
 
-    /** Quanto a cor do tema cobre a imagem, de 0 a [MAX_DIM]. Sem imagem não há o que mudar. */
-    fun setDim(dim: Float) {
+    /**
+     * Quanto a cor do tema cobre a imagem, de 0 a [MAX_DIM]; vale já na tela. Sem imagem não há o que mudar. Com [save] falso
+     * (enquanto o dedo arrasta o controle) nada é gravado: a gravação regrava a imagem inteira, então ela espera [saveDim].
+     */
+    fun setDim(dim: Float, save: Boolean = true) {
         val current = _state.value ?: return
         val clamped = dim.coerceIn(0f, MAX_DIM)
         if (clamped == current.dim) return
         _state.value = ChatBackground(current.image, clamped, current.version)
-        persist()
+        if (save) persist()
+    }
+
+    /** Grava o escurecimento que está valendo (o fim do arraste do controle). */
+    fun saveDim() {
+        if (_state.value != null) persist()
     }
 
     private fun persist() {

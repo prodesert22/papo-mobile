@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.chat
 
+import chat.papo.mobile.media.isSvg
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -223,10 +224,11 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
     }
     val image = original ?: thumbnail
     // Foto de retrato cuja miniatura o servidor não endireitou (gerada antes de papo-backend#55): a lista a gira aqui.
-    val turn by produceState<ImageTurn?>(null, attachment.id, revealed && fetchesThumbnail) {
-        if (!revealed || !fetchesThumbnail) return@produceState
+    val turn by produceState<ImageTurn?>(null, attachment.id, revealed && gate.open) {
+        // Só com o download automático de fotos na rede de agora: com ele fechado, nada novo é baixado só para girar.
+        if (!revealed || !gate.open) return@produceState
         value = try {
-            session.thumbnailTurn(attachment)
+            session.thumbnailTurn(messageId, attachment)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -317,7 +319,7 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
         value = try {
             session.media.get(attachmentOriginalKey(attachment.id)) {
                 session.guardGone(messageId, attachment.id) { session.api.attachment(attachment.id) }
-            }?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = true) }?.let { OriginalLoad.Ready(it) } ?: OriginalLoad.Failed
+            }?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = true, svg = isSvg(attachment)) }?.let { OriginalLoad.Ready(it) } ?: OriginalLoad.Failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

@@ -6,6 +6,7 @@ import chat.papo.mobile.media.SVG_MAX_BYTES
 import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.isSvg
 import chat.papo.mobile.media.looksLikeSvg
+import chat.papo.mobile.media.svgWithinLimits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,5 +45,29 @@ class SvgAttachmentTest {
         assertFalse(looksLikeSvg("PNG".encodeToByteArray()))
         assertFalse(looksLikeSvg(ByteArray(0)))
         assertFalse(looksLikeSvg("<?xml version=\"1.0\"".encodeToByteArray())) // declaração sem fim
+    }
+
+    @Test
+    fun svgQueMultiplicaODesenhoOuTrazImagemNaoEDesenhado() {
+        val simple = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>"""
+        assertTrue(svgWithinLimits(simple))
+        // Cada nível repete o anterior dez vezes: 10^n desenhos.
+        val bomb = buildString {
+            append("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><g id="g0"><rect width="1" height="1"/></g>""")
+            for (level in 1..3) {
+                append("<g id=\"g$level\">")
+                repeat(10) { append("<use xlink:href=\"#g${level - 1}\"/>") }
+                append("</g>")
+            }
+            append("</defs><use xlink:href=\"#g3\"/></svg>")
+        }
+        assertFalse(svgWithinLimits(bomb))
+        assertFalse(svgWithinLimits("""<svg><image href="data:image/png;base64,AAAA"/></svg>"""))
+        // Uma imagem de fora fica de fora (a biblioteca não busca endereços), e o resto aparece.
+        assertTrue(svgWithinLimits("""<svg><rect/><image href="https://example.com/x.png" width="1" height="1"/></svg>"""))
+        assertFalse(svgWithinLimits("""<svg><filter id="f"><feImage href="#x"/></filter></svg>"""))
+        assertFalse(svgWithinLimits("<svg>" + "<rect/>".repeat(20_001) + "</svg>"))
+        // "<imagem" não é "<image": só a marca exata conta.
+        assertTrue(svgWithinLimits("""<svg><text>&lt;imagemx</text><use href="#a"/></svg>"""))
     }
 }
