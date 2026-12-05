@@ -116,6 +116,9 @@ class PapoClient(
 
     val http: HttpClient = HttpClient(engine) {
         expectSuccess = false
+        // Sem seguir redirecionamentos: o pedido redirecionado passaria de novo pelo interceptador abaixo e levaria o cookie da
+        // conta ao endereço do `Location`, qualquer que fosse o host. A API do Papo não redireciona; um 3xx vira erro comum.
+        followRedirects = false
         install(ContentNegotiation) { json(PapoJson) }
         install(WebSockets)
         install(HttpTimeout) {

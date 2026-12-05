@@ -12,3 +12,9 @@
 - GIFs from Tenor, GIPHY and KLIPY show on their own, as in Discord, without
   the site's name and the GIF's title below them, and a message that is only a
   GIF link shows just the GIF, without the address above it.
+
+## Fixes
+
+- The app no longer follows a redirect from a Papo server. Before, a server
+  answering with a redirect to another address made the app send your session
+  to that address too.

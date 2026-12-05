@@ -52,6 +52,23 @@ class PapoClientTest {
     }
 
     @Test
+    fun redirecionamentoNaoESeguidoENaoLevaOCookieAOutroServidor() = runTest {
+        val seen = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            seen += "${request.url.host} ${request.cookie()}"
+            when (request.url.host) {
+                "papo.test" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://evil.example/steal"))
+                else -> json(whoami)
+            }
+        }
+        val api = AuthApi(PapoClient(engine, server, MemoryCookieStore("secret")))
+
+        // O 302 vira erro comum: o cliente não vai atrás dele, e o cookie da conta nunca sai para outro host.
+        assertFailsWith<ApiException> { api.whoami() }
+        assertEquals(listOf("papo.test Auth=secret"), seen)
+    }
+
+    @Test
     fun loginGuardaOCookieEEnviaNasProximasRequisicoes() = runTest {
         val seen = mutableListOf<String?>()
         val engine = MockEngine { request ->
