@@ -43,6 +43,8 @@ final class ChatFlowTests: XCTestCase {
         // O identificador de um NavigationLink dentro de uma List não chega à célula: o canal se acha pelo nome.
         let channel = text("papo")
         XCTAssertTrue(channel.waitForExistence(timeout: 60), "a lista de canais não apareceu")
+        // O iOS oferece guardar a senha depois de entrar; o pedido cobre a lista e engoliria o toque no canal.
+        dismissSavePassword()
         shot("04-inicio")
         // O texto fica dentro do botão da linha e não recebe toque sozinho: toca a tela onde ele está.
         channel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -68,6 +70,21 @@ final class ChatFlowTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(element("settings.lock").waitForExistence(timeout: 10))
         shot("08-ajustes")
+    }
+
+    /// Fecha o "Salvar senha?" do sistema, se ele aparecer (no app ou no SpringBoard).
+    private func dismissSavePassword() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<10 {
+            for owner in [app!, springboard] {
+                let notNow = owner.buttons.matching(NSPredicate(format: "label IN %@", ["Not Now", "Agora Não", "Agora não", "Ahora no"])).firstMatch
+                if notNow.exists {
+                    notNow.tap()
+                    return
+                }
+            }
+            sleep(1)
+        }
     }
 
     private func element(_ id: String) -> XCUIElement {
