@@ -24,9 +24,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import chat.papo.mobile.account.Account
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,12 +48,15 @@ class AddServerViewModelTest {
         }
     }
 
+    /** O registro do último [manager], para gravar uma conta direto nele. */
+    private lateinit var lastStore: AccountStore
+
     private fun TestScope.manager(backend: FakeBackend): AccountManager {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { RegistryDb.Schema.create(it) }
         return AccountManager(
-            store = AccountStore(RegistryDb(driver), dispatcher),
+            store = AccountStore(RegistryDb(driver), dispatcher).also { lastStore = it },
             engine = backend.engine,
             prefs = Prefs(),
             dispatchers = AppDispatchers(dispatcher, dispatcher, dispatcher),
@@ -225,8 +230,21 @@ class AddServerViewModelTest {
     private fun link(token: String, host: String = "papo.test") = "https://$host/passwordchange/$token"
 
     /** Abre a etapa de redefinição já no servidor `papo.test`, com o usuário digitado. */
-    private suspend fun TestScope.resetStep(backend: FakeBackend = FakeBackend()): AddServerViewModel {
-        val vm = AddServerViewModel(manager(backend), null, null)
+    private suspend fun TestScope.resetStep(
+        backend: FakeBackend = FakeBackend(),
+        otherServer: String? = null,
+    ): AddServerViewModel {
+        val manager = manager(backend)
+        // Uma conta de outro servidor já no app, gravada direto no registro.
+        if (otherServer != null) {
+            val account = Account(
+                id = "outra", server = ServerUrl("https://$otherServer"), userId = "u-bia", username = "bia", nickname = null,
+                serverName = "Outro", serverIcon = null, label = null, color = null, sessionExpired = false,
+            )
+            lastStore.insert(account, cookie = null, createdAt = 0)
+            advanceUntilIdle()
+        }
+        val vm = AddServerViewModel(manager, null, null)
         vm.setAddress("papo.test")
         vm.findServer()
         vm.settle()
@@ -294,6 +312,26 @@ class AddServerViewModelTest {
         assertTrue(vm.state.value.passwordWasReset)
         assertEquals(listOf("tok-ana"), backend.resets.toList())
         // O token foi ao servidor da conta, não ao endereço do link.
+        assertEquals(setOf("papo.test"), backend.engine.requestHistory.map { it.url.host }.toSet())
+    }
+
+    @Test
+    fun linkComOEnderecoDeOutraContaSoEnviaNoSegundoToque() = runTest {
+        val backend = FakeBackend()
+        val vm = resetStep(backend, otherServer = "outro.exemplo.org")
+
+        vm.fillReset(link("tok-ana", host = "outro.exemplo.org"))
+        vm.submitReset()
+        vm.settle()
+
+        assertEquals(ResetOutcome.OtherAccountLink("outro.exemplo.org", "papo.test"), vm.state.value.resetOutcome)
+        assertEquals(emptyList(), backend.resets.toList())
+
+        vm.submitReset()
+        vm.settle()
+
+        assertEquals(AddServerStep.Credentials, vm.state.value.step)
+        assertEquals(listOf("tok-ana"), backend.resets.toList())
         assertEquals(setOf("papo.test"), backend.engine.requestHistory.map { it.url.host }.toSet())
     }
 

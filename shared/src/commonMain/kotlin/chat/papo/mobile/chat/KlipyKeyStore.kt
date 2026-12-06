@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import kotlinx.coroutines.NonCancellable
 import chat.papo.mobile.account.SettingRows
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -21,9 +22,10 @@ enum class KlipyKeySave { Saved, Malformed, Refused, Unreachable }
  * com os servidores Papo.
  *
  * Fica na tabela `app_setting` do registro cifrado ([rows], chave [KEY]), nunca num arquivo ou preferência sem cifra (regra 8),
- * e sai com o "apagar dados locais" e com a chave mestra invalidada, como o resto do registro. Com a sessão aberta ela é lida e
- * entregue ao [client]; [close] a tira dele, para não ficar na memória com o app bloqueado. Nunca vai para um log nem para uma
- * mensagem de erro (regra 5), e a tela não a mostra de volta: só diz que há uma.
+ * e sai com o "apagar dados locais" e com a chave mestra invalidada, como o resto do registro. Com a tela desbloqueada ela é lida
+ * e entregue ao [client]; o bloqueio a tira dele ([forget], também quando a sessão fica aberta para as notificações em segundo
+ * plano, que não buscam GIFs) e o desbloqueio a lê de novo ([reload]); [close] a tira quando a sessão fecha. Nunca vai para um
+ * log nem para uma mensagem de erro (regra 5), e a tela não a mostra de volta: só diz que há uma.
  */
 class KlipyKeyStore(
     private val rows: SettingRows,
@@ -38,8 +40,17 @@ class KlipyKeyStore(
 
     private val lock = Mutex()
 
+    /** Muda a cada [save], [remove] e [forget]: uma leitura que começou antes de um deles não o desfaz. Só com [lock]. */
+    private var generation = 0
+
     init {
+        reload()
+    }
+
+    /** Lê a chave guardada e a entrega ao [client]: ao abrir a sessão e ao desbloquear a tela de novo. */
+    fun reload() {
         scope.launch {
+            val started = lock.withLock { generation }
             val saved = try {
                 withContext(io) { rows.get(KEY) }?.let(::cleanKlipyKey)
             } catch (e: CancellationException) {
@@ -48,11 +59,18 @@ class KlipyKeyStore(
                 null // um registro ilegível deixa a chave da compilação valendo
             }
             lock.withLock {
-                if (saved != null && !_own.value) {
-                    client.setUserKey(saved)
-                    _own.value = true
-                }
+                if (generation != started) return@withLock
+                client.setUserKey(saved)
+                _own.value = saved != null
             }
+        }
+    }
+
+    /** A tela trancou: a chave sai da memória do cliente; a guardada volta em [reload]. */
+    suspend fun forget() {
+        lock.withLock {
+            generation++
+            client.setUserKey(null)
         }
     }
 
@@ -67,20 +85,27 @@ class KlipyKeyStore(
             KlipyKeyCheck.Invalid -> return KlipyKeySave.Refused
             KlipyKeyCheck.Unreachable -> return KlipyKeySave.Unreachable
         }
-        lock.withLock {
-            withContext(io) { rows.put(KEY, key) }
-            client.setUserKey(key)
-            _own.value = true
+        // Sair da tela no meio não deixa a chave gravada sem estar em uso: a gravação e a troca vão juntas até o fim.
+        withContext(NonCancellable) {
+            lock.withLock {
+                generation++
+                withContext(io) { rows.put(KEY, key) }
+                client.setUserKey(key)
+                _own.value = true
+            }
         }
         return KlipyKeySave.Saved
     }
 
     /** Apaga a chave da pessoa: volta a valer a da compilação, se houver. */
     suspend fun remove() {
-        lock.withLock {
-            withContext(io) { rows.remove(KEY) }
-            client.setUserKey(null)
-            _own.value = false
+        withContext(NonCancellable) {
+            lock.withLock {
+                generation++
+                withContext(io) { rows.remove(KEY) }
+                client.setUserKey(null)
+                _own.value = false
+            }
         }
     }
 

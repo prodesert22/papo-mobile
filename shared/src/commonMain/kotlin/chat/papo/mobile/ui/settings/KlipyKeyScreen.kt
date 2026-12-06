@@ -26,6 +26,7 @@ import chat.papo.mobile.resources.klipy_key_field
 import chat.papo.mobile.resources.klipy_key_malformed
 import chat.papo.mobile.resources.klipy_key_refused
 import chat.papo.mobile.resources.klipy_key_remove
+import chat.papo.mobile.resources.klipy_key_remove_failed
 import chat.papo.mobile.resources.klipy_key_removed
 import chat.papo.mobile.resources.klipy_key_replace
 import chat.papo.mobile.resources.klipy_key_save
@@ -89,7 +90,7 @@ fun KlipyKeyScreen(store: KlipyKeyStore, client: KlipyClient, onBack: () -> Unit
             Spacer(Modifier.height(12.dp))
             Text(stringResource(klipySummary(own, available)), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(16.dp))
-            val error = message?.takeIf { it.second }?.first
+            val error = message?.takeIf { it.second && it.first != Res.string.klipy_key_remove_failed }?.first
             PasswordField(
                 value = typed,
                 onValueChange = {
@@ -120,7 +121,8 @@ fun KlipyKeyScreen(store: KlipyKeyStore, client: KlipyClient, onBack: () -> Unit
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                // o registro não apagou: a chave continua, e a tela segue dizendo que ela existe
+                                // o registro não apagou: a chave continua, e a tela diz isso
+                                message = Res.string.klipy_key_remove_failed to true
                             } finally {
                                 busy = false
                             }
@@ -129,6 +131,14 @@ fun KlipyKeyScreen(store: KlipyKeyStore, client: KlipyClient, onBack: () -> Unit
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(Res.string.klipy_key_remove)) }
+                if (message?.first == Res.string.klipy_key_remove_failed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(Res.string.klipy_key_remove_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

@@ -33,7 +33,8 @@ A busca de GIFs e figurinhas da gaveta de emoji precisa de uma chave da API da K
 criada no [Partner Panel da KLIPY](https://partner.klipy.com/api-keys). Ponha-a no
 `local.properties` como `papo.klipyApiKey=<chave>` ou na variável de ambiente
 `KLIPY_API_KEY`; ela vai para o `BuildConfig` e nunca para o repositório. Sem ela o
-build funciona e a gaveta tem só a aba de emoji. O workflow de release a lê do secret
+build funciona e a gaveta tem só a aba de emoji até alguém salvar uma chave sua nas
+configurações do app (**GIFs e figurinhas**). O workflow de release a lê do secret
 `KLIPY_API_KEY` e avisa quando ele falta. Uma chave de teste permite cerca de 100
 pedidos por minuto, divididos entre todos que usam o build.
 

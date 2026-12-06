@@ -1527,4 +1527,8 @@
     <string name="klipy_key_malformed">This does not look like a KLIPY key: only letters, numbers, - and _.</string>
     <string name="klipy_key_refused">KLIPY refused this key.</string>
     <string name="klipy_key_unreachable">Could not check the key with KLIPY right now. Try again.</string>
+    <string name="reset_other_account">The link is from %1$s, the server of another of your accounts, but the token goes to %2$s. Only continue if the link is for this server.</string>
+    <string name="reset_submit_anyway">Send anyway</string>
+    <string name="reset_destination">The link's token goes only to %1$s.</string>
+    <string name="klipy_key_remove_failed">Could not remove the key right now. Try again.</string>
 </resources>

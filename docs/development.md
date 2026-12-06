@@ -33,7 +33,8 @@ GIF and sticker search in the emoji drawer needs a KLIPY API key, created in the
 [KLIPY Partner Panel](https://partner.klipy.com/api-keys). Put it in `local.properties`
 as `papo.klipyApiKey=<key>` or in the `KLIPY_API_KEY` environment variable; it goes
 into `BuildConfig` and never into the repository. Without it the build works and the
-drawer has only the emoji tab. The release workflow reads it from the `KLIPY_API_KEY`
+drawer has only the emoji tab until someone saves a key of their own in the app's
+settings (**GIFs and stickers**). The release workflow reads it from the `KLIPY_API_KEY`
 secret and warns when that is missing. A test key allows about 100 requests a minute,
 shared by everyone using the build.
 

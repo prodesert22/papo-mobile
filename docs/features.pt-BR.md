@@ -22,10 +22,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Troca de senha pelas configurações da conta, ou redefinição por um link na
   tela de entrada (**Redefinir senha com um link**): cole o link que o dono do
   servidor gerou, ou só o token dele, e escolha a senha nova. O app tira o token
-  do link e o envia só ao servidor em que você está entrando, seja qual for o
-  endereço do link (o servidor monta todo link com o endereço do site dele).
-  Redefinir encerra todas as sessões da conta, então outro celular, ou este,
-  mostra **Sessão encerrada** e pede a senha de novo.
+  do link e o envia só ao servidor em que você está entrando, que a tela nomeia.
+  O endereço do link não precisa ser o dele (links podem levar o endereço de um
+  site); quando é o servidor de outra conta sua, o app mostra os dois e pede
+  confirmação antes de enviar. Redefinir encerra todas as sessões da conta,
+  então outro celular, ou este, mostra **Sessão encerrada** e pede a senha de
+  novo.
 - Troca rápida que acha qualquer conversa de qualquer uma das suas contas, com
   menções e conversas não lidas primeiro.
 - Configurações em listas com um resumo curto de cada item, como as do próprio

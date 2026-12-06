@@ -22,10 +22,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   the sign-in screen (**Reset password with a link**): paste the link the
   server owner generated, or just its token, and choose the new password. The
   app takes the token out of the link and sends it only to the server you are
-  signing in to, whatever address the link has (the server builds every link
-  with its website's address). Resetting signs out every session of the
-  account, so another phone, or this one, shows **Session ended** and asks for
-  the password again.
+  signing in to, which the screen names. The link's address does not need to
+  match it (links can carry a website's address); when it is the server of
+  another of your accounts, the app shows both and asks before sending.
+  Resetting signs out every session of the account, so another phone, or this
+  one, shows **Session ended** and asks for the password again.
 - A quick switcher that finds any conversation of any of your accounts, with
   mentions and unread conversations first.
 - Settings as lists with a short summary of every item, as in Android's own

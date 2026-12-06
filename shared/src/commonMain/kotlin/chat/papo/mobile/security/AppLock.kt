@@ -29,6 +29,9 @@ interface UnlockedSession {
      */
     suspend fun onLocked() {}
 
+    /** A tela destrancou de novo uma sessão que ficou aberta: volta o que [onLocked] soltou e é preciso de novo. */
+    suspend fun onUnlocked() {}
+
     suspend fun close()
 }
 
@@ -318,6 +321,13 @@ class AppLock(
                     // que acabou de sair da guarda é só uma cópia a mais, e é zerada.
                     result.masterKey.fill(0)
                     kept = null
+                    try {
+                        keptSession.onUnlocked()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // O que volta para a tela não pode impedir o desbloqueio.
+                    }
                     _state.value = LockState.Unlocked(keptSession)
                     return
                 }

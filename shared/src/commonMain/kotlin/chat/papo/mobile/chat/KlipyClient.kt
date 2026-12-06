@@ -1,5 +1,6 @@
 package chat.papo.mobile.chat
 
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,12 +108,14 @@ class KlipyClient(engine: HttpClientEngine, apiKey: String) {
     }
 
     /**
-     * Confere [candidate] com um pedido pequeno (um item em alta): se a KLIPY o aceita, recusa ou não deu para saber (rede,
-     * limite, erro dela). Não muda a chave em uso. Como em toda a classe, nada da chave sai numa mensagem de erro.
+     * Confere [candidate] com um pedido pequeno (um item em alta), lido como em [page]: aceita só quando a KLIPY responde 2xx
+     * com `result: true`. Recusada quando ela diz que não (401 ou 403, ou 2xx com `result: false`); qualquer outra coisa
+     * (rede, limite, erro dela, um 404 de um caminho que mudou, uma resposta que não se lê) é "não deu para saber". Não muda a
+     * chave em uso. Como em toda a classe, nada da chave sai numa mensagem de erro.
      */
     suspend fun check(candidate: String): KlipyKeyCheck {
         val key = cleanKlipyKey(candidate) ?: return KlipyKeyCheck.Invalid
-        val status = try {
+        return try {
             call {
                 http.prepareGet {
                     endpoint(key, KlipyKind.Gifs.path, "trending")
@@ -120,16 +123,24 @@ class KlipyClient(engine: HttpClientEngine, apiKey: String) {
                     parameter("per_page", 1)
                     header(HttpHeaders.Accept, "application/json")
                     header(HttpHeaders.UserAgent, USER_AGENT)
-                }.execute { response -> response.status.value }
+                }.execute { response ->
+                    when (response.status.value) {
+                        401, 403 -> KlipyKeyCheck.Invalid
+                        in 200..299 -> {
+                            val body = readCapped(response, MAX_JSON_BYTES)?.decodeToString()
+                            val result = body?.let { klipyResult(it) }
+                            when (result) {
+                                true -> KlipyKeyCheck.Valid
+                                false -> KlipyKeyCheck.Invalid
+                                null -> KlipyKeyCheck.Unreachable
+                            }
+                        }
+                        else -> KlipyKeyCheck.Unreachable
+                    }
+                }
             }
         } catch (e: KlipyException) {
-            return KlipyKeyCheck.Unreachable
-        }
-        return when {
-            status in 200..299 -> KlipyKeyCheck.Valid
-            status == 429 || status >= 500 -> KlipyKeyCheck.Unreachable
-            status in 400..499 -> KlipyKeyCheck.Invalid
-            else -> KlipyKeyCheck.Unreachable
+            KlipyKeyCheck.Unreachable
         }
     }
 
@@ -346,6 +357,14 @@ private val PREVIEW_CHOICES = listOf("sm" to "webp", "xs" to "webp", "md" to "we
  * em [PREVIEW_CHOICES] com endereço de mídia da KLIPY e tamanho. Lança [KlipyException] se o corpo não é a
  * resposta esperada ou ela diz que falhou.
  */
+/** O `result` de uma resposta da KLIPY; nulo quando ela não se lê como uma. */
+internal fun klipyResult(body: String): Boolean? = try {
+    val json = PapoJson.parseToJsonElement(body) as? JsonObject
+    (json?.get("result") as? JsonPrimitive)?.booleanOrNull
+} catch (_: Exception) {
+    null
+}
+
 internal fun parseKlipyPage(kind: KlipyKind, body: String): KlipyPage {
     val response = try {
         PapoJson.decodeFromString(KlipyResponseDto.serializer(), body)

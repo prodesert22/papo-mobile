@@ -1527,4 +1527,8 @@
     <string name="klipy_key_malformed">Esto no parece una clave de KLIPY: solo letras, números, - y _.</string>
     <string name="klipy_key_refused">KLIPY rechazó esta clave.</string>
     <string name="klipy_key_unreachable">No se pudo comprobar la clave con KLIPY ahora. Inténtalo de nuevo.</string>
+    <string name="reset_other_account">El enlace es de %1$s, el servidor de otra de tus cuentas, pero el token va a %2$s. Continúa solo si el enlace es de este servidor.</string>
+    <string name="reset_submit_anyway">Enviar de todos modos</string>
+    <string name="reset_destination">El token del enlace va solo a %1$s.</string>
+    <string name="klipy_key_remove_failed">No se pudo quitar la clave ahora. Inténtalo de nuevo.</string>
 </resources>

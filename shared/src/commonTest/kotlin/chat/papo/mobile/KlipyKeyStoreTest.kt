@@ -30,7 +30,7 @@ class KlipyKeyStoreTest {
     private val page = """{"result":true,"data":{"data":[],"has_next":false}}"""
 
     /** A KLIPY falsa: [status] responde a cada pedido e [requests] guarda o caminho de cada um (a chave está nele). */
-    private class Api(var status: HttpStatusCode = HttpStatusCode.OK, val body: String) {
+    private class Api(var status: HttpStatusCode = HttpStatusCode.OK, var body: String) {
         val requests = mutableListOf<HttpRequestData>()
         var offline = false
         val engine = MockEngine { request ->
@@ -68,6 +68,16 @@ class KlipyKeyStoreTest {
         assertEquals(KlipyKeyCheck.Invalid, client.check(ownKey))
         api.status = HttpStatusCode.TooManyRequests
         assertEquals(KlipyKeyCheck.Unreachable, client.check(ownKey))
+        // Um 404 (caminho que mudou) não é recusa da chave.
+        api.status = HttpStatusCode.NotFound
+        assertEquals(KlipyKeyCheck.Unreachable, client.check(ownKey))
+        // 200 com `result: false` é recusa; 200 que não se lê, não dá para saber.
+        api.status = HttpStatusCode.OK
+        api.body = """{"result":false,"errors":{"message":["chave"]}}"""
+        assertEquals(KlipyKeyCheck.Invalid, client.check(ownKey))
+        api.body = "<html>"
+        assertEquals(KlipyKeyCheck.Unreachable, client.check(ownKey))
+        api.body = page
         api.offline = true
         assertEquals(KlipyKeyCheck.Unreachable, client.check(ownKey))
         // Fora do formato não vai à rede.
@@ -123,6 +133,43 @@ class KlipyKeyStoreTest {
         store.close()
         assertFalse(client.available.value)
         assertEquals(ownKey, rows.map[KlipyKeyStore.KEY])
+        client.close()
+    }
+
+    @Test
+    fun removerDuranteALeituraInicialNaoTrazAChaveDeVolta() = runTest {
+        val api = Api(body = page)
+        val client = KlipyClient(api.engine, buildKey)
+        val rows = Rows().apply { map[KlipyKeyStore.KEY] = ownKey }
+        val store = store(rows, client)
+        // A leitura inicial ainda não rodou; a remoção vem antes dela terminar.
+        store.remove()
+        advanceUntilIdle()
+        assertFalse(store.own.value)
+        assertNull(rows.map[KlipyKeyStore.KEY])
+        client.page(KlipyKind.Gifs, "", 1, "pt")
+        assertEquals(buildKey, api.lastKey())
+        client.close()
+    }
+
+    @Test
+    fun bloquearTiraAChaveEDesbloquearTrazDeVolta() = runTest {
+        val api = Api(body = page)
+        val client = KlipyClient(api.engine, "")
+        val rows = Rows().apply { map[KlipyKeyStore.KEY] = ownKey }
+        val store = store(rows, client)
+        advanceUntilIdle()
+        assertTrue(client.available.value)
+
+        store.forget()
+        assertFalse(client.available.value)
+        assertEquals(ownKey, rows.map[KlipyKeyStore.KEY])
+
+        store.reload()
+        advanceUntilIdle()
+        assertTrue(client.available.value)
+        client.page(KlipyKind.Gifs, "", 1, "pt")
+        assertEquals(ownKey, api.lastKey())
         client.close()
     }
 }

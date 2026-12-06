@@ -290,6 +290,12 @@ class AppSession internal constructor(
         voiceRecording?.discard()
         audio?.stop()
         accounts.sessionMap.value.values.forEach { it.chat.setViewing(null) }
+        // A chave da KLIPY da pessoa só serve para a tela (o serviço não busca GIFs): sai da memória até o desbloqueio.
+        klipyKey?.forget()
+    }
+
+    override suspend fun onUnlocked() {
+        klipyKey?.reload()
     }
 
     override suspend fun close() {

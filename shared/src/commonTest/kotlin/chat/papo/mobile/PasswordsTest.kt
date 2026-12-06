@@ -5,6 +5,8 @@ import chat.papo.mobile.chat.PasswordProblem
 import chat.papo.mobile.chat.ResetLink
 import chat.papo.mobile.chat.checkNewPassword
 import chat.papo.mobile.chat.parseResetLink
+import chat.papo.mobile.chat.resetLinkFromOtherAccount
+import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.passwordProblems
 import chat.papo.mobile.chat.redactSecrets
 import kotlin.test.Test
@@ -63,23 +65,32 @@ class PasswordsTest {
     private val token = "abcDEF_123-xyz"
 
     @Test
-    fun linkCompletoDevolveOToken() {
-        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/passwordchange/$token"))
+    fun linkCompletoDevolveOTokenEONomeDoEndereco() {
+        assertEquals(ResetLink(token, "api.papo.test"), parseResetLink("https://api.papo.test/passwordchange/$token"))
+        assertEquals(ResetLink(token, "papo.cyberasilo.online"), parseResetLink("  https://Papo.Cyberasilo.Online/passwordchange/$token  "))
+        assertEquals(ResetLink(token, "api.papo.test"), parseResetLink("http://api.papo.test:8080/passwordchange/$token"))
+        assertEquals(ResetLink(token, "[::1]"), parseResetLink("http://[::1]:8080/passwordchange/$token"))
     }
 
     @Test
-    fun oEnderecoDoLinkNaoImporta() {
-        // O backend monta todo link com o endereço fixo do site, seja qual for o servidor.
-        assertEquals(ResetLink(token), parseResetLink("  https://Papo.Cyberasilo.Online/passwordchange/$token  "))
-        assertEquals(ResetLink(token), parseResetLink("http://api.papo.test:8080/passwordchange/$token"))
-        assertEquals(ResetLink(token), parseResetLink("http://[::1]:8080/passwordchange/$token"))
+    fun soOEnderecoDeOutraContaPedeConfirmacao() {
+        val here = ServerUrl("https://api.papo.test")
+        val other = ServerUrl("https://outro.exemplo.org:8443")
+        fun from(host: String) = ResetLink(token, host)
+        // O endereço fixo de um site, que não é servidor de conta nenhuma: segue direto.
+        assertNull(resetLinkFromOtherAccount(from("papo.cyberasilo.online"), here, listOf(here, other)))
+        // O próprio servidor (com ou sem porta) e o token cru: direto.
+        assertNull(resetLinkFromOtherAccount(from("api.papo.test"), here, listOf(here, other)))
+        assertNull(resetLinkFromOtherAccount(ResetLink(token), here, listOf(other)))
+        // O servidor de outra conta: pede.
+        assertEquals("outro.exemplo.org", resetLinkFromOtherAccount(from("outro.exemplo.org"), here, listOf(here, other)))
     }
 
     @Test
     fun valeOUltimoSegmentoDepoisDePasswordchangeComBarraFinalConsulta() {
-        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/app/passwordchange/$token/"))
-        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/passwordchange/$token?a=b#c"))
-        assertEquals(ResetLink("b2"), parseResetLink("https://api.papo.test/passwordchange/a1/b2"))
+        assertEquals(ResetLink(token, "api.papo.test"), parseResetLink("https://api.papo.test/app/passwordchange/$token/"))
+        assertEquals(ResetLink(token, "api.papo.test"), parseResetLink("https://api.papo.test/passwordchange/$token?a=b#c"))
+        assertEquals(ResetLink("b2", "api.papo.test"), parseResetLink("https://api.papo.test/passwordchange/a1/b2"))
     }
 
     @Test
@@ -116,7 +127,7 @@ class PasswordsTest {
     fun tokenAte256CaracteresEMaisQueIssoNao() {
         val limit = "a".repeat(256)
         assertEquals(ResetLink(limit), parseResetLink(limit))
-        assertEquals(ResetLink(limit), parseResetLink("https://api.papo.test/passwordchange/$limit"))
+        assertEquals(ResetLink(limit, "api.papo.test"), parseResetLink("https://api.papo.test/passwordchange/$limit"))
         assertNull(parseResetLink("a".repeat(257)))
         assertNull(parseResetLink("https://api.papo.test/passwordchange/${"a".repeat(257)}"))
     }
