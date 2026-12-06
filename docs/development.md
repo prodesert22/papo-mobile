@@ -96,6 +96,43 @@ user ids or message content. The property is read on every line, so it can be
 turned on with the app open; `adb shell setprop log.tag.PapoWs INFO` turns it
 off.
 
+## iOS (experimental)
+
+The iOS app lives in `iosApp/`. Its screens are written in SwiftUI; everything below
+them (accounts, REST and WebSocket, the encrypted databases, the conversation store
+and the view models) is the same Kotlin code as Android, compiled into the static
+`Shared` framework. It is only built on macOS, with Xcode and
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
+
+```sh
+iosApp/generate.sh                     # writes iosApp/Papo.xcodeproj from project.yml
+open iosApp/Papo.xcodeproj
+```
+
+Run `iosApp/generate.sh` again after adding or removing files in the app. Each Xcode
+build compiles the Kotlin framework with Gradle and turns the strings of
+`shared/src/commonMain/composeResources` into the iOS string catalogs with
+`tools/ios_strings.py`. The databases use SQLCipher from Swift Package Manager in place
+of the system sqlite; the app refuses to open a database when SQLCipher is not linked.
+
+The checks, also on macOS:
+
+```sh
+./gradlew :shared:iosSimulatorArm64Test   # common and iOS Kotlin tests on the simulator
+xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo -destination 'platform=iOS Simulator,name=<iPhone>'
+```
+
+The `PapoUITests` scheme drives the main flow (adding an `http://` server, opening a
+channel, sending a message) against the fake backend; `.github/workflows/ios.yml`
+starts it, runs the flow in the light and dark themes and keeps the screenshots. The
+same workflow builds an unsigned `Papo-unsigned.ipa` for sideloading, which tools
+such as AltStore, SideStore or Sideloader sign with the installer's own Apple ID.
+
+This first version covers servers and accounts, the lock with Face ID, the channel and
+direct conversation lists and text chat with images and files. It has no push
+notifications, calls, video or audio playback, voice messages or administration yet,
+and it has not been checked on an iPhone.
+
 ## Release builds
 
 A release build is minified and needs a signing key; see
@@ -104,9 +141,9 @@ A release build is minified and needs a signing key; see
 ## Project layout
 
 `shared/` is the Kotlin Multiplatform module with almost all the code, including
-the Compose interface; `androidApp/` is the Android application. Only the Android
-target is built: the iOS targets are declared and have no implementation yet.
-The service contract is in [openapi.yml](../openapi.yml).
+the Compose interface; `androidApp/` is the Android application and `iosApp/` the
+iOS one, with its own SwiftUI screens over the shared code. The service contract is
+in [openapi.yml](../openapi.yml).
 
 [AGENTS.md](../AGENTS.md) describes the layout in detail and the rules for
 changing the code.

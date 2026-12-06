@@ -98,6 +98,43 @@ ids de usuário nem conteúdo de mensagem. A propriedade é lida a cada linha,
 então dá para ligar com o app aberto; `adb shell setprop log.tag.PapoWs INFO`
 desliga.
 
+## iOS (experimental)
+
+O app iOS fica em `iosApp/`. As telas são escritas em SwiftUI; tudo o que está abaixo
+delas (contas, REST e WebSocket, os bancos cifrados, o armazenamento das conversas e os
+ViewModels) é o mesmo código Kotlin do Android, compilado no framework estático
+`Shared`. Ele só é compilado no macOS, com o Xcode e o
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
+
+```sh
+iosApp/generate.sh                     # gera iosApp/Papo.xcodeproj a partir do project.yml
+open iosApp/Papo.xcodeproj
+```
+
+Rode `iosApp/generate.sh` de novo depois de acrescentar ou remover arquivos do app.
+Cada compilação do Xcode compila o framework Kotlin com o Gradle e converte as strings
+de `shared/src/commonMain/composeResources` nos catálogos de strings do iOS com o
+`tools/ios_strings.py`. Os bancos usam o SQLCipher do Swift Package Manager no lugar do
+sqlite do sistema; o app se recusa a abrir um banco quando o SQLCipher não está ligado.
+
+As verificações, também no macOS:
+
+```sh
+./gradlew :shared:iosSimulatorArm64Test   # testes Kotlin comuns e do iOS no simulador
+xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo -destination 'platform=iOS Simulator,name=<iPhone>'
+```
+
+O esquema `PapoUITests` percorre o caminho principal (adicionar um servidor `http://`,
+abrir um canal, enviar uma mensagem) contra o backend falso; o
+`.github/workflows/ios.yml` o liga, roda o caminho nos temas claro e escuro e guarda as
+capturas. O mesmo workflow gera um `Papo-unsigned.ipa` sem assinatura para sideload, que
+ferramentas como AltStore, SideStore ou Sideloader assinam com o Apple ID de quem instala.
+
+Esta primeira versão tem servidores e contas, o bloqueio com Face ID, as listas de canais
+e de conversas diretas e o chat de texto com imagens e arquivos. Ainda não tem
+notificações push, chamadas, reprodução de vídeo e áudio, mensagens de voz nem
+administração, e ainda não foi conferida num iPhone.
+
 ## Builds de release
 
 O build de release é minificado e precisa de uma chave de assinatura; veja
@@ -106,9 +143,9 @@ O build de release é minificado e precisa de uma chave de assinatura; veja
 ## Organização do projeto
 
 `shared/` é o módulo Kotlin Multiplatform com quase todo o código, incluindo a
-interface em Compose; `androidApp/` é o aplicativo Android. Só o alvo Android é
-compilado: os alvos iOS estão declarados e ainda não têm implementação. O
-contrato do serviço está em [openapi.yml](../openapi.yml).
+interface em Compose; `androidApp/` é o aplicativo Android e `iosApp/` o do iOS, com
+telas próprias em SwiftUI sobre o código compartilhado. O contrato do serviço está em
+[openapi.yml](../openapi.yml).
 
 O [AGENTS.md](../AGENTS.md) (em inglês) descreve a organização em detalhe e as
 regras para alterar o código.
