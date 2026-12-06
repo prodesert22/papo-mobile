@@ -120,7 +120,10 @@ private struct SettingsContent: View {
         let prompt = AuthPrompt(title: L("lock_prompt_title"), subtitle: L("lock_prompt_subtitle"))
         Task {
             defer { changing = false }
-            let change = try? await lock.setLockEnabled(enabled: enabled, prompt: prompt)
+            guard let change = try? await lock.setLockEnabled(enabled: enabled, prompt: prompt) else {
+                lockProblem = L("settings_lock_failed")
+                return
+            }
             switch change {
             case LockChange.done, LockChange.cancelled: break
             case LockChange.unavailable: lockProblem = L("ios_settings_lock_not_enrolled")
