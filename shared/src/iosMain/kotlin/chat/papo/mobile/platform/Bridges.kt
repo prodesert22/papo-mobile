@@ -17,33 +17,33 @@ import kotlinx.coroutines.launch
  */
 
 /** Uma assinatura de [Flows.watch]: o Swift a fecha quando a tela sai (regra 7). */
-class Subscription internal constructor(private val job: Job) {
+class FlowSubscription internal constructor(private val job: Job) {
     fun close() = job.cancel()
 }
 
 object Flows {
     /**
-     * Entrega cada valor de [flow] a [onEach] na thread principal, até [Subscription.close]. Um `StateFlow` entrega o valor
+     * Entrega cada valor de [flow] a [onEach] na thread principal, até [FlowSubscription.close]. Um `StateFlow` entrega o valor
      * atual logo na assinatura. O tipo do valor some na passagem para o Objective-C: o Swift converte com `as!`.
      */
-    fun watch(flow: Flow<*>, onEach: (Any?) -> Unit): Subscription {
+    fun watch(flow: Flow<*>, onEach: (Any?) -> Unit): FlowSubscription {
         val job = CoroutineScope(Dispatchers.Main.immediate).launch { flow.collect { onEach(it) } }
-        return Subscription(job)
+        return FlowSubscription(job)
     }
 }
 
 /**
- * Um ViewModel e o [ViewModelStore] que é dono dele. A tela em Swift guarda o handle e chama [close] ao sair: o store limpa o
- * ViewModel, que cancela o `viewModelScope` e fecha o que abriu.
+ * O dono do [ViewModelStore] de uma tela. A tela em Swift guarda o handle e chama [close] ao sair: o store limpa o ViewModel,
+ * que cancela o `viewModelScope` e fecha o que abriu. Cada tela tem a sua subclasse, com o ViewModel no tipo certo: um
+ * parâmetro genérico chegaria ao Swift com uma nulidade que depende do limite superior.
  */
-class ScreenHandle<VM : ViewModel> internal constructor(val viewModel: VM, private val store: ViewModelStore) {
+open class ScreenHandle internal constructor(private val store: ViewModelStore) {
     fun close() = store.clear()
 }
 
 /** Cria [VM] num store próprio, pela mesma fábrica que o `viewModel {}` do Compose usa. */
-internal inline fun <reified VM : ViewModel> screenOf(crossinline make: () -> VM): ScreenHandle<VM> {
+internal inline fun <reified VM : ViewModel> storedViewModel(crossinline make: () -> VM): Pair<VM, ViewModelStore> {
     val store = ViewModelStore()
     val factory = viewModelFactory { initializer { make() } }
-    val viewModel = ViewModelProvider.create(store, factory)[VM::class]
-    return ScreenHandle(viewModel, store)
+    return ViewModelProvider.create(store, factory)[VM::class] to store
 }

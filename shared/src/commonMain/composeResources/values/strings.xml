@@ -28,6 +28,10 @@
     <string name="lock_prompt_title">Desbloquear o Papo</string>
     <string name="ios_face_id_usage">O Papo usa o Face ID para abrir as suas conversas quando o bloqueio está ligado.</string>
     <string name="ios_lock_body">Use o Face ID ou a senha do aparelho para abrir as conversas.</string>
+    <string name="ios_settings_title">Configurações</string>
+    <string name="ios_settings_lock">Bloquear com Face ID</string>
+    <string name="ios_settings_lock_body">Pede o Face ID (ou a senha do aparelho) para abrir o Papo. Sem ele, os dados guardados aqui não podem ser lidos.</string>
+    <string name="ios_settings_lock_not_enrolled">Defina uma senha nas configurações do aparelho para usar o bloqueio.</string>
     <string name="lock_prompt_subtitle">Confirme que é você para abrir as conversas</string>
     <string name="lock_enable_prompt_title">Ativar bloqueio por digital</string>
     <string name="lock_enable_prompt_subtitle">Confirme que é você para proteger as conversas</string>

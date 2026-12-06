@@ -1,0 +1,141 @@
+import Shared
+import SwiftUI
+
+/// Os ajustes que o iOS tem por enquanto: o bloqueio com Face ID, quando bloquear, sair da conta ativa e a versão.
+struct SettingsView: View {
+    let graph: AppGraph
+    let app: AppSession
+    let account: Account
+    let onClose: () -> Void
+    @StateObject private var model: SettingsModel
+
+    init(graph: AppGraph, app: AppSession, account: Account, onClose: @escaping () -> Void) {
+        self.graph = graph
+        self.app = app
+        self.account = account
+        self.onClose = onClose
+        _model = StateObject(wrappedValue: SettingsModel(lock: graph.lock))
+    }
+
+    var body: some View {
+        SettingsContent(
+            graph: graph, app: app, account: account, onClose: onClose,
+            lockEnabled: model.lockEnabled, timeout: model.timeout
+        )
+    }
+}
+
+@MainActor
+final class SettingsModel: ObservableObject {
+    let lockEnabled: FlowValue<Bool>
+    let timeout: FlowValue<LockTimeout?>
+
+    init(lock: AppLock) {
+        lockEnabled = FlowValue(lock.lockEnabled, Kt.bool)
+        timeout = FlowValue(lock.timeout) { $0 as? LockTimeout }
+    }
+}
+
+private struct SettingsContent: View {
+    let graph: AppGraph
+    let app: AppSession
+    let account: Account
+    let onClose: () -> Void
+    @ObservedObject var lockEnabled: FlowValue<Bool>
+    @ObservedObject var timeout: FlowValue<LockTimeout?>
+
+    @State private var changing = false
+    @State private var lockProblem: String?
+    @State private var confirmSignOut = false
+
+    private var lock: AppLock { graph.lock }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle(L("ios_settings_lock"), isOn: Binding(get: { lockEnabled.value }, set: setLock))
+                        .disabled(changing || availability != UserAuthAvailability.available && !lockEnabled.value)
+                        .accessibilityIdentifier("settings.lock")
+                    if lockEnabled.value {
+                        Picker(L("settings_lock_timeout"), selection: Binding(
+                            get: { timeout.value?.id ?? LockTimeout.immediately.id },
+                            set: { id in
+                                if let choice = LockTimeout.entries.first(where: { $0.id == id }) { lock.setTimeout(value: choice) }
+                            }
+                        )) {
+                            ForEach(LockTimeout.entries, id: \.id) { choice in
+                                Text(timeoutText(choice)).tag(choice.id)
+                            }
+                        }
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("ios_settings_lock_body"))
+                        if availability == UserAuthAvailability.notEnrolled {
+                            Text(L("ios_settings_lock_not_enrolled"))
+                        }
+                        if let lockProblem {
+                            Text(lockProblem).foregroundStyle(Brand.error)
+                        }
+                    }
+                }
+
+                Section(account.label ?? account.serverName) {
+                    Text("@\(account.username) · \(account.server.display)").foregroundStyle(Brand.muted)
+                    Button(L("account_remove"), role: .destructive) { confirmSignOut = true }
+                        .accessibilityIdentifier("settings.signOut")
+                }
+
+                Section(L("settings_about")) {
+                    Text(L("settings_version", graph.appVersion))
+                    Text(L("settings_storage_body")).font(.footnote).foregroundStyle(Brand.muted)
+                    if let source = URL(string: "https://github.com/prodesert22/papo-mobile") {
+                        Link(source.absoluteString, destination: source).font(.footnote)
+                    }
+                }
+            }
+            .navigationTitle(L("ios_settings_title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(L("action_close"), action: onClose) }
+            }
+            .alert(L("account_remove_title", account.label ?? account.serverName), isPresented: $confirmSignOut) {
+                Button(L("account_remove_confirm"), role: .destructive) {
+                    onClose()
+                    app.accounts.signOutInBackground(accountId: account.id)
+                }
+                Button(L("action_cancel"), role: .cancel) {}
+            } message: {
+                Text(L("account_remove_body"))
+            }
+        }
+    }
+
+    private var availability: UserAuthAvailability { lock.userAuthAvailability() }
+
+    private func setLock(_ enabled: Bool) {
+        changing = true
+        lockProblem = nil
+        let prompt = AuthPrompt(title: L("lock_prompt_title"), subtitle: L("lock_prompt_subtitle"))
+        Task {
+            defer { changing = false }
+            let change = try? await lock.setLockEnabled(enabled: enabled, prompt: prompt)
+            switch change {
+            case LockChange.done, LockChange.cancelled: break
+            case LockChange.unavailable: lockProblem = L("ios_settings_lock_not_enrolled")
+            default: lockProblem = L("settings_lock_failed")
+            }
+        }
+    }
+
+    private func timeoutText(_ value: LockTimeout) -> String {
+        switch value {
+        case LockTimeout.oneMinute: return L("settings_lock_timeout_1m")
+        case LockTimeout.fiveMinutes: return L("settings_lock_timeout_5m")
+        case LockTimeout.fifteenMinutes: return L("settings_lock_timeout_15m")
+        case LockTimeout.oneHour: return L("settings_lock_timeout_1h")
+        default: return L("settings_lock_timeout_immediately")
+        }
+    }
+}

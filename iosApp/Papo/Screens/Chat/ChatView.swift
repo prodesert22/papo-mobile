@@ -1,0 +1,267 @@
+import Shared
+import SwiftUI
+
+/// Uma conversa, sobre o `ChatViewModel` do Compose: mensagens, fila de envio, compositor, responder, editar e apagar.
+struct ChatView: View {
+    let session: AccountSession
+    let title: String
+    @StateObject private var screen: ChatScreenModel
+
+    init(session: AccountSession, channelId: String, title: String) {
+        self.session = session
+        self.title = title
+        _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId))
+    }
+
+    var body: some View {
+        ChatContent(
+            session: session,
+            screen: screen,
+            title: title,
+            messages: screen.messages,
+            pending: screen.pending,
+            state: screen.state,
+            access: screen.access,
+            users: screen.users
+        )
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { screen.viewModel.onVisible() }
+        .onDisappear { screen.viewModel.onHidden() }
+    }
+}
+
+/// O ViewModel do Kotlin desta conversa e o que a tela observa nele; fecha tudo ao sair (AGENTS.md, regra 7).
+@MainActor
+final class ChatScreenModel: ObservableObject {
+    let handle: ChatHandle
+    let messages: FlowValue<[Message]>
+    let pending: FlowValue<[PendingMessage]>
+    let state: FlowValue<ChatUiState>
+    let access: FlowValue<ConversationAccess?>
+    let users: FlowValue<[String: User]>
+    @Published var draft = ""
+    private var draftSubscription: FlowSubscription?
+
+    var viewModel: ChatViewModel { handle.viewModel }
+
+    init(session: AccountSession, channelId: String) {
+        handle = Screens.shared.chat(session: session, channelId: channelId)
+        let vm = handle.viewModel
+        messages = FlowValue(vm.messages) { Kt.list($0) }
+        pending = FlowValue(vm.pending) { Kt.list($0) }
+        state = FlowValue(vm.state) { $0 as! ChatUiState }
+        access = FlowValue(vm.access) { $0 as? ConversationAccess }
+        users = FlowValue(session.chat.users) { Kt.map($0) }
+        draft = ChatDraft.shared.text(viewModel: vm)
+        // O que o ViewModel põe no compositor (rascunho guardado, texto da edição, campo limpo depois de enviar).
+        draftSubscription = ChatDraft.shared.watch(viewModel: vm) { [weak self] text in
+            MainActor.assumeIsolated {
+                if self?.draft != text { self?.draft = text }
+            }
+        }
+    }
+
+    /// A pessoa digitou: o rascunho vai para o ViewModel, que o guarda e avisa que ela está digitando.
+    func typed(_ text: String) {
+        ChatDraft.shared.set(viewModel: viewModel, text: text)
+        viewModel.draftEdited()
+    }
+
+    /// Relê o compositor depois de uma ação que o muda na hora (enviar, começar uma edição).
+    func syncDraft() {
+        draft = ChatDraft.shared.text(viewModel: viewModel)
+    }
+
+    deinit {
+        draftSubscription?.close()
+        handle.close()
+    }
+}
+
+private struct ChatContent: View {
+    let session: AccountSession
+    let screen: ChatScreenModel
+    let title: String
+    @ObservedObject var messages: FlowValue<[Message]>
+    @ObservedObject var pending: FlowValue<[PendingMessage]>
+    @ObservedObject var state: FlowValue<ChatUiState>
+    @ObservedObject var access: FlowValue<ConversationAccess?>
+    @ObservedObject var users: FlowValue<[String: User]>
+
+    @State private var deleting: Message?
+    @State private var viewing: ViewedImage?
+
+    private var vm: ChatViewModel { screen.viewModel }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            messageList
+            if let error = state.value.error {
+                Text(errorText(error))
+                    .font(.footnote)
+                    .foregroundStyle(Brand.error)
+                    .padding(.horizontal)
+                    .onTapGesture { vm.dismissError() }
+            }
+            if access.value?.send != false || state.value.editing != nil {
+                Composer(
+                    screen: screen,
+                    state: state.value,
+                    canAttach: access.value?.attach == true,
+                    placeholder: L("chat_placeholder", title),
+                    users: users.value
+                )
+            }
+        }
+        .background(Brand.background.ignoresSafeArea())
+        .alert(L("msg_delete_title"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button(L("msg_delete"), role: .destructive) {
+                if let message = deleting { vm.delete(message: message) }
+                deleting = nil
+            }
+            Button(L("action_cancel"), role: .cancel) { deleting = nil }
+        } message: {
+            Text(L("msg_delete_body"))
+        }
+        .fullScreenCover(item: $viewing) { image in
+            ImageViewer(session: session, image: image) { viewing = nil }
+        }
+    }
+
+    private var messageList: some View {
+        // Mais antigas em cima, como numa conversa; o ViewModel as entrega da mais nova para a mais antiga.
+        let ordered = Array(messages.value.reversed())
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if state.value.loadingOlder {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                }
+                if ordered.isEmpty && state.value.loadedOnce && pending.value.isEmpty {
+                    Text(access.value?.send == false ? L("chat_empty_read_only") : L("chat_empty"))
+                        .foregroundStyle(Brand.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(32)
+                }
+                ForEach(Array(ordered.enumerated()), id: \.element.id) { index, message in
+                    MessageRow(
+                        session: session,
+                        message: message,
+                        previous: index > 0 ? ordered[index - 1] : nil,
+                        users: users.value,
+                        mine: message.authorId == session.userId,
+                        onImage: { viewing = $0 }
+                    )
+                    .contextMenu { actions(for: message) }
+                    .onAppear {
+                        if index == 0 && !state.value.reachedStart && !state.value.loadingOlder { vm.loadOlder() }
+                        if index == ordered.count - 1 { vm.markRead(message: message) }
+                    }
+                }
+                ForEach(pending.value, id: \.localId) { item in
+                    PendingRow(item: item, vm: vm)
+                }
+                Color.clear.frame(height: 4).id(ChatBottom.id)
+            }
+            .padding(.vertical, 8)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("chat.messages")
+    }
+
+    @ViewBuilder
+    private func actions(for message: Message) -> some View {
+        let mine = message.authorId == session.userId
+        if access.value?.send == true {
+            Button { vm.startReply(message: message) } label: { Label(L("msg_reply"), systemImage: "arrowshape.turn.up.left") }
+        }
+        if !message.content.isEmpty {
+            Button { UIPasteboard.general.string = message.content } label: { Label(L("msg_copy"), systemImage: "doc.on.doc") }
+        }
+        if mine && message.webhookId == nil {
+            Button {
+                vm.startEdit(message: message)
+                screen.syncDraft()
+            } label: { Label(L("msg_edit"), systemImage: "pencil") }
+        }
+        if mine || access.value?.deleteOthers == true {
+            Button(role: .destructive) { deleting = message } label: { Label(L("msg_delete"), systemImage: "trash") }
+        }
+    }
+}
+
+enum ChatBottom {
+    static let id = "chat.bottom"
+}
+
+/// Uma mensagem que ainda não saiu: o texto, o andamento e, se falhou, reenviar ou desistir.
+private struct PendingRow: View {
+    let item: PendingMessage
+    let vm: ChatViewModel
+    @State private var confirmResend = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !item.content.isEmpty {
+                Text(item.content).foregroundStyle(Brand.muted)
+            }
+            ForEach(Array(item.files.enumerated()), id: \.offset) { _, file in
+                Label(file.name, systemImage: "paperclip").font(.footnote).foregroundStyle(Brand.muted)
+            }
+            status
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .alert(L("outbox_resend_title"), isPresented: $confirmResend) {
+            Button(L("outbox_resend")) { vm.retry(localId: item.localId, confirmedDuplicate: true) }
+            Button(L("action_cancel"), role: .cancel) {}
+        } message: {
+            Text(L("outbox_resend_body"))
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch item.status {
+        case let failed as PendingStatusFailed:
+            VStack(alignment: .leading, spacing: 4) {
+                Text(failureText(failed)).font(.footnote).foregroundStyle(Brand.error)
+                HStack {
+                    Button(L("outbox_resend")) { vm.retry(localId: item.localId, confirmedDuplicate: false) }
+                    Button(L("outbox_cancel_send"), role: .destructive) { vm.withdraw(localId: item.localId) }
+                }
+                .font(.footnote)
+            }
+        case is PendingStatusUncertain:
+            HStack {
+                Button(L("outbox_resend")) { confirmResend = true }
+                Button(L("outbox_cancel_send"), role: .destructive) { vm.withdraw(localId: item.localId) }
+            }
+            .font(.footnote)
+        default:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                if let progress = item.progress?.floatValue {
+                    Text(L("outbox_sending_progress", "\(Int(progress * 100))%")).font(.footnote).foregroundStyle(Brand.muted)
+                } else {
+                    Text(L("outbox_sending")).font(.footnote).foregroundStyle(Brand.muted)
+                }
+            }
+        }
+    }
+
+    private func failureText(_ failed: PendingStatusFailed) -> String {
+        switch failed.reason {
+        case SendFailure.rateLimited: return L("outbox_failed_rate_limited")
+        case SendFailure.unauthorized: return L("outbox_failed_unauthorized")
+        case SendFailure.tooLarge: return L("outbox_failed_too_large")
+        case SendFailure.fileUnavailable: return L("outbox_failed_file_unavailable", failed.detail ?? "")
+        case SendFailure.rejected:
+            if let detail = failed.detail { return L("outbox_failed_rejected_detail", detail) }
+            return L("outbox_failed_rejected")
+        default: return L("outbox_failed_not_sent")
+        }
+    }
+}

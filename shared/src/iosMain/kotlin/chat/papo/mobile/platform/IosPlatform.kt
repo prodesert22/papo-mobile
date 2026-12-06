@@ -4,6 +4,7 @@ import chat.papo.mobile.AppGraph
 import chat.papo.mobile.PlatformDeps
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.BuildInfo
+import chat.papo.mobile.core.DateTimeFormats
 import io.ktor.client.engine.darwin.Darwin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -28,6 +29,8 @@ object IosPlatform {
         /** O JSON das licenças de terceiros que o build copiou para o pacote do app; null se não estiver lá. */
         libraryDefinitions: () -> String?,
     ): AppGraph {
+        // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
+        DateTimeFormats.formatter = IosDateTimeFormatter
         val crypto = IosCrypto(aesGcm)
         val prefs = IosPrefs()
         return AppGraph(
