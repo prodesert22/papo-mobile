@@ -70,6 +70,12 @@ final class ChatFlowTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(element("settings.lock").waitForExistence(timeout: 10))
         shot("08-ajustes")
+
+        let licenses = element("settings.licenses")
+        if !licenses.isHittable { app.swipeUp() }
+        licenses.tap()
+        XCTAssertTrue(text("SIL Open Font License 1.1").waitForExistence(timeout: 10), "a tela de licenças não abriu")
+        shot("09-licencas")
     }
 
     /// Fecha o "Salvar senha?" do sistema, se ele aparecer (no app ou no SpringBoard).

@@ -131,7 +131,10 @@ capturas. O mesmo workflow gera um `Papo-unsigned.ipa` sem assinatura para sidel
 ferramentas como AltStore, SideStore ou Sideloader assinam com o Apple ID de quem instala.
 
 Esta primeira versão tem servidores e contas, o bloqueio com Face ID, as listas de canais
-e de conversas diretas e o chat de texto com imagens e arquivos. Ainda não tem
+e de conversas diretas, o chat de texto com imagens, arquivos e emojis do servidor, e as
+licenças de terceiros. O `:shared:exportLibraryDefinitions` as lista a partir das
+dependências do iOS, com o SQLCipher, que vem do Swift Package Manager, descrito em
+`iosApp/aboutlibraries`. Ainda não tem
 notificações push, chamadas, reprodução de vídeo e áudio, mensagens de voz nem
 administração, e ainda não foi conferida num iPhone.
 

@@ -129,7 +129,10 @@ same workflow builds an unsigned `Papo-unsigned.ipa` for sideloading, which tool
 such as AltStore, SideStore or Sideloader sign with the installer's own Apple ID.
 
 This first version covers servers and accounts, the lock with Face ID, the channel and
-direct conversation lists and text chat with images and files. It has no push
+direct conversation lists, text chat with images, files and server emoji, and the
+third-party licenses. `:shared:exportLibraryDefinitions` lists them from the iOS
+dependencies, with SQLCipher, which comes from Swift Package Manager, described in
+`iosApp/aboutlibraries`. It has no push
 notifications, calls, video or audio playback, voice messages or administration yet,
 and it has not been checked on an iPhone.
 
