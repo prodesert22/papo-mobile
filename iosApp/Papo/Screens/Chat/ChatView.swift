@@ -254,10 +254,10 @@ private struct PendingRow: View {
 
     private func failureText(_ failed: PendingStatusFailed) -> String {
         switch failed.reason {
-        case SendFailure.rateLimited: return L("outbox_failed_rate_limited")
+        case SendFailure.ratelimited: return L("outbox_failed_rate_limited")
         case SendFailure.unauthorized: return L("outbox_failed_unauthorized")
-        case SendFailure.tooLarge: return L("outbox_failed_too_large")
-        case SendFailure.fileUnavailable: return L("outbox_failed_file_unavailable", failed.detail ?? "")
+        case SendFailure.toolarge: return L("outbox_failed_too_large")
+        case SendFailure.fileunavailable: return L("outbox_failed_file_unavailable", failed.detail ?? "")
         case SendFailure.rejected:
             if let detail = failed.detail { return L("outbox_failed_rejected_detail", detail) }
             return L("outbox_failed_rejected")

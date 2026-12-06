@@ -48,7 +48,7 @@ final class ChatFlowTests: XCTestCase {
         let composer = element("chat.composer")
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "a conversa não abriu")
         // A mensagem que o seed_fake.py mandou, com o negrito do Markdown já aplicado.
-        XCTAssertTrue(app.staticTexts["Foto do mural novo"].waitForExistence(timeout: 30), "a mensagem semeada não apareceu")
+        XCTAssertTrue(text("Foto do mural novo").waitForExistence(timeout: 30), "a mensagem semeada não apareceu")
         sleep(3)
         shot("05-conversa")
 
@@ -56,7 +56,7 @@ final class ChatFlowTests: XCTestCase {
         composer.typeText("Olá do iPhone")
         shot("06-teclado")
         element("chat.send").tap()
-        XCTAssertTrue(app.staticTexts["Olá do iPhone"].waitForExistence(timeout: 30), "a mensagem enviada não apareceu")
+        XCTAssertTrue(text("Olá do iPhone").waitForExistence(timeout: 30), "a mensagem enviada não apareceu")
         sleep(2)
         shot("07-enviada")
 
@@ -70,6 +70,11 @@ final class ChatFlowTests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
+    }
+
+    /// Um texto na tela, seja qual for o tipo de elemento que a acessibilidade dá a ele.
+    private func text(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
     private func shot(_ name: String) {

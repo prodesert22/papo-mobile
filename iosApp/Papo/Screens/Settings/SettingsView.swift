@@ -72,7 +72,7 @@ private struct SettingsContent: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("ios_settings_lock_body"))
-                        if availability == UserAuthAvailability.notEnrolled {
+                        if availability == UserAuthAvailability.notenrolled {
                             Text(L("ios_settings_lock_not_enrolled"))
                         }
                         if let lockProblem {
@@ -134,10 +134,10 @@ private struct SettingsContent: View {
 
     private func timeoutText(_ value: LockTimeout) -> String {
         switch value {
-        case LockTimeout.oneMinute: return L("settings_lock_timeout_1m")
-        case LockTimeout.fiveMinutes: return L("settings_lock_timeout_5m")
-        case LockTimeout.fifteenMinutes: return L("settings_lock_timeout_15m")
-        case LockTimeout.oneHour: return L("settings_lock_timeout_1h")
+        case LockTimeout.oneminute: return L("settings_lock_timeout_1m")
+        case LockTimeout.fiveminutes: return L("settings_lock_timeout_5m")
+        case LockTimeout.fifteenminutes: return L("settings_lock_timeout_15m")
+        case LockTimeout.onehour: return L("settings_lock_timeout_1h")
         default: return L("settings_lock_timeout_immediately")
         }
     }

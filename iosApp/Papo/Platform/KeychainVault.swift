@@ -29,7 +29,7 @@ final class KeychainVault: NSObject, KeyVault {
     func protection() -> KeyProtection {
         switch readMode() {
         case Slot.device.rawValue: return KeyProtection.device
-        case Slot.userAuth.rawValue: return KeyProtection.userAuth
+        case Slot.userAuth.rawValue: return KeyProtection.userauth
         default: return KeyProtection.none
         }
     }
@@ -37,7 +37,7 @@ final class KeychainVault: NSObject, KeyVault {
     func userAuthAvailability() -> UserAuthAvailability {
         var error: NSError?
         if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) { return UserAuthAvailability.available }
-        if error?.code == LAError.passcodeNotSet.rawValue { return UserAuthAvailability.notEnrolled }
+        if error?.code == LAError.passcodeNotSet.rawValue { return UserAuthAvailability.notenrolled }
         return UserAuthAvailability.unsupported
     }
 

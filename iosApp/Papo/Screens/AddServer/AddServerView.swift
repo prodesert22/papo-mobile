@@ -66,9 +66,9 @@ private struct AddServerContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch current.step {
-                    case AddServerStep.insecureWarning: insecure
-                    case AddServerStep.serverPassword: closedServer
-                    case AddServerStep.credentials, AddServerStep.resetPassword: credentials
+                    case AddServerStep.insecurewarning: insecure
+                    case AddServerStep.serverpassword: closedServer
+                    case AddServerStep.credentials, AddServerStep.resetpassword: credentials
                     default: addressStep
                     }
                     if let error = current.error {
