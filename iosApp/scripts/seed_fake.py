@@ -44,15 +44,15 @@ def main(base):
             break
         except OSError:
             time.sleep(1)
-    call("POST", "/auth/login", json.dumps({"username": "bia", "password": "Senha@000"}).encode(), {"Content-Type": "application/json"})
-    channels = call("GET", "/channels")
+    call("POST", "/auth/login", json.dumps({"username": "bia", "password": "Senha@456"}).encode(), {"Content-Type": "application/json"})
+    channels = call("GET", "/channels")["channels"]
     papo = next(c for c in channels if c["name"] == "papo")
 
     boundary = uuid.uuid4().hex
     parts = [
         f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{papo["id"]}\r\n'.encode(),
         f'--{boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\nFoto do **mural** novo\r\n'.encode(),
-        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="mural.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+        f'--{boundary}\r\nContent-Disposition: form-data; name="attachments"; filename="mural.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
         + png(320, 200, (0xFF, 0xB2, 0x38))
         + b"\r\n",
         f"--{boundary}--\r\n".encode(),
