@@ -91,6 +91,7 @@ private struct ChatContent: View {
 
     @State private var deleting: Message?
     @State private var viewing: ViewedImage?
+    @State private var atBottom = true
 
     private var vm: ChatViewModel { screen.viewModel }
 
@@ -132,7 +133,8 @@ private struct ChatContent: View {
     private var messageList: some View {
         // Mais antigas em cima, como numa conversa; o ViewModel as entrega da mais nova para a mais antiga.
         let ordered = Array(messages.value.reversed())
-        return ScrollView {
+        return ScrollViewReader { proxy in
+          ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if state.value.loadingOlder {
                     ProgressView().frame(maxWidth: .infinity).padding()
@@ -162,12 +164,30 @@ private struct ChatContent: View {
                     PendingRow(item: item, vm: vm)
                 }
                 Color.clear.frame(height: 4).id(ChatBottom.id)
+                    .onAppear { atBottom = true }
+                    .onDisappear { atBottom = false }
             }
             .padding(.vertical, 8)
+          }
+          .defaultScrollAnchor(.bottom)
+          .scrollDismissesKeyboard(.interactively)
+          .accessibilityIdentifier("chat.messages")
+          // Como a lista invertida do Compose: quem está no fim continua no fim quando chega mensagem ou o teclado abre, e o
+          // que a pessoa envia sempre aparece. Quem rolou para ler o histórico fica onde está.
+          .onChange(of: ordered.last?.id) { _, _ in
+              if atBottom { scrollToBottom(proxy) }
+          }
+          .onChange(of: pending.value.count) { old, new in
+              if new > old { scrollToBottom(proxy) }
+          }
+          .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+              if atBottom { scrollToBottom(proxy) }
+          }
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("chat.messages")
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ChatBottom.id, anchor: .bottom) }
     }
 
     @ViewBuilder
