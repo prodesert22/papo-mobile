@@ -19,9 +19,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   device. Without a connection the screen shows what it already knew and a
   "Tentar de novo" button.
 - Change your password from the account settings, or reset it with a link from
-  the sign-in screen. The link's address usually belongs to the website, not
-  to the server's API, so the app shows both and asks before sending when they
-  differ.
+  the sign-in screen (**Reset password with a link**): paste the link the
+  server owner generated, or just its token, and choose the new password. The
+  app takes the token out of the link and sends it only to the server you are
+  signing in to, whatever address the link has (the server builds every link
+  with its website's address). Resetting signs out every session of the
+  account, so another phone, or this one, shows **Session ended** and asks for
+  the password again.
 - A quick switcher that finds any conversation of any of your accounts, with
   mentions and unread conversations first.
 - Settings as lists with a short summary of every item, as in Android's own

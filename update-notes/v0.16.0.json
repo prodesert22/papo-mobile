@@ -7,7 +7,7 @@
     "GIFs aparecem sozinhos na conversa, sem o link e sem o nome do site embaixo",
     "A busca por nomes acha a pessoa mesmo faltando letras",
     "Correção de segurança: a sua sessão não vai mais para outro endereço quando um servidor redireciona",
-    "Fotos de celular aparecem em pé, e alguns vídeos MP4 voltam a tocar em vez de virar arquivo"
+    "Fotos de celular em pé, alguns vídeos MP4 voltam a tocar, e o link de redefinir senha não pede mais confirmação"
   ],
   "en": [
     "Search and send GIFs and stickers from KLIPY in the emoji drawer, also with a key of your own",
@@ -17,7 +17,7 @@
     "GIFs show on their own in the chat, without the link or the site name below",
     "Name search finds people even with letters missing",
     "Security fix: your session is no longer sent to another address when a server redirects",
-    "Phone photos show upright, and some MP4 videos play again instead of showing as files"
+    "Phone photos show upright, some MP4 videos play again, and password reset links no longer ask to confirm"
   ],
   "es": [
     "Busca y envía GIFs y stickers de KLIPY en el cajón de emojis, también con una clave tuya",
@@ -27,6 +27,6 @@
     "Los GIFs aparecen solos en la conversación, sin el enlace ni el nombre del sitio debajo",
     "La búsqueda por nombre encuentra a la persona aunque falten letras",
     "Corrección de seguridad: tu sesión ya no se envía a otra dirección cuando un servidor redirige",
-    "Las fotos del teléfono se ven derechas, y algunos videos MP4 vuelven a reproducirse en vez de verse como archivo"
+    "Fotos del teléfono derechas, algunos videos MP4 vuelven a reproducirse y el enlace para restablecer la contraseña ya no pide confirmación"
   ]
 }

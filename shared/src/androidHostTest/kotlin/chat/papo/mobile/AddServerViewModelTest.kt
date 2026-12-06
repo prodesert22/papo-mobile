@@ -281,40 +281,20 @@ class AddServerViewModelTest {
     }
 
     @Test
-    fun linkDeOutroEnderecoMostraOsDoisESoEnviaNoSegundoToque() = runTest {
+    fun linkComOEnderecoFixoDoSiteEnviaNoPrimeiroToqueSoAoServidorDaConta() = runTest {
         val backend = FakeBackend()
         val vm = resetStep(backend)
 
-        vm.fillReset(link("tok-ana", host = "site.exemplo.org"))
-        vm.submitReset()
-        vm.settle()
-
-        assertEquals(ResetOutcome.HostDiffers("site.exemplo.org", "papo.test"), vm.state.value.resetOutcome)
-        assertEquals(emptyList(), backend.resets.toList())
-        assertEquals(AddServerStep.ResetPassword, vm.state.value.step)
-
+        // O backend monta todo link com o endereço do site, não o do servidor: basta o token.
+        vm.fillReset(link("tok-ana", host = "papo.cyberasilo.online"))
         vm.submitReset()
         vm.settle()
 
         assertEquals(AddServerStep.Credentials, vm.state.value.step)
-        // O token foi ao servidor da conta, não ao endereço do link.
+        assertTrue(vm.state.value.passwordWasReset)
         assertEquals(listOf("tok-ana"), backend.resets.toList())
+        // O token foi ao servidor da conta, não ao endereço do link.
         assertEquals(setOf("papo.test"), backend.engine.requestHistory.map { it.url.host }.toSet())
-    }
-
-    @Test
-    fun trocarOLinkDepoisDoAvisoPedeOAvisoDeNovoSeOEnderecoMuda() = runTest {
-        val backend = FakeBackend()
-        val vm = resetStep(backend)
-        vm.fillReset(link("tok-ana", host = "site.exemplo.org"))
-        vm.submitReset()
-
-        vm.setResetLink(link("tok-ana", host = "outro.exemplo.org"))
-        vm.submitReset()
-        vm.settle()
-
-        assertEquals(ResetOutcome.HostDiffers("outro.exemplo.org", "papo.test"), vm.state.value.resetOutcome)
-        assertEquals(emptyList(), backend.resets.toList())
     }
 
     @Test

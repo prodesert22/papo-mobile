@@ -66,8 +66,8 @@ fun checkNewPassword(password: String, repeat: String): PasswordCheck {
     }
 }
 
-/** O que se tirou de um link de redefinição. [otherHost] é o endereço do link quando ele não é o do servidor, senão null. */
-data class ResetLink(val token: String, val otherHost: String?)
+/** O que se tirou de um link de redefinição: o token, que só vai ao servidor da conta. */
+data class ResetLink(val token: String)
 
 private const val RESET_SEGMENT = "passwordchange"
 private const val MAX_RESET_TOKEN = 256
@@ -75,19 +75,19 @@ private const val MAX_RESET_TOKEN = 256
 /**
  * Tira o token de [input]: o link completo (`https://.../passwordchange/<token>`, onde vale o último segmento depois
  * de `passwordchange`) ou o próprio token. O token tem até 256 caracteres do alfabeto base64 de URL; qualquer outra
- * coisa, e links que não sejam http ou https, dão null. O endereço do link costuma ser o do site, não o da API, então
- * ele só é devolvido em [ResetLink.otherHost] para a tela mostrar os dois e pedir uma confirmação; o token vai ao
- * servidor da conta, nunca ao endereço do link.
+ * coisa, e links que não sejam http ou https, dão null. O endereço do link não decide nada: o backend monta todo link
+ * com o endereço fixo do site (`https://papo.cyberasilo.online/passwordchange/<token>`), seja qual for o servidor, então
+ * o token vai ao servidor em que a pessoa está entrando, nunca ao endereço do link.
  */
-fun parseResetLink(input: String, server: ServerUrl): ResetLink? {
+fun parseResetLink(input: String): ResetLink? {
     val text = input.trim()
     if (text.isEmpty()) return null
     // Um token cru não tem barra nem dois-pontos; qualquer um dos dois quer dizer que é um endereço.
-    if ('/' !in text && ':' !in text) return text.takeIf(::isResetToken)?.let { ResetLink(it, otherHost = null) }
-    return resetLinkFromUrl(text, server)
+    if ('/' !in text && ':' !in text) return text.takeIf(::isResetToken)?.let(::ResetLink)
+    return resetLinkFromUrl(text)
 }
 
-private fun resetLinkFromUrl(text: String, server: ServerUrl): ResetLink? {
+private fun resetLinkFromUrl(text: String): ResetLink? {
     val schemeEnd = text.indexOf("://")
     if (schemeEnd < 0) return null
     val scheme = text.substring(0, schemeEnd).lowercase()
@@ -100,18 +100,13 @@ private fun resetLinkFromUrl(text: String, server: ServerUrl): ResetLink? {
     if (marker < 0) return null
     val token = segments.drop(marker + 1).lastOrNull()?.takeIf(::isResetToken) ?: return null
 
-    val link = (ServerUrl.parse("$scheme://${rest.substring(0, slash)}") as? ServerUrl.Parsed.Ok)?.url ?: return null
-    return ResetLink(token, otherHost = hostName(link).takeUnless { it == hostName(server) })
+    // O endereço tem de ser um endereço válido (sem usuário e senha, sem espaços), mesmo sem ser usado.
+    if (ServerUrl.parse("$scheme://${rest.substring(0, slash)}") !is ServerUrl.Parsed.Ok) return null
+    return ResetLink(token)
 }
 
 private fun isResetToken(text: String): Boolean =
     text.length in 1..MAX_RESET_TOKEN && text.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
-
-/** O nome do servidor sem a porta, já em minúsculas (o [ServerUrl] normaliza). */
-private fun hostName(url: ServerUrl): String {
-    val host = url.host
-    return if (host.startsWith("[")) host.substringBefore(']') + "]" else host.substringBefore(':')
-}
 
 /**
  * Tira de [text] cada um dos [secrets] (senha, token) que o servidor tenha repetido nele, para que uma mensagem de erro

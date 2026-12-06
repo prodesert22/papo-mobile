@@ -32,9 +32,6 @@ sealed interface ResetOutcome {
     /** A senha nova é fraca ou as duas não batem; nada foi ao servidor. */
     data class Check(val check: PasswordCheck) : ResetOutcome
 
-    /** O link é de outro endereço: a tela mostra os dois, e só um segundo toque envia. */
-    data class HostDiffers(val linkHost: String, val serverHost: String) : ResetOutcome
-
     /** 410: o link é inválido, expirou ou já foi usado. */
     data object Gone : ResetOutcome
 
@@ -58,8 +55,6 @@ data class AddServerState(
     val newPassword: String = "",
     val newPasswordRepeat: String = "",
     val resetOutcome: ResetOutcome? = null,
-    /** O endereço de link que a tela já mostrou ao usuário; o envio com ele só vale depois disso. */
-    val resetHostShown: String? = null,
     /** A senha acabou de ser redefinida: a etapa de entrar avisa e espera a senha nova. */
     val passwordWasReset: Boolean = false,
 )
@@ -94,15 +89,15 @@ class AddServerViewModel(
     fun setNewPasswordRepeat(value: String) = _state.update { it.copy(newPasswordRepeat = value, resetOutcome = null) }
 
     /**
-     * Manda o token do link e a senha nova a `POST /auth/password_reset` do servidor desta entrada. Primeiro confere
-     * tudo o que dá para conferir sem rede; um link de outro endereço pede um segundo toque. As rotas de autenticação
-     * são limitadas por endereço, então nada é repetido sozinho.
+     * Manda o token do link e a senha nova a `POST /auth/password_reset` do servidor desta entrada, seja qual for o
+     * endereço do link (ver [parseResetLink]). Primeiro confere tudo o que dá para conferir sem rede. As rotas de
+     * autenticação são limitadas por endereço, então nada é repetido sozinho.
      */
     fun submitReset() {
         val s = _state.value
         if (s.busy || s.step != AddServerStep.ResetPassword) return
-        val probe = s.probe ?: return
-        val link = parseResetLink(s.resetLink, probe.url)
+        if (s.probe == null) return
+        val link = parseResetLink(s.resetLink)
         if (link == null) {
             _state.update { it.copy(resetOutcome = ResetOutcome.InvalidLink) }
             return
@@ -110,10 +105,6 @@ class AddServerViewModel(
         val check = checkNewPassword(s.newPassword, s.newPasswordRepeat)
         if (check != PasswordCheck.Ok) {
             _state.update { it.copy(resetOutcome = ResetOutcome.Check(check)) }
-            return
-        }
-        if (link.otherHost != null && link.otherHost != s.resetHostShown) {
-            _state.update { it.copy(resetOutcome = ResetOutcome.HostDiffers(link.otherHost, probe.url.host), resetHostShown = link.otherHost) }
             return
         }
         _state.update { it.copy(busy = true, resetOutcome = null) }
@@ -126,7 +117,6 @@ class AddServerViewModel(
                         step = AddServerStep.Credentials,
                         resetLink = "",
                         resetOutcome = null,
-                        resetHostShown = null,
                         passwordWasReset = true,
                         mode = CredentialsMode.Login,
                         password = "",
@@ -192,11 +182,11 @@ class AddServerViewModel(
         if (s.step == AddServerStep.Address) return false
         if (s.step == AddServerStep.ResetPassword) {
             // Volta a entrar no mesmo servidor, sem reabrir o login nem pedir a senha do servidor de novo.
-            _state.update { it.copy(step = AddServerStep.Credentials, resetLink = "", newPassword = "", newPasswordRepeat = "", resetOutcome = null, resetHostShown = null) }
+            _state.update { it.copy(step = AddServerStep.Credentials, resetLink = "", newPassword = "", newPasswordRepeat = "", resetOutcome = null) }
             return true
         }
         discardPending()
-        _state.update { it.copy(step = AddServerStep.Address, probe = null, error = null, serverPassword = "", password = "", resetLink = "", newPassword = "", newPasswordRepeat = "", resetOutcome = null, resetHostShown = null, passwordWasReset = false) }
+        _state.update { it.copy(step = AddServerStep.Address, probe = null, error = null, serverPassword = "", password = "", resetLink = "", newPassword = "", newPasswordRepeat = "", resetOutcome = null, passwordWasReset = false) }
         return true
     }
 

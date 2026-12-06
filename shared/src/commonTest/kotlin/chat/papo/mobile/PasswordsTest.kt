@@ -1,6 +1,5 @@
 package chat.papo.mobile
 
-import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.PasswordCheck
 import chat.papo.mobile.chat.PasswordProblem
 import chat.papo.mobile.chat.ResetLink
@@ -61,80 +60,73 @@ class PasswordsTest {
         assertEquals(PasswordCheck.Weak(listOf(PasswordProblem.NoUppercase)), checkNewPassword("senha@123", "outra"))
     }
 
-    private val server = ServerUrl("https://api.papo.test")
     private val token = "abcDEF_123-xyz"
 
     @Test
-    fun linkCompletoDoMesmoServidorDevolveOTokenSemOutroEndereco() {
-        assertEquals(ResetLink(token, null), parseResetLink("https://api.papo.test/passwordchange/$token", server))
+    fun linkCompletoDevolveOToken() {
+        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/passwordchange/$token"))
     }
 
     @Test
-    fun linkDeOutroEnderecoDevolveOEnderecoDoLink() {
-        assertEquals(
-            ResetLink(token, "papo.cyberasilo.online"),
-            parseResetLink("  https://Papo.Cyberasilo.Online/passwordchange/$token  ", server),
-        )
-    }
-
-    @Test
-    fun portaNaoMudaOHostMasSimOutroNome() {
-        assertEquals(ResetLink(token, null), parseResetLink("http://api.papo.test:8080/passwordchange/$token", server))
-        assertEquals(ResetLink(token, "[::1]"), parseResetLink("http://[::1]:8080/passwordchange/$token", server))
+    fun oEnderecoDoLinkNaoImporta() {
+        // O backend monta todo link com o endereço fixo do site, seja qual for o servidor.
+        assertEquals(ResetLink(token), parseResetLink("  https://Papo.Cyberasilo.Online/passwordchange/$token  "))
+        assertEquals(ResetLink(token), parseResetLink("http://api.papo.test:8080/passwordchange/$token"))
+        assertEquals(ResetLink(token), parseResetLink("http://[::1]:8080/passwordchange/$token"))
     }
 
     @Test
     fun valeOUltimoSegmentoDepoisDePasswordchangeComBarraFinalConsulta() {
-        assertEquals(ResetLink(token, null), parseResetLink("https://api.papo.test/app/passwordchange/$token/", server))
-        assertEquals(ResetLink(token, null), parseResetLink("https://api.papo.test/passwordchange/$token?a=b#c", server))
-        assertEquals(ResetLink("b2", null), parseResetLink("https://api.papo.test/passwordchange/a1/b2", server))
+        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/app/passwordchange/$token/"))
+        assertEquals(ResetLink(token), parseResetLink("https://api.papo.test/passwordchange/$token?a=b#c"))
+        assertEquals(ResetLink("b2"), parseResetLink("https://api.papo.test/passwordchange/a1/b2"))
     }
 
     @Test
     fun tokenCruValeComEspacosNasPontas() {
-        assertEquals(ResetLink(token, null), parseResetLink(token, server))
-        assertEquals(ResetLink(token, null), parseResetLink("  $token\n", server))
+        assertEquals(ResetLink(token), parseResetLink(token))
+        assertEquals(ResetLink(token), parseResetLink("  $token\n"))
     }
 
     @Test
     fun lixoVaiParaNulo() {
-        assertNull(parseResetLink("", server))
-        assertNull(parseResetLink("   ", server))
-        assertNull(parseResetLink("não é um link", server))
-        assertNull(parseResetLink("abc def", server))
-        assertNull(parseResetLink("tok=en", server))
-        assertNull(parseResetLink("https://api.papo.test/passwordchange/", server))
-        assertNull(parseResetLink("https://api.papo.test/passwordchange", server))
-        assertNull(parseResetLink("https://api.papo.test/outro/$token", server))
-        assertNull(parseResetLink("https://api.papo.test/", server))
-        assertNull(parseResetLink("https://api.papo.test", server))
-        assertNull(parseResetLink("https://api.papo.test/passwordchange/tok en", server))
+        assertNull(parseResetLink(""))
+        assertNull(parseResetLink("   "))
+        assertNull(parseResetLink("não é um link"))
+        assertNull(parseResetLink("abc def"))
+        assertNull(parseResetLink("tok=en"))
+        assertNull(parseResetLink("https://api.papo.test/passwordchange/"))
+        assertNull(parseResetLink("https://api.papo.test/passwordchange"))
+        assertNull(parseResetLink("https://api.papo.test/outro/$token"))
+        assertNull(parseResetLink("https://api.papo.test/"))
+        assertNull(parseResetLink("https://api.papo.test"))
+        assertNull(parseResetLink("https://api.papo.test/passwordchange/tok en"))
     }
 
     @Test
     fun linkSemEsquemaHttpOuComEnderecoInvalidoVaiParaNulo() {
-        assertNull(parseResetLink("ftp://api.papo.test/passwordchange/$token", server))
-        assertNull(parseResetLink("javascript://api.papo.test/passwordchange/$token", server))
-        assertNull(parseResetLink("api.papo.test/passwordchange/$token", server))
-        assertNull(parseResetLink("https://user:senha@api.papo.test/passwordchange/$token", server))
-        assertNull(parseResetLink("https://ap i.papo.test/passwordchange/$token", server))
+        assertNull(parseResetLink("ftp://api.papo.test/passwordchange/$token"))
+        assertNull(parseResetLink("javascript://api.papo.test/passwordchange/$token"))
+        assertNull(parseResetLink("api.papo.test/passwordchange/$token"))
+        assertNull(parseResetLink("https://user:senha@api.papo.test/passwordchange/$token"))
+        assertNull(parseResetLink("https://ap i.papo.test/passwordchange/$token"))
     }
 
     @Test
     fun tokenAte256CaracteresEMaisQueIssoNao() {
         val limit = "a".repeat(256)
-        assertEquals(ResetLink(limit, null), parseResetLink(limit, server))
-        assertEquals(ResetLink(limit, null), parseResetLink("https://api.papo.test/passwordchange/$limit", server))
-        assertNull(parseResetLink("a".repeat(257), server))
-        assertNull(parseResetLink("https://api.papo.test/passwordchange/${"a".repeat(257)}", server))
+        assertEquals(ResetLink(limit), parseResetLink(limit))
+        assertEquals(ResetLink(limit), parseResetLink("https://api.papo.test/passwordchange/$limit"))
+        assertNull(parseResetLink("a".repeat(257)))
+        assertNull(parseResetLink("https://api.papo.test/passwordchange/${"a".repeat(257)}"))
     }
 
     @Test
     fun tokenForaDoAlfabetoDeUrlNaoPassa() {
-        assertNull(parseResetLink("abc+def", server))
-        assertNull(parseResetLink("abc=", server))
-        assertNull(parseResetLink("abç", server))
-        assertNull(parseResetLink("https://api.papo.test/passwordchange/abc.def", server))
+        assertNull(parseResetLink("abc+def"))
+        assertNull(parseResetLink("abc="))
+        assertNull(parseResetLink("abç"))
+        assertNull(parseResetLink("https://api.papo.test/passwordchange/abc.def"))
     }
 
     @Test

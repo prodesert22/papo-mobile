@@ -21,11 +21,9 @@ import chat.papo.mobile.resources.password_repeat
 import chat.papo.mobile.resources.password_rules
 import chat.papo.mobile.resources.reset_body
 import chat.papo.mobile.resources.reset_gone
-import chat.papo.mobile.resources.reset_host_mismatch
 import chat.papo.mobile.resources.reset_link
 import chat.papo.mobile.resources.reset_link_invalid
 import chat.papo.mobile.resources.reset_submit
-import chat.papo.mobile.resources.reset_submit_anyway
 import chat.papo.mobile.resources.reset_title
 import chat.papo.mobile.resources.reset_uncertain
 import chat.papo.mobile.ui.components.failureText
@@ -87,7 +85,6 @@ internal fun ResetPasswordStep(state: AddServerState, vm: AddServerViewModel) {
     )
     Spacer(Modifier.height(16.dp))
     val message = when (outcome) {
-        is ResetOutcome.HostDiffers -> stringResource(Res.string.reset_host_mismatch, outcome.linkHost, outcome.serverHost)
         ResetOutcome.Gone -> stringResource(Res.string.reset_gone)
         is ResetOutcome.Failed -> outcome.result.failureText(uncertain = stringResource(Res.string.reset_uncertain))
         ResetOutcome.InvalidLink, is ResetOutcome.Check, null -> null
@@ -97,7 +94,7 @@ internal fun ResetPasswordStep(state: AddServerState, vm: AddServerViewModel) {
         Spacer(Modifier.height(12.dp))
     }
     PrimaryButton(
-        stringResource(if (outcome is ResetOutcome.HostDiffers) Res.string.reset_submit_anyway else Res.string.reset_submit),
+        stringResource(Res.string.reset_submit),
         state.busy,
         enabled = state.resetLink.isNotBlank() && state.newPassword.isNotEmpty() && state.newPasswordRepeat.isNotEmpty(),
         onClick = vm::submitReset,

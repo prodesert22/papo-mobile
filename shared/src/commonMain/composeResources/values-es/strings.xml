@@ -207,9 +207,7 @@
     <string name="reset_body">Pega el enlace de restablecimiento que generó el propietario del servidor para ti y elige la contraseña nueva.</string>
     <string name="reset_link">Enlace de restablecimiento</string>
     <string name="reset_link_invalid">Eso no parece un enlace de restablecimiento.</string>
-    <string name="reset_host_mismatch">El enlace es de %1$s, pero este servidor es %2$s. Continúa solo si confías en quien envió el enlace.</string>
     <string name="reset_submit">Restablecer la contraseña</string>
-    <string name="reset_submit_anyway">Enviar de todos modos</string>
     <string name="reset_gone">Enlace no válido, caducado o ya usado.</string>
     <string name="reset_uncertain">No se pudo confirmar. Intenta entrar con la contraseña nueva antes de pedir otro enlace.</string>
     <string name="reset_done">Contraseña restablecida. Entra con la contraseña nueva.</string>

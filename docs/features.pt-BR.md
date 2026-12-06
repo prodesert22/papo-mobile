@@ -20,9 +20,12 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   aparelho. Sem conexão, a tela mostra o que já sabia e o botão "Tentar de
   novo".
 - Troca de senha pelas configurações da conta, ou redefinição por um link na
-  tela de entrada. O endereço do link costuma ser o do site, não o da API do
-  servidor, então o app mostra os dois e pede confirmação antes de enviar quando
-  eles diferem.
+  tela de entrada (**Redefinir senha com um link**): cole o link que o dono do
+  servidor gerou, ou só o token dele, e escolha a senha nova. O app tira o token
+  do link e o envia só ao servidor em que você está entrando, seja qual for o
+  endereço do link (o servidor monta todo link com o endereço do site dele).
+  Redefinir encerra todas as sessões da conta, então outro celular, ou este,
+  mostra **Sessão encerrada** e pede a senha de novo.
 - Troca rápida que acha qualquer conversa de qualquer uma das suas contas, com
   menções e conversas não lidas primeiro.
 - Configurações em listas com um resumo curto de cada item, como as do próprio
