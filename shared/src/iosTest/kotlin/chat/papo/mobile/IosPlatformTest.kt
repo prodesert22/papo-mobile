@@ -1,5 +1,6 @@
 package chat.papo.mobile
 
+import app.cash.sqldelight.db.QueryResult
 import chat.papo.mobile.core.crypto.toHex
 import chat.papo.mobile.data.db.registry.RegistryDb
 import chat.papo.mobile.platform.AesGcm
@@ -76,7 +77,7 @@ class IosPlatformTest {
         val error = assertFailsWith<IllegalStateException> {
             val driver = factory.open("registry.db", ByteArray(32) { 7 }, RegistryDb.Schema)
             try {
-                driver.execute(null, "SELECT 1", 0)
+                driver.executeQuery(null, "SELECT 1", { cursor -> QueryResult.Value(cursor.next().value) }, 0)
             } finally {
                 driver.close()
             }

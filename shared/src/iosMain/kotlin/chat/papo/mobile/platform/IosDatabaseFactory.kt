@@ -49,7 +49,8 @@ class IosDatabaseFactory(
     fun probe(name: String, key: ByteArray, schema: SqlSchema<QueryResult.Value<Unit>>) {
         val driver = open(name, key, schema)
         try {
-            driver.execute(null, "SELECT count(*) FROM sqlite_master", 0)
+            // O SQLiter só aceita consulta pelo `executeQuery`; o `execute` é para o que não devolve linhas.
+            driver.executeQuery(null, "SELECT count(*) FROM sqlite_master", { cursor -> QueryResult.Value(cursor.next().value) }, 0)
         } finally {
             driver.close()
         }
