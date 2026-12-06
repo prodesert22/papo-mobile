@@ -16,25 +16,25 @@ final class AesGcmTests: XCTestCase {
     private let tag = Data(hex: "76fc6ece0f4e1768cddf8853bb2d551b")
 
     func testOpensTheReferenceVector() {
-        XCTAssertEqual(plaintext, gcm.open(key: key, sealed: nonce + ciphertext + tag, aad: aad))
+        XCTAssertEqual(plaintext, gcm.open(key: key, sealed: nonce + ciphertext + tag, additionalData: aad))
     }
 
     func testSealsWithAFreshNonceInTheCombinedFormat() {
-        let sealed = try XCTUnwrap(gcm.seal(key: key, plaintext: plaintext, aad: aad))
+        let sealed = try XCTUnwrap(gcm.seal(key: key, plaintext: plaintext, additionalData: aad))
         XCTAssertEqual(12 + plaintext.count + 16, sealed.count)
-        XCTAssertEqual(plaintext, gcm.open(key: key, sealed: sealed, aad: aad))
-        let again = try XCTUnwrap(gcm.seal(key: key, plaintext: plaintext, aad: aad))
+        XCTAssertEqual(plaintext, gcm.open(key: key, sealed: sealed, additionalData: aad))
+        let again = try XCTUnwrap(gcm.seal(key: key, plaintext: plaintext, additionalData: aad))
         XCTAssertNotEqual(sealed.prefix(12), again.prefix(12))
     }
 
     func testRefusesTamperingAWrongAadOrAWrongKey() {
         var tampered = nonce + ciphertext + tag
         tampered[20] ^= 0x01
-        XCTAssertNil(gcm.open(key: key, sealed: tampered, aad: aad))
-        XCTAssertNil(gcm.open(key: key, sealed: nonce + ciphertext + tag, aad: Data()))
-        XCTAssertNil(gcm.open(key: Data(count: 32), sealed: nonce + ciphertext + tag, aad: aad))
-        XCTAssertNil(gcm.open(key: Data(count: 16), sealed: nonce + ciphertext + tag, aad: aad))
-        XCTAssertNil(gcm.seal(key: Data(count: 16), plaintext: plaintext, aad: aad))
+        XCTAssertNil(gcm.open(key: key, sealed: tampered, additionalData: aad))
+        XCTAssertNil(gcm.open(key: key, sealed: nonce + ciphertext + tag, additionalData: Data()))
+        XCTAssertNil(gcm.open(key: Data(count: 32), sealed: nonce + ciphertext + tag, additionalData: aad))
+        XCTAssertNil(gcm.open(key: Data(count: 16), sealed: nonce + ciphertext + tag, additionalData: aad))
+        XCTAssertNil(gcm.seal(key: Data(count: 16), plaintext: plaintext, additionalData: aad))
     }
 
     func testKotlinCryptoRoundTripsThroughCryptoKit() {
@@ -42,8 +42,8 @@ final class AesGcmTests: XCTestCase {
         let key = crypto.randomBytes(size: 32)
         let message = Bytes.shared.fromData(data: Data("olá, papo".utf8))
         let associated = Bytes.shared.fromData(data: Data("conta".utf8))
-        let sealed = crypto.seal(key: key, plaintext: message, aad: associated)
-        XCTAssertEqual(Data("olá, papo".utf8), Bytes.shared.toData(bytes: crypto.open(key: key, sealed: sealed, aad: associated)))
+        let sealed = crypto.seal(key: key, plaintext: message, aad_: associated)
+        XCTAssertEqual(Data("olá, papo".utf8), Bytes.shared.toData(bytes: crypto.open(key: key, sealed: sealed, aad_: associated)))
     }
 }
 

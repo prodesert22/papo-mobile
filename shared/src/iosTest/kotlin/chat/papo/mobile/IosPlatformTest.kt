@@ -85,8 +85,8 @@ class IosPlatformTest {
     }
 
     private object NoAesGcm : AesGcm {
-        override fun seal(key: NSData, plaintext: NSData, aad: NSData): NSData? = null
+        override fun seal(key: NSData, plaintext: NSData, additionalData: NSData): NSData? = null
 
-        override fun open(key: NSData, sealed: NSData, aad: NSData): NSData? = null
+        override fun open(key: NSData, sealed: NSData, additionalData: NSData): NSData? = null
     }
 }

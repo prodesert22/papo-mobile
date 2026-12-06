@@ -20,9 +20,9 @@ import platform.Security.kSecRandomDefault
  * O formato é o `combined` do CryptoKit, o mesmo do [JcaCrypto] do Android: `nonce (12) | cifrado | tag (16)`.
  */
 interface AesGcm {
-    fun seal(key: NSData, plaintext: NSData, aad: NSData): NSData?
+    fun seal(key: NSData, plaintext: NSData, additionalData: NSData): NSData?
 
-    fun open(key: NSData, sealed: NSData, aad: NSData): NSData?
+    fun open(key: NSData, sealed: NSData, additionalData: NSData): NSData?
 }
 
 /** As primitivas do app no iOS: aleatórios do `Security`, HMAC do CommonCrypto e AES-GCM do [AesGcm]. */

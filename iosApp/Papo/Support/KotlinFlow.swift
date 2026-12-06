@@ -7,7 +7,7 @@ import Shared
 @MainActor
 final class FlowValue<T>: ObservableObject {
     @Published private(set) var value: T
-    private var subscription: Subscription?
+    private var subscription: FlowSubscription?
 
     init(_ flow: Kotlinx_coroutines_coreStateFlow, _ convert: @escaping (Any?) -> T) {
         value = convert(flow.value)
