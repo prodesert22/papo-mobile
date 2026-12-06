@@ -119,6 +119,15 @@ jobs:
           path: build/Papo-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+      - name: Keep the Objective-C header of the Kotlin framework
+        # What Swift sees of the shared code; useful to check names without a Mac.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shared-header
+          path: shared/build/xcode-frameworks/Debug/*/Shared.framework/Headers/Shared.h
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v7
