@@ -19,7 +19,7 @@ final class AesGcmTests: XCTestCase {
         XCTAssertEqual(plaintext, gcm.open(key: key, sealed: nonce + ciphertext + tag, additionalData: aad))
     }
 
-    func testSealsWithAFreshNonceInTheCombinedFormat() {
+    func testSealsWithAFreshNonceInTheCombinedFormat() throws {
         let sealed = try XCTUnwrap(gcm.seal(key: key, plaintext: plaintext, additionalData: aad))
         XCTAssertEqual(12 + plaintext.count + 16, sealed.count)
         XCTAssertEqual(plaintext, gcm.open(key: key, sealed: sealed, additionalData: aad))
