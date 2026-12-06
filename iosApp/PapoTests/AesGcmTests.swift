@@ -42,8 +42,8 @@ final class AesGcmTests: XCTestCase {
         let key = crypto.randomBytes(size: 32)
         let message = Bytes.shared.fromData(data: Data("olá, papo".utf8))
         let associated = Bytes.shared.fromData(data: Data("conta".utf8))
-        let sealed = crypto.seal(key: key, plaintext: message, aad_: associated)
-        XCTAssertEqual(Data("olá, papo".utf8), Bytes.shared.toData(bytes: crypto.open(key: key, sealed: sealed, aad_: associated)))
+        let sealed = crypto.seal(key: key, plaintext: message, aad: associated)
+        XCTAssertEqual(Data("olá, papo".utf8), Bytes.shared.toData(bytes: crypto.open(key: key, sealed: sealed, aad: associated)))
     }
 }
 

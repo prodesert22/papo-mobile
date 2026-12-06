@@ -11,11 +11,11 @@ func errorText(_ error: UiError) -> String {
         return L("error_dm_blocked")
     case let url as UiErrorUrl:
         switch url.problem {
-        case ServerUrlProblem.empty: return L("error_url_empty")
-        case ServerUrlProblem.scheme: return L("error_url_scheme")
-        case ServerUrlProblem.host: return L("error_url_host")
-        case ServerUrlProblem.port: return L("error_url_port")
-        case ServerUrlProblem.credentials: return L("error_url_credentials")
+        case ServerUrl.Problem.empty: return L("error_url_empty")
+        case ServerUrl.Problem.scheme: return L("error_url_scheme")
+        case ServerUrl.Problem.host: return L("error_url_host")
+        case ServerUrl.Problem.port: return L("error_url_port")
+        case ServerUrl.Problem.credentials: return L("error_url_credentials")
         default: return L("error_url_path")
         }
     default:
