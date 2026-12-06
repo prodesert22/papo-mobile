@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.resources.Res
 import chat.papo.mobile.resources.action_close
 import chat.papo.mobile.resources.theme_color_brightness
@@ -76,6 +75,7 @@ import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.github.skydoves.colorpicker.compose.rememberColorPickerController
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
+import chat.papo.mobile.ui.components.LocalPlatformUi
 
 private const val Opaque = 0xFF000000.toInt()
 private const val CommitDelayMillis = 400L
@@ -131,7 +131,7 @@ internal fun ColorEditorDialog(
         commit(argb)
     }
 
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = ::close, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // O safeDrawing inclui o teclado: a área rolável encolhe e o campo de texto continua à vista.
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {

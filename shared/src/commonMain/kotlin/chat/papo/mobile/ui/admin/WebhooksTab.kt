@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.papo.mobile.account.AccountSession
@@ -118,6 +117,7 @@ import chat.papo.mobile.resources.webhook_secret_url
 import chat.papo.mobile.resources.webhooks_load_failed
 import chat.papo.mobile.resources.webhooks_new
 import chat.papo.mobile.resources.webhooks_no_channels
+import chat.papo.mobile.ui.components.LocalIoDispatcher
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.WebhookAvatar
 import chat.papo.mobile.ui.profile.text
@@ -138,8 +138,9 @@ private val AvatarSize = 40.dp
 @Composable
 internal fun WebhooksTab(session: AccountSession) {
     val reducer = LocalPlatformUi.current.imageReducer
+    val io = LocalIoDispatcher.current
     // A sessão entra na chave: o que se faz numa sessão nunca passa para outra conta.
-    val viewModel = viewModel(key = "admin-webhooks/${session.accountId}/${session.hashCode()}") { WebhooksViewModel(session, reducer) }
+    val viewModel = viewModel(key = "admin-webhooks/${session.accountId}/${session.hashCode()}") { WebhooksViewModel(session, reducer, io) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
@@ -278,7 +279,7 @@ private fun NewWebhookDialog(viewModel: WebhooksViewModel, form: NewWebhookForm,
     AlertDialog(
         onDismissRequest = viewModel::closeForm,
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        properties = DialogProperties(decorFitsSystemWindows = false),
+        properties = LocalPlatformUi.current.edgeToEdgeDialog(),
         title = { Text(stringResource(Res.string.webhook_form_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -345,7 +346,7 @@ private fun EditWebhookDialog(session: AccountSession, viewModel: WebhooksViewMo
     AlertDialog(
         onDismissRequest = viewModel::closeEdit,
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        properties = DialogProperties(decorFitsSystemWindows = false),
+        properties = LocalPlatformUi.current.edgeToEdgeDialog(),
         title = { Text(stringResource(Res.string.webhook_edit_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -448,7 +449,7 @@ private fun SecretDialog(created: CreatedWebhookDto, url: String, onDismiss: () 
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        properties = DialogProperties(dismissOnClickOutside = false, decorFitsSystemWindows = false),
+        properties = LocalPlatformUi.current.edgeToEdgeDialog(dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.webhook_secret_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

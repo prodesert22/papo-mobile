@@ -34,7 +34,6 @@ import chat.papo.mobile.ui.components.UiError
 import chat.papo.mobile.ui.components.toUiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,7 +128,7 @@ class EditProfileViewModel(
     private val session: AccountSession,
     private val reducer: ImageReducer,
     /** Onde o arquivo escolhido é lido: o provedor do sistema bloqueia a thread. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher,
 ) : ViewModel() {
     private val me = session.userId
     private val _state = MutableStateFlow(EditProfileState())

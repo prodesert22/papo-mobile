@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.papo.mobile.account.AccountSession
@@ -98,6 +97,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import org.jetbrains.compose.resources.stringResource
+import chat.papo.mobile.ui.components.LocalPlatformUi
 
 /**
  * A aba [chat.papo.mobile.admin.AdminArea.Audit]: o registro do servidor, do mais novo ao mais antigo, com filtros e a página
@@ -199,7 +199,7 @@ private fun AuditFilterDialog(viewModel: AuditViewModel, draft: AuditFilter, use
     AlertDialog(
         onDismissRequest = viewModel::closeFilters,
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        properties = DialogProperties(decorFitsSystemWindows = false),
+        properties = LocalPlatformUi.current.edgeToEdgeDialog(),
         title = { Text(stringResource(Res.string.audit_filter_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

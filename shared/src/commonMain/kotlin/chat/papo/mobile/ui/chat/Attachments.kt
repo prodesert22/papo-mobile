@@ -1,5 +1,10 @@
 package chat.papo.mobile.ui.chat
 
+import chat.papo.mobile.media.isSvg
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import chat.papo.mobile.media.ImageTurn
 import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.ui.components.AutoDownloadPlaceholder
 import chat.papo.mobile.ui.components.rememberAutoDownloadGate
@@ -218,13 +223,27 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
         null
     }
     val image = original ?: thumbnail
+    // Foto de retrato cuja miniatura o servidor não endireitou (gerada antes de papo-backend#55): a lista a gira aqui.
+    val turn by produceState<ImageTurn?>(null, attachment.id, revealed && gate.open) {
+        // Só com o download automático de fotos na rede de agora: com ele fechado, nada novo é baixado só para girar.
+        if (!revealed || !gate.open) return@produceState
+        value = try {
+            session.thumbnailTurn(messageId, attachment)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // sem saber, a miniatura fica como veio
+        }
+    }
+    val shownTurn = turn.takeIf { original == null }
+    val shownRatio = if (shownTurn?.swapsSides == true) 1f / ratio else ratio
     val isGif = thumbnailMayAnimate == true || ((thumbnail != null || blocked) && attachment.mimeType.equals("image/gif", ignoreCase = true))
     // A proporção vem dos metadados: a caixa já nasce do tamanho certo e a lista não pula ao carregar.
     Box(
         Modifier
             .widthIn(max = 280.dp)
             .heightIn(max = 320.dp)
-            .aspectRatio(ratio)
+            .aspectRatio(shownRatio)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable {
@@ -246,7 +265,7 @@ internal fun ImageAttachment(session: AccountSession, messageId: String, attachm
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            image != null -> Image(image.rememberedPainter(), attachment.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            image != null -> TurnedImage(image, shownTurn, attachment.displayName)
             blocked -> AutoDownloadPlaceholder(attachment.sizeBytes)
             // Conferindo se já está no aparelho: o quadro fica vazio por um instante.
             thumbnailLoad == null && thumbnailCached == null -> Unit
@@ -300,7 +319,7 @@ private fun OriginalImageAttachment(session: AccountSession, messageId: String, 
         value = try {
             session.media.get(attachmentOriginalKey(attachment.id)) {
                 session.guardGone(messageId, attachment.id) { session.api.attachment(attachment.id) }
-            }?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = true) }?.let { OriginalLoad.Ready(it) } ?: OriginalLoad.Failed
+            }?.let { platform.decodeImage(it, THUMBNAIL_PX, animate = true, svg = isSvg(attachment)) }?.let { OriginalLoad.Ready(it) } ?: OriginalLoad.Failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -414,6 +433,30 @@ internal fun FileAttachment(session: AccountSession, attachment: AttachmentDto) 
  * as fareja como vídeo, ver [isAudioAttachment]) e que a moderação não bloqueou.
  */
 internal fun isSavableVideo(attachment: AttachmentDto): Boolean =
-    attachment.mimeType.substringBefore(';').trim().lowercase().startsWith("video/") &&
+    attachment.isVideo &&
         !isAudioAttachment(attachment.mimeType, attachment.displayName) &&
         moderationView(attachment.moderationStatus) != ModerationView.Blocked
+
+/**
+ * [image] preenchendo a caixa, girada (e espelhada) por [turn]: com os lados trocados ela é medida com a largura e a altura da
+ * caixa invertidas e então girada para dentro dela. Sem [turn], como sempre.
+ */
+@Composable
+private fun TurnedImage(image: PlatformImage, turn: ImageTurn?, description: String) {
+    if (turn == null) {
+        Image(image.rememberedPainter(), description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val size = if (turn.swapsSides) Modifier.requiredSize(maxHeight, maxWidth) else Modifier.fillMaxSize()
+        Image(
+            image.rememberedPainter(),
+            description,
+            size.graphicsLayer {
+                rotationZ = turn.degrees.toFloat()
+                if (turn.mirror) scaleX = -1f
+            },
+            contentScale = ContentScale.Crop,
+        )
+    }
+}

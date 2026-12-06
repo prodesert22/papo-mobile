@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui
 
+import chat.papo.mobile.ui.settings.KlipyKeyScreen
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -51,6 +52,7 @@ import chat.papo.mobile.account.Account
 import chat.papo.mobile.admin.AdminArea
 import chat.papo.mobile.chat.Channel
 import chat.papo.mobile.chat.Dm
+import chat.papo.mobile.chat.KlipyClient
 import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.NotificationOpenRequests
 import chat.papo.mobile.chat.NotificationPermissionPrompt
@@ -72,6 +74,9 @@ import chat.papo.mobile.ui.call.CallBar
 import chat.papo.mobile.ui.call.CallScreen
 import chat.papo.mobile.ui.call.PipOverlay
 import chat.papo.mobile.ui.call.joinedVoiceChannel
+import chat.papo.mobile.ui.chat.LocalAppChatBackground
+import chat.papo.mobile.ui.chat.messageDisplayOf
+import chat.papo.mobile.ui.chat.LocalMessageDisplay
 import chat.papo.mobile.ui.chat.ChannelListPane
 import chat.papo.mobile.ui.chat.ChatScreen
 import chat.papo.mobile.ui.chat.ChatViewModel
@@ -80,12 +85,14 @@ import chat.papo.mobile.ui.chat.EmbedEditorViewModel
 import chat.papo.mobile.ui.chat.MessageTarget
 import chat.papo.mobile.ui.chat.LocalCameraInCall
 import chat.papo.mobile.ui.chat.LocalVoiceRecording
+import chat.papo.mobile.ui.components.LocalIoDispatcher
 import chat.papo.mobile.ui.components.AudioBar
 import chat.papo.mobile.ui.components.ExternalUriHandler
 import chat.papo.mobile.ui.components.LocalAudioPlayback
 import chat.papo.mobile.ui.components.LocalAutoDownload
 import chat.papo.mobile.ui.components.LocalDoubleTap
 import chat.papo.mobile.ui.components.LocalNotificationPermission
+import chat.papo.mobile.ui.settings.AccountPrefsScreen
 import chat.papo.mobile.ui.settings.DoubleTapScreen
 import chat.papo.mobile.ui.settings.LocalAppLanguage
 import chat.papo.mobile.ui.components.LocalPlatformUi
@@ -167,6 +174,10 @@ private data object AppearanceRoute
 @Serializable
 private data class ServerThemeRoute(val accountId: String)
 
+/** As preferências que o servidor guarda da conta [accountId]: tema, notificações e mensagens. */
+@Serializable
+private data class AccountPrefsRoute(val accountId: String)
+
 /** Bloqueio, capturas de tela e conteúdo das notificações. */
 @Serializable
 private data object SecurityRoute
@@ -182,6 +193,10 @@ private data object DeviceDataRoute
 /** O que o toque duplo numa mensagem faz. */
 @Serializable
 private data object DoubleTapRoute
+
+/** A chave da KLIPY da própria pessoa, para os GIFs e figurinhas. */
+@Serializable
+private data object KlipyKeyRoute
 
 /** Apelido e cor da conta [accountId] neste aparelho. */
 @Serializable
@@ -287,6 +302,7 @@ fun PapoApp(graph: AppGraph, platformUi: PlatformUi) {
         LocalUriHandler provides uriHandler,
         LocalAutoDownload provides graph.autoDownload,
         LocalDoubleTap provides graph.doubleTap,
+        LocalIoDispatcher provides graph.ioDispatcher,
     ) {
       // ---- 0.9.0 · trilha B: tema global ----
       val globalTheme by graph.theme.spec.collectAsStateWithLifecycle()
@@ -350,6 +366,8 @@ private fun Unlocked(
     // A conversa de cada conta e o painel dela ficam acima da navegação: o perfil ou a busca por cima da tela principal
     // não os perdem, e girar o aparelho os guarda.
     val panel = rememberConversationPanelState()
+    // Há uma chave da KLIPY (a da compilação ou a da pessoa): as abas de GIFs e figurinhas aparecem assim que ela é salva.
+    val klipyOn by graph.klipy.available.collectAsStateWithLifecycle()
 
     if (!loaded) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
@@ -468,7 +486,7 @@ private fun Unlocked(
                     },
                     chat = { chat, active ->
                         if (selected != null && selectedSession != null) {
-                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares)
+                            ParkedChatContent(session, selected.id, selectedSession, chat, active, chatStores, panel, navController, openChat, graph.shares, graph.klipy.takeIf { klipyOn })
                         }
                     },
                 )
@@ -517,9 +535,10 @@ private fun Unlocked(
                 LaunchedEffect(Unit) { navController.popBackStack(HomeRoute, inclusive = false) }
             } else {
                 val reducer = LocalPlatformUi.current.imageReducer
+                val io = LocalIoDispatcher.current
                 // A sessão entra na chave: o que se edita numa sessão nunca vai para outra.
                 val vm = viewModel(key = "edit-profile/${route.accountId}/${accountSession.hashCode()}") {
-                    EditProfileViewModel(accountSession, reducer)
+                    EditProfileViewModel(accountSession, reducer, io)
                 }
                 EditProfileScreen(accountSession, vm, onBack = { navController.popBackStack() })
             }
@@ -565,6 +584,7 @@ private fun Unlocked(
                 background = graph.background,
                 accountId = accountId,
                 page = if (route.serverTab) SettingsPage.Server else SettingsPage.App,
+                klipy = graph.klipy,
                 nav = SettingsNavigation(
                     back = { navController.popBackStack() },
                     appearance = { navController.navigate(AppearanceRoute) },
@@ -572,11 +592,13 @@ private fun Unlocked(
                     backgroundNotifications = { navController.navigate(BackgroundNotificationsRoute) },
                     deviceData = { navController.navigate(DeviceDataRoute) },
                     doubleTap = { navController.navigate(DoubleTapRoute) },
+                    gifs = { navController.navigate(KlipyKeyRoute) },
                     updates = { navController.navigate(UpdatesRoute) },
                     about = { navController.navigate(AboutRoute) },
                     editProfile = { navController.navigate(EditProfileRoute(it)) },
                     accountLocal = { navController.navigate(AccountLocalRoute(it)) },
                     serverTheme = { navController.navigate(ServerThemeRoute(it)) },
+                    accountPrefs = { navController.navigate(AccountPrefsRoute(it)) },
                     notifications = { navController.navigate(NotificationsRoute(it)) },
                     blocked = { navController.navigate(BlockedRoute(it)) },
                     password = { navController.navigate(PasswordRoute(it)) },
@@ -606,6 +628,9 @@ private fun Unlocked(
         }
         composable<DoubleTapRoute> {
             DoubleTapScreen(graph.doubleTap, session, onBack = { navController.popBackStack() })
+        }
+        composable<KlipyKeyRoute> {
+            session.klipyKey?.let { store -> KlipyKeyScreen(store, graph.klipy, onBack = { navController.popBackStack() }) }
         }
         composable<AccountLocalRoute> { entry ->
             val route = entry.toRoute<AccountLocalRoute>()
@@ -650,11 +675,15 @@ private fun Unlocked(
 
         // ---- 0.9.0 · trilha B: tema (só a trilha B muda estes blocos) ----
         composable<AppearanceRoute> {
-            AppearanceScreen(graph.theme, onBack = { navController.popBackStack() })
+            AppearanceScreen(graph.theme, session.chatBackground, onBack = { navController.popBackStack() })
         }
         composable<ServerThemeRoute> { entry ->
             val route = entry.toRoute<ServerThemeRoute>()
             ServerThemeScreen(session, route.accountId, graph.theme, onBack = { navController.popBackStack() })
+        }
+        composable<AccountPrefsRoute> { entry ->
+            val route = entry.toRoute<AccountPrefsRoute>()
+            AccountPrefsScreen(session, route.accountId, onBack = { navController.popBackStack() })
         }
         // ---- fim da trilha B ----
 
@@ -975,6 +1004,7 @@ private fun ParkedChatContent(
     navController: NavHostController,
     openChat: (accountId: String, chat: ParkedChat) -> Unit,
     shares: ShareRequests,
+    klipy: KlipyClient?,
 ) {
     val storeKey = ParkedChatStores.keyOf(accountId, chat, accountSession)
     key(storeKey) {
@@ -999,7 +1029,11 @@ private fun ParkedChatContent(
         // A gaveta fica dentro da conversa: o voltar do sistema a fecha antes de fechar o painel.
         val members = rememberDrawerState(DrawerValue.Closed)
         val membersScope = rememberCoroutineScope()
+        // Como as mensagens desta conta aparecem: o que o servidor guarda das preferências dela.
+        val accountConfig by accountSession.settings.config.collectAsStateWithLifecycle()
+        val display = remember(accountConfig.display) { messageDisplayOf(accountConfig.display) }
         MembersDrawer(session = accountSession, channelId = chat.channelId, state = members, onOpenProfile = openProfile) {
+          CompositionLocalProvider(LocalMessageDisplay provides display, LocalAppChatBackground provides session.chatBackground.state) {
             ChatScreen(
                 session = accountSession,
                 viewModel = vm,
@@ -1026,8 +1060,10 @@ private fun ParkedChatContent(
                 onOpenMembers = { membersScope.launch { members.open() } },
                 onOpenChannelSettings = { navController.navigate(ChannelSettingsRoute(accountId, chat.channelId)) },
                 onOpenEmbedEditor = { navController.navigate(EmbedEditorRoute(accountId, chat.channelId, storeKey)) },
+                klipy = klipy,
                 active = active,
             )
+          }
         }
     }
 }

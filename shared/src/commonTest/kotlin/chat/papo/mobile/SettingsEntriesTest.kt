@@ -81,6 +81,7 @@ class SettingsEntriesTest {
                 ServerEntry.Profile,
                 ServerEntry.AccountLocal,
                 ServerEntry.ServerTheme,
+                ServerEntry.AccountPrefs,
                 ServerEntry.Notifications,
                 ServerEntry.Blocked,
                 ServerEntry.Password,
@@ -108,6 +109,7 @@ class SettingsEntriesTest {
                 ServerEntry.Profile,
                 ServerEntry.AccountLocal,
                 ServerEntry.ServerTheme,
+                ServerEntry.AccountPrefs,
                 ServerEntry.Notifications,
                 ServerEntry.Blocked,
                 ServerEntry.Password,
@@ -171,5 +173,11 @@ class SettingsEntriesTest {
             listOf(ServerEntry.AccountLocal, ServerEntry.ServerInfo, ServerEntry.Delete),
             serverEntries(hasSession = false, expired = true, signedOut = true),
         )
+    }
+
+    @Test
+    fun comABuscaDeGifsAAbaDoAplicativoTemAChaveDaKlipyDepoisDoToqueDuplo() {
+        val entries = appEntries(systemSettings = false, gifs = true)
+        assertEquals(AppEntry.Gifs, entries[entries.indexOf(AppEntry.DoubleTap) + 1])
     }
 }

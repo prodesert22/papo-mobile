@@ -50,7 +50,6 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import chat.papo.mobile.ui.components.formatBytes
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.account.ServerUrl
 import chat.papo.mobile.chat.Message
@@ -260,7 +259,7 @@ internal fun VideoViewer(
     }
     // Tela cheia de verdade: sem a largura padrão do diálogo e sem deixar a janela ao redor das barras do sistema. A
     // barra de título abaixo já respeita os recuos, então nada importante fica sob elas.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         // As barras ficam escondidas enquanto o visualizador está aberto, com o player ou com o painel de falha no lugar dele.
         platform.HideSystemBars()
         Box(Modifier.fillMaxSize().background(Color.Black)) {

@@ -74,7 +74,7 @@ fun filterSwitchEntries(entries: List<SwitchEntry>, query: String): List<SwitchE
     val byName = searchByName(query, entries) { listOfNotNull(it.name, it.username) }
     if (byName.size == entries.size) return byName
     val matched = byName.toHashSet()
-    return byName + searchByName(query, entries.filter { it !in matched }) { listOf(it.accountLabel) }
+    return byName + searchByName(query, entries.filter { it !in matched }, fuzzy = false) { listOf(it.accountLabel) }
 }
 
 private class RankedEntry(val entry: SwitchEntry, val nameKey: String)

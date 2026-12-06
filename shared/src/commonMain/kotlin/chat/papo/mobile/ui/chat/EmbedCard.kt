@@ -313,9 +313,9 @@ internal fun EmbedPreviewCard(
 
 /**
  * Cartão de um embed de GIF (Tenor, GIPHY, KLIPY): a imagem animada em laço e sem som, do tamanho que o servidor deu
- * (até [GifCardMaxWidth]), com o provedor e o título embaixo. Tocar na imagem, depois que ela chegou, a abre no visualizador
- * ([onOpenImage]); o provedor e o título, na cor de link, abrem a página do GIF no navegador. Com as animações do sistema
- * removidas a imagem fica no primeiro quadro.
+ * (até [GifCardMaxWidth]), sozinha, como no Discord: sem o nome do provedor nem o título, que fica só como descrição para
+ * quem usa leitor de tela. Tocar na imagem, depois que ela chegou, a abre no visualizador ([onOpenImage]). Com as animações do
+ * sistema removidas a imagem fica no primeiro quadro.
  */
 @Composable
 private fun GifEmbedCard(session: AccountSession, embed: EmbedDto, onOpenImage: (EmbedDto) -> Unit) {
@@ -325,56 +325,28 @@ private fun GifEmbedCard(session: AccountSession, embed: EmbedDto, onOpenImage: 
     val blocked = !gate.open && cached == false
     val image = if (gate.open || cached == true) rememberEmbedImage(session, embed) else null
     val downloadLabel = stringResource(Res.string.media_tap_to_download)
-    val uriHandler = LocalUriHandler.current
-    val link = safeLink(embed.url)
     val aspect = embedMediaAspect(embed) ?: image?.let { aspectOrNull(it.width, it.height) } ?: PLACEHOLDER_ASPECT
     val openImageLabel = stringResource(Res.string.embed_image_open)
-    val openLinkLabel = stringResource(Res.string.embed_open_link)
-    val provider = (embed.provider ?: embed.siteName)?.takeIf { it.isNotBlank() }
     val title = embed.title?.takeIf { it.isNotBlank() }
-    Column(
+    Box(
         // A largura sai da proporção para a caixa caber na altura máxima: um GIF alto fica estreito, não esticado.
         Modifier
             .width(minOf(GifCardMaxWidth, MediaMaxHeight * aspect))
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .aspectRatio(aspect)
+            // O fundo só marca o lugar enquanto a imagem não chega: uma figurinha tem fundo transparente.
+            .then(if (image == null) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier)
+            .then(
+                when {
+                    image != null -> Modifier.clickable(onClickLabel = openImageLabel, role = Role.Button) { onOpenImage(embed) }
+                    blocked -> Modifier.clickable(onClickLabel = downloadLabel, role = Role.Button, onClick = gate.request)
+                    else -> Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(aspect)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(
-                    when {
-                        image != null -> Modifier.clickable(onClickLabel = openImageLabel, role = Role.Button) { onOpenImage(embed) }
-                        blocked -> Modifier.clickable(onClickLabel = downloadLabel, role = Role.Button, onClick = gate.request)
-                        else -> Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            image?.let { Image(it.rememberedPainter(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            if (image == null && blocked) AutoDownloadPlaceholder(sizeBytes = null)
-        }
-        if (provider != null || title != null) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (link != null) Modifier.clickable(onClickLabel = openLinkLabel, role = Role.Button) { openInBrowser(uriHandler, link) } else Modifier)
-                    .padding(horizontal = CardPadding, vertical = 6.dp),
-            ) {
-                provider?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                title?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (link != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        image?.let { Image(it.rememberedPainter(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        if (image == null && blocked) AutoDownloadPlaceholder(sizeBytes = null)
     }
 }
 

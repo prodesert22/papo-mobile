@@ -171,7 +171,8 @@ class MentionSearchTest {
         assertEquals(listOf("a"), suggest("lum", users))
         assertEquals(listOf("a"), suggest("LUMOR", users))
         assertEquals(listOf("a"), suggest("lu m", users)) // com o espaço, o mesmo resultado
-        assertEquals(emptyList(), suggest("lmo", users)) // as letras têm de ficar juntas
+        assertEquals(listOf("a"), suggest("lmo", users)) // por último, as letras na ordem com buracos
+        assertEquals(emptyList(), suggest("lm", users)) // com menos de 3 letras, só juntas
     }
 
     @Test

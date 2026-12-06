@@ -97,6 +97,7 @@ import chat.papo.mobile.chat.User
 import chat.papo.mobile.chat.hidesDestination
 import chat.papo.mobile.chat.previewName
 import chat.papo.mobile.chat.previewPieces
+import chat.papo.mobile.chat.isOnlyGifLink
 import chat.papo.mobile.chat.previewsHiddenLink
 import chat.papo.mobile.core.formatTime
 import chat.papo.mobile.data.api.AttachmentDto
@@ -523,6 +524,7 @@ internal fun MessageItem(
         else -> Color.Transparent
     }
 
+    val display = LocalMessageDisplay.current
     SwipeToReply(onReply = { onReply?.invoke() }, modifier = Modifier.fillMaxWidth(), enabled = onReply != null) {
         Row(
             Modifier
@@ -537,14 +539,17 @@ internal fun MessageItem(
                         onDoubleTap?.let { tap -> doubleTapLabel?.let { CustomAccessibilityAction(it) { tap(); true } } },
                     )
                 }
-                .padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 8.dp, bottom = 1.dp),
+                .padding(start = 12.dp, end = 12.dp, top = if (compact) display.followTop else display.groupTop, bottom = 1.dp),
         ) {
-            Box(Modifier.width(40.dp)) {
-                if (!compact) {
-                    AuthorAvatar(session, author, message.webhookId, message.externalAuthor?.avatarUrl, authorName, openAvatar, size = 40.dp)
+            // Sem as fotos (preferência da conta), o texto começa na margem.
+            if (display.showAvatars) {
+                Box(Modifier.width(40.dp)) {
+                    if (!compact) {
+                        AuthorAvatar(session, author, message.webhookId, message.externalAuthor?.avatarUrl, authorName, openAvatar, size = 40.dp)
+                    }
                 }
+                Spacer(Modifier.width(10.dp))
             }
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 if (message.replyTo != null) {
                     ReplyPreview(session, repliedTo, replyMissing, repliedTo?.authorId?.let { users[it] }, users, emojiIds, onOpenReply, onLongPress)
@@ -565,16 +570,20 @@ internal fun MessageItem(
                             Spacer(Modifier.width(6.dp))
                             AppBadge()
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            message.createdAt?.formatTime().orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (display.showTimestamps) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                message.createdAt?.formatTime().orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 val revealedText = spoilers.textOf(message.id, message.content)
-                if (message.content.isNotEmpty()) {
+                // Uma mensagem que é só o endereço de um GIF mostra só o GIF.
+                val onlyGif = remember(message.content, message.embeds) { isOnlyGifLink(message.content, message.embeds) }
+                if (message.content.isNotEmpty() && !onlyGif) {
                     MessageBodyText(
                         session, message.content, users, emojiIds, unicodeEmojis, highlightEveryone,
                         revealed = revealedText, onReveal = { spoilers.revealText(message.id, message.content, it) },
@@ -668,7 +677,9 @@ fun MessageBodyText(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val spoilerTint = onSurface.copy(alpha = SPOILER_TINT_ALPHA)
     val spoilerBar = onSurface.copy(alpha = SPOILER_BAR_ALPHA)
-    val style = MaterialTheme.typography.bodyLarge
+    val scale = LocalMessageDisplay.current.textScale
+    val base = MaterialTheme.typography.bodyLarge
+    val style = if (scale == 1f) base else base.copy(fontSize = base.fontSize * scale, lineHeight = base.lineHeight * scale)
     val lists = rememberListMetrics(style)
     // Só mensagem com `:` depende da lista de emojis do servidor: as outras não refazem
     // o Markdown cada vez que a lista muda (ela chega aos poucos na primeira leitura).
@@ -693,7 +704,7 @@ fun MessageBodyText(
     val jumbo = remember(content, relevantIds, unicodeEmojis) {
         EmojiText.isEmojiOnly(content, relevantIds, unicodeEmojis)
     }
-    val bodyStyle = if (jumbo) style.copy(fontSize = 34.sp, lineHeight = 44.sp) else style
+    val bodyStyle = if (jumbo) style.copy(fontSize = 34.sp * scale, lineHeight = 44.sp * scale) else style
     val inlineContent = if (text.hasImages) emojiContent(session, text.emojiIds, if (jumbo) EMOJI_JUMBO_PX else EMOJI_TEXT_PX) else emptyMap()
     val single = text.parts.singleOrNull()
     if (single is MessagePart.Text) {

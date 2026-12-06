@@ -63,5 +63,7 @@ fun ServerThemeScreen(session: AppSession, accountId: String, appTheme: AppTheme
                 ThemePreview(global, systemDark = isSystemInDarkTheme())
             }
         }
+        // O fundo das conversas é desta conta, com o tema do app ou com o próprio.
+        sessions[accountId]?.chatBackground?.let { ChatBackgroundSection(it) }
     }
 }

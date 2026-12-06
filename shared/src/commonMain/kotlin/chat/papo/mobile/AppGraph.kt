@@ -1,8 +1,11 @@
 package chat.papo.mobile
 
+import chat.papo.mobile.chat.KlipyKeyStore
 import chat.papo.mobile.chat.DoubleTapSettings
 import chat.papo.mobile.core.BuildInfo
 import app.cash.sqldelight.db.SqlDriver
+import chat.papo.mobile.account.asRows
+import chat.papo.mobile.account.ChatBackgroundStore
 import chat.papo.mobile.account.AccountManager
 import chat.papo.mobile.account.AccountResources
 import chat.papo.mobile.account.AccountStore
@@ -18,6 +21,7 @@ import chat.papo.mobile.chat.BatteryExemption
 import chat.papo.mobile.chat.COUNT_MARK
 import chat.papo.mobile.chat.CountedLabel
 import chat.papo.mobile.chat.ExternalAvatarClient
+import chat.papo.mobile.chat.KlipyClient
 import chat.papo.mobile.chat.NAME_MARK
 import chat.papo.mobile.chat.NotificationAction
 import chat.papo.mobile.chat.NotificationAccountIndex
@@ -115,7 +119,9 @@ import chat.papo.mobile.voice.CallNoticeTexts
 import chat.papo.mobile.voice.CallPresentation
 import chat.papo.mobile.voice.VoiceEngineFactory
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -257,7 +263,20 @@ class AppSession internal constructor(
     val audio: AudioPlayback? = null,
     /** A gravação de mensagens de voz (uma por vez no app); null sem gravador na plataforma. */
     val voiceRecording: VoiceRecording? = null,
+    /** Onde o registro é lido e gravado; o padrão serve aos testes. */
+    io: CoroutineDispatcher = Dispatchers.Default,
+    /** O cliente da KLIPY do app, que recebe a chave da pessoa enquanto esta sessão está aberta; null nos testes. */
+    klipy: KlipyClient? = null,
 ) : UnlockedSession {
+    /**
+     * O fundo das conversas do app inteiro, no registro cifrado (tabela `app_setting`): vale nas contas que não têm o seu (ver
+     * [chat.papo.mobile.account.AccountSession.chatBackground]).
+     */
+    val chatBackground = ChatBackgroundStore(RegistryDb(registry).settingQueries.asRows(), scope, io)
+
+    /** A chave da KLIPY da própria pessoa, no registro cifrado (ver [KlipyKeyStore]); null sem o cliente. */
+    val klipyKey: KlipyKeyStore? = klipy?.let { KlipyKeyStore(RegistryDb(registry).settingQueries.asRows(), it, scope, io) }
+
     /** Em chamada o app não bloqueia sozinho nem desliga o tempo real. */
     override val busy: StateFlow<Boolean> get() = calls.active
 
@@ -271,6 +290,12 @@ class AppSession internal constructor(
         voiceRecording?.discard()
         audio?.stop()
         accounts.sessionMap.value.values.forEach { it.chat.setViewing(null) }
+        // A chave da KLIPY da pessoa só serve para a tela (o serviço não busca GIFs): sai da memória até o desbloqueio.
+        klipyKey?.forget()
+    }
+
+    override suspend fun onUnlocked() {
+        klipyKey?.reload()
     }
 
     override suspend fun close() {
@@ -289,6 +314,7 @@ class AppSession internal constructor(
         // Antes de fechar os bancos: uma mensagem mandada instantes antes do bloqueio ainda espera a gravação, e fechar a cancela.
         accounts.flushOutboxes()
         accounts.close()
+        klipyKey?.close()
         scope.cancel()
         registry.close()
     }
@@ -301,6 +327,9 @@ class AppGraph(private val platform: PlatformDeps) {
     val build: BuildInfo get() = platform.build
 
     val appVersion: String get() = platform.build.versionName
+
+    /** O dispatcher de E/S da plataforma, para as telas (ver [chat.papo.mobile.ui.components.LocalIoDispatcher]). */
+    val ioDispatcher: CoroutineDispatcher get() = platform.dispatchers.io
 
     /** O JSON das bibliotecas de terceiros, lido sob demanda fora da thread principal; o chamador não o guarda depois de usar. */
     suspend fun readLibraryDefinitions(): String? = withContext(platform.dispatchers.io) { platform.libraryDefinitions() }
@@ -361,6 +390,12 @@ class AppGraph(private val platform: PlatformDeps) {
      * Este grafo é o dono e o fecha em [close].
      */
     private val externalAvatars = ExternalAvatarClient(platform.httpEngine)
+
+    /**
+     * A busca de GIFs e figurinhas na KLIPY, com a chave que a compilação trouxe (sem ela, [KlipyClient.enabled] é falso e as
+     * abas não aparecem). Fala direto com a KLIPY, sem nada das contas (ver [KlipyClient]): um só para todas. Fechado em [close].
+     */
+    val klipy = KlipyClient(platform.httpEngine, platform.build.klipyApiKey)
 
     /**
      * A imagem pública de quem escreveu um push com o app bloqueado, sem sessão: pelo [externalAvatars], sem cookie, no ritmo de
@@ -543,6 +578,7 @@ class AppGraph(private val platform: PlatformDeps) {
         updates.close()
         updater?.close()
         externalAvatars.close()
+        klipy.close()
         platform.background?.close()
         scope.cancel()
     }
@@ -755,6 +791,6 @@ class AppGraph(private val platform: PlatformDeps) {
         } else {
             null
         }
-        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording)
+        AppSession(accounts, keys, calls, driver, sessionScope, audio, voiceRecording, platform.dispatchers.io, klipy)
     }
 }

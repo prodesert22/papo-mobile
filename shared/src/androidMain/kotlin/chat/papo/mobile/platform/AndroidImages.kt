@@ -1,5 +1,14 @@
 package chat.papo.mobile.platform
 
+import chat.papo.mobile.media.svgWithinLimits
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
+import chat.papo.mobile.media.looksLikeSvg
+import chat.papo.mobile.media.SVG_MAX_BYTES
+import com.caverock.androidsvg.SVGParseException
+import com.caverock.androidsvg.SVG
+import com.caverock.androidsvg.RenderOptions
+import android.graphics.Canvas
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -29,7 +38,13 @@ internal class AndroidImages(context: Context) {
     private fun animationsEnabled(): Boolean =
         Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
-    suspend fun decode(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = withContext(Dispatchers.Default) {
+    suspend fun decode(bytes: ByteArray, maxPx: Int, animate: Boolean, svg: Boolean = false): PlatformImage? {
+        // O SVG é desenhado na thread dele: um documento pesado não prende o Dispatchers.Default do resto do app.
+        if (svg && looksLikeSvg(bytes)) return withContext(svgDispatcher) { decodeSvg(bytes, maxPx) }
+        return decodeRaster(bytes, maxPx, animate)
+    }
+
+    private suspend fun decodeRaster(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = withContext(Dispatchers.Default) {
         try {
             decodeNow(bytes, maxPx, animate && animationsEnabled())
         } catch (e: IOException) {
@@ -99,3 +114,52 @@ private class AnimatedImage(private val animation: AnimatedImagePainter, size: P
     /** Parar solta os quadros e os bitmaps do APNG; o que sobra (o array de bytes, que é do cache) tem outro dono. */
     override fun close() = animation.close()
 }
+
+/**
+ * Desenha o SVG de [bytes] num bitmap cujo lado maior é [maxPx] (até [SVG_MAX_SIDE]), parado. A AndroidSVG não busca nada fora
+ * do documento: nenhum `SVGExternalFileResolver` é registrado, então imagens e fontes externas ficam de fora, e as entidades
+ * XML vão desligadas. Um arquivo maior que [SVG_MAX_BYTES] ou que não se lê como SVG devolve null.
+ */
+internal fun decodeSvg(bytes: ByteArray, maxPx: Int): PlatformImage? {
+    if (bytes.size > SVG_MAX_BYTES) return null
+    val text = bytes.decodeToString()
+    if (!svgWithinLimits(text)) return null
+    SVG.setInternalEntitiesEnabled(false)
+    val svg = try {
+        SVG.getFromString(text)
+    } catch (e: SVGParseException) {
+        return null
+    }
+    val box = svg.documentViewBox
+    var width = svg.documentWidth.takeIf { it > 0f } ?: box?.width() ?: DEFAULT_SVG_SIDE
+    var height = svg.documentHeight.takeIf { it > 0f } ?: box?.height() ?: DEFAULT_SVG_SIDE
+    if (width <= 0f || height <= 0f) {
+        width = DEFAULT_SVG_SIDE
+        height = DEFAULT_SVG_SIDE
+    }
+    if (box == null) svg.setDocumentViewBox(0f, 0f, width, height)
+    // Vetor: a imagem sai no tamanho pedido, maior ou menor que o do documento, sem perder nitidez.
+    val side = minOf(maxPx, SVG_MAX_SIDE).toFloat()
+    val scale = side / maxOf(width, height)
+    val outWidth = (width * scale).toInt().coerceAtLeast(1)
+    val outHeight = (height * scale).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+    return try {
+        svg.renderToCanvas(Canvas(bitmap), RenderOptions().viewPort(0f, 0f, outWidth.toFloat(), outHeight.toFloat()))
+        StillImage(bitmap)
+    } catch (e: RuntimeException) {
+        bitmap.recycle()
+        null
+    }
+}
+
+/** O maior lado em que um SVG é desenhado, qualquer que seja o pedido: 2048² em ARGB são 16 MiB. */
+private const val SVG_MAX_SIDE = 2048
+
+/** O lado de um SVG que não diz o próprio tamanho. */
+private const val DEFAULT_SVG_SIDE = 512f
+
+/** Uma thread só para desenhar SVG: o desenho não pode ser interrompido, então ele não ocupa a do resto das imagens. */
+private val svgDispatcher = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "papo-svg").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+}.asCoroutineDispatcher()

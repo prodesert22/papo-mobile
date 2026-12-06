@@ -119,10 +119,11 @@ class MessageSearchTest {
     }
 
     @Test
-    fun semAsQuebrasAsLetrasPrecisamEstarJuntasESeguidas() {
+    fun foraDaOrdemOuCurtaDemaisNaoCasa() {
         val people = listOf(user("a", "mestre7", "Lu Moraes"))
-        assertTrue(byName("lmo", people).isEmpty()) // "lumoraes" não tem l-m-o em sequência
-        assertTrue(byName("l m", people).isEmpty())
+        // Com 3 letras ou mais, as letras na ordem com buracos casam por último (`lmo` em "lumoraes").
+        assertEquals(listOf("a"), byName("lmo", people))
+        assertTrue(byName("l m", people).isEmpty()) // só 2 letras: precisam estar juntas
         assertTrue(byName("moralu", people).isEmpty()) // fora da ordem
         assertTrue(byName("lumoraesx", people).isEmpty()) // maior que o nome
     }

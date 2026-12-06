@@ -1,5 +1,13 @@
 package chat.papo.mobile.ui.chat
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -78,6 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -137,6 +146,9 @@ import chat.papo.mobile.chat.EVERYONE_NAME
 import chat.papo.mobile.chat.EmojiCompletion
 import chat.papo.mobile.chat.EmojiPickerModel
 import chat.papo.mobile.chat.EmojiRef
+import chat.papo.mobile.chat.KlipyClient
+import chat.papo.mobile.chat.KlipyException
+import chat.papo.mobile.chat.KlipyItem
 import chat.papo.mobile.chat.MAX_ATTACHMENTS
 import chat.papo.mobile.chat.Markdown
 import chat.papo.mobile.chat.Message
@@ -240,6 +252,7 @@ import chat.papo.mobile.resources.presence_online
 import chat.papo.mobile.resources.profile_open
 import chat.papo.mobile.resources.switcher_title
 import chat.papo.mobile.resources.voice_open_settings
+import chat.papo.mobile.ui.home.LocalTwoPane
 import chat.papo.mobile.ui.channel.ChannelTopicSheet
 import chat.papo.mobile.ui.components.AppBadge
 import chat.papo.mobile.ui.components.AudioBar
@@ -311,6 +324,8 @@ fun ChatScreen(
     onOpenChannelSettings: () -> Unit = {},
     /** Abre o editor de embed (item **Embed** do clipe); sem ele o item não aparece. */
     onOpenEmbedEditor: (() -> Unit)? = null,
+    /** A busca de GIFs e figurinhas da gaveta de emoji; null quando a compilação não tem a chave da KLIPY (as abas não aparecem). */
+    klipy: KlipyClient? = null,
     /**
      * A conversa está à vista. Com o painel dela fechado (a lista de canais por cima), ela segue montada mas não é lida:
      * mensagens novas contam como não lidas, nada é marcado como lido e o vídeo que tocava para.
@@ -498,6 +513,8 @@ fun ChatScreen(
     // Longe do fim sem nada novo, ainda vale um atalho para voltar.
     val farFromBottom by remember(lead) { derivedStateOf { listState.firstVisibleItemIndex > lead + FAR_FROM_BOTTOM_ITEMS } }
     val jumpScope = rememberCoroutineScope()
+    // O aviso de envio à KLIPY de um GIF escolhido; acaba com a tela.
+    val klipyScope = rememberCoroutineScope()
     // Altura dos avisos no canto de baixo: o atalho sobe para não cobrir o botão deles.
     var noticesPx by remember { mutableIntStateOf(0) }
     // Lendo um trecho antigo: perto do fim dele, carrega o que vem depois.
@@ -565,9 +582,14 @@ fun ChatScreen(
         }
     }
 
+    // O nome e o tópico ocupam ~44 sp; com a fonte do sistema grande eles passam dos 64 dp da barra e o tópico vazaria sobre
+    // a primeira mensagem. A barra cresce junto, nunca abaixo da altura padrão.
+    val fontScale = LocalDensity.current.fontScale
+    val topBarHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, (TOP_BAR_TEXT_SP * fontScale + TOP_BAR_PADDING_DP).dp)
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = topBarHeight,
                 title = {
                     Row(openDmProfile, verticalAlignment = Alignment.CenterVertically) {
                         if (dmUser != null) {
@@ -611,8 +633,11 @@ fun ChatScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                    // Com a lista ao lado (tela larga) não há para onde voltar.
+                    if (!LocalTwoPane.current) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                        }
                     }
                 },
                 actions = {
@@ -703,6 +728,10 @@ fun ChatScreen(
                 return@Column
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                // A imagem de fundo desta conta ou, sem ela, a do app, atrás de tudo; as mensagens não pintam fundo próprio.
+                val ownBackdrop by session.chatBackground.state.collectAsStateWithLifecycle()
+                val appBackdrop by LocalAppChatBackground.current.collectAsStateWithLifecycle()
+                ChatBackdrop(ownBackdrop ?: appBackdrop, Modifier.matchParentSize())
                 // Vazia de verdade: a busca deu certo e não trouxe nada.
                 if (messages.isEmpty() && pending.isEmpty() && state.loadedOnce && state.loadProblem == null) {
                     Text(
@@ -954,10 +983,24 @@ fun ChatScreen(
                 onPreviewFile = { previewing = it },
                 onCancelContext = viewModel::cancelContext,
                 onSubmit = viewModel::submit,
+                onQuickSwitch = onSwitch,
                 voice = voice,
                 voiceOwner = viewModel.voiceOwner,
                 onSendVoice = viewModel::sendVoice,
                 onEmbed = onOpenEmbedEditor,
+                // Na edição a mensagem já existe: o GIF não teria para onde ir.
+                klipy = klipy?.takeIf { state.editing == null },
+                onSendKlipy = { item ->
+                    if (viewModel.sendLink(item.link)) {
+                        // O aviso de envio à KLIPY não segura nada: se falhar, ninguém precisa saber.
+                        klipyScope.launch {
+                            try {
+                                klipy?.share(item)
+                            } catch (_: KlipyException) {
+                            }
+                        }
+                    }
+                },
                 focusRequests = replyFocus,
                 pickedMentions = viewModel.picked,
             )
@@ -1102,6 +1145,10 @@ private val MessageListBottomGap = 12.dp
 
 /** Quantos itens acima do fim a lista precisa estar para oferecer o atalho sem contagem. */
 private const val FAR_FROM_BOTTOM_ITEMS = 10
+
+/** A altura do nome (titleLarge, 28 sp) mais a do tópico (labelMedium, 16 sp) na barra da conversa, e a folga em volta. */
+private const val TOP_BAR_TEXT_SP = 44f
+private const val TOP_BAR_PADDING_DP = 20f
 
 /** Atalho para o fim da conversa: com [unseen] a pílula conta o que chegou; sem nada novo, é só a seta. */
 @Composable
@@ -1357,10 +1404,16 @@ private fun Composer(
     onPreviewFile: (OutgoingFile) -> Unit,
     onCancelContext: () -> Unit,
     onSubmit: () -> Unit,
+    /** Ctrl+K num teclado físico: a troca rápida de conversa. */
+    onQuickSwitch: () -> Unit,
     voice: VoiceRecording?,
     voiceOwner: String,
     onSendVoice: () -> Unit,
     onEmbed: (() -> Unit)?,
+    /** A busca de GIFs e figurinhas da gaveta; null sem a chave da KLIPY ou na edição. */
+    klipy: KlipyClient?,
+    /** Envia o GIF ou a figurinha escolhidos, numa mensagem só deles. */
+    onSendKlipy: (KlipyItem) -> Unit,
     /** Muda quando o campo deve receber o foco com o teclado aberto, como ao começar uma resposta. */
     focusRequests: Int,
     /** Os nomes escolhidos no autocompletar deste rascunho (username para id). */
@@ -1636,6 +1689,28 @@ private fun Composer(
                         .weight(1f)
                         .focusRequester(focus)
                         .onFocusChanged { if (it.isFocused && panel.isOpen) panel.toKeyboard() }
+                        // Teclado físico: Enter envia, Shift+Enter quebra a linha, Ctrl+K troca de conversa (ver [composerKey]).
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || !platform.isHardwareKey(event)) return@onPreviewKeyEvent false
+                            val action = composerKey(
+                                enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
+                                k = event.key == Key.K,
+                                shift = event.isShiftPressed,
+                                ctrl = event.isCtrlPressed,
+                                alt = event.isAltPressed,
+                            )
+                            when (action) {
+                                ComposerKey.Send -> {
+                                    if (!state.savingEdit && (draft.text.isNotBlank() || state.files.isNotEmpty()) && state.filesReady) onSubmit()
+                                    true
+                                }
+                                ComposerKey.QuickSwitch -> {
+                                    onQuickSwitch()
+                                    true
+                                }
+                                null -> false
+                            }
+                        }
                         .then(if (canAttach && state.editing == null) receiveMedia else Modifier),
                 )
                 IconButton(onClick = toggleEmoji, enabled = !state.savingEdit) {
@@ -1679,7 +1754,18 @@ private fun Composer(
         }
             // A gaveta ocupa o lugar do teclado; a escolha entra no cursor e a gaveta fica aberta.
             if (panelVisiblePx > 0.5f) {
-                EmojiPanel(session, panel, panelVisiblePx, panelContentPx, onPick = ::insertEmoji)
+                EmojiPanel(
+                    session,
+                    panel,
+                    panelVisiblePx,
+                    panelContentPx,
+                    onPick = ::insertEmoji,
+                    klipy = klipy,
+                    onPickKlipy = { item ->
+                        onSendKlipy(item)
+                        panel.hide()
+                    },
+                )
             }
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime.union(WindowInsets.navigationBars)))
         }

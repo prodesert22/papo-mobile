@@ -19,9 +19,14 @@ release notes in [releases/](../releases/) describe each version's changes.
   device. Without a connection the screen shows what it already knew and a
   "Tentar de novo" button.
 - Change your password from the account settings, or reset it with a link from
-  the sign-in screen. The link's address usually belongs to the website, not
-  to the server's API, so the app shows both and asks before sending when they
-  differ.
+  the sign-in screen (**Reset password with a link**): paste the link the
+  server owner generated, or just its token, and choose the new password. The
+  app takes the token out of the link and sends it only to the server you are
+  signing in to, which the screen names. The link's address does not need to
+  match it (links can carry a website's address); when it is the server of
+  another of your accounts, the app shows both and asks before sending.
+  Resetting signs out every session of the account, so another phone, or this
+  one, shows **Session ended** and asks for the password again.
 - A quick switcher that finds any conversation of any of your accounts, with
   mentions and unread conversations first.
 - Settings as lists with a short summary of every item, as in Android's own
@@ -84,6 +89,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   web component keeps its cookies and cache unencrypted in the app's folder.
   They are deleted when the player closes and when the app locks; a few empty
   databases named after YouTube stay until the app is next opened.
+- The GIF and sticker tabs talk to KLIPY directly from the phone, not through
+  your server, and only once you open one of them: KLIPY sees the phone's
+  address and what you search, never your accounts, servers or messages. Sending
+  one tells KLIPY which item was sent, with a random number drawn each time the
+  app starts. The previews are kept only in memory, never on the phone's storage.
 
 ## Storage and data
 
@@ -113,6 +123,25 @@ release notes in [releases/](../releases/) describe each version's changes.
   hard to read.
 - A server can have its own theme, used while that account is selected; the
   lock screen and adding a server always use the app's theme.
+- A background picture for the conversations: in **Appearance** for every
+  server, and in **This server’s appearance** for one server, in place of the
+  app's. Pick a photo from the gallery, change or remove it, and choose how much
+  the theme's color covers it so the messages stay readable. It is reduced and
+  kept encrypted on this phone (the app's with the account list, a server's in
+  that account's data).
+- On a wide screen (a tablet, or a phone held sideways), the channel list and
+  the open conversation show side by side. With a physical keyboard, Enter
+  sends the message, Shift+Enter starts a new line and Ctrl+K opens the
+  conversation switcher; the on-screen keyboard keeps Enter for a new line.
+- **Account preferences** (in the server settings) are kept on the server, so
+  the same account has them in other Papo clients too: the theme (app
+  setting, light or dark), notifications (on or off, mentions, sound and
+  message preview) and messages (text size, spacing, time and pictures). A
+  change applies at once and goes to the server a moment later; if the server
+  refuses it, the setting goes back and a warning shows. The account reads
+  them once each time it opens. Light or dark from the server changes the mode
+  of the app's theme while that account is selected, a server theme chosen in
+  the app still wins, and dark keeps an OLED theme.
 
 ## Language
 
@@ -273,7 +302,9 @@ release notes in [releases/](../releases/) describe each version's changes.
   it is kept only in memory: never written to the phone's storage.
 - Replies, editing and deleting, reactions, pinned messages and
   mentions. Mentions find people by any part of their name, without caring about
-  accents (in a direct conversation, only its two people). While you type, a
+  accents, and, last, by three or more of its letters in order even with
+  letters missing in between (`cantr` finds "cantorvivo"); in a direct conversation, only
+  its two people. While you type, a
   mention, and `@everyone` when you may use it, shows in the mention color in
   the message field, and messages that mention you or reply to you are
   highlighted. The suggestions show each person's status on the avatar
@@ -338,7 +369,13 @@ release notes in [releases/](../releases/) describe each version's changes.
   `spoiler_attachments`; on an older one the file still goes with the
   `SPOILER_` name.
 - Link previews with everything the server sends: color, author, title, fields
-  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message.
+  and footer. GIF links from Tenor, GIPHY and KLIPY move in the message,
+  on their own, without the site's name or the GIF's title; a message that is
+  only such a link shows just the GIF, without the address.
+- SVG attachments up to 1 MiB show as pictures in the message and the viewer,
+  drawn on the phone without loading anything from outside the file. An SVG
+  with an embedded picture, or one that repeats its shapes many times over,
+  shows as a file instead, so a crafted file cannot tie up the phone.
 - A viewer for a message's images, GIFs and videos, and the images of its link
   previews: swipe between them, zoom up to 5x, and save or share images and
   GIFs. Attached GIFs move in the list.
@@ -370,6 +407,17 @@ release notes in [releases/](../releases/) describe each version's changes.
   reactions and are kept in "Ocultos", at the end; a search by name still finds
   them. Both lists stay on the phone, per account, and are not synchronized
   with the server or other devices.
+- GIFs and stickers from KLIPY: the emoji drawer has **GIFs** and
+  **Figurinhas** tabs that show what is trending and search as you type, page
+  after page. A tap sends the GIF or sticker right away as a message of its own
+  (the KLIPY link, which the server turns into the moving picture), replying to
+  the message you are replying to and leaving what you typed in the box. The
+  tabs are not there while you edit a message.
+- **GIFs and stickers** in the app settings takes a KLIPY API key of your own,
+  from KLIPY's Partner Panel: the app checks it with KLIPY before saving it,
+  keeps it encrypted on the phone for every account, uses it instead of the
+  app's key (in a build made without one it is what turns the tabs on, see
+  [development](development.md)) and never shows it again; you can remove it.
 
 ## People
 
@@ -608,8 +656,8 @@ release notes in [releases/](../releases/) describe each version's changes.
   mention count, so in the background each push adds one, and reading on
   another device does not clear it.
 - Mute, the server-wide level and hiding `@everyone` or mentions stay on this
-  phone: the server does not store them, so they do not follow you to the web or
-  to another phone. Direct conversations have no level on the server, only mute.
+  phone: the server does not store them, so they do not follow you to other Papo
+  clients or to another phone. Direct conversations have no level on the server, only mute.
 - The mention count reads up to 500 notifications per account and shows "99+"
   beyond that. Reading on another device reaches the phone only when the app
   reconnects or comes back to the front, because the server does not announce
@@ -634,7 +682,11 @@ release notes in [releases/](../releases/) describe each version's changes.
   history is trimmed.
 - Closing a direct conversation reaches your other devices only when they
   load the list again, because the server does not announce it.
-- A server's own theme stays on this phone.
+- A server's own theme stays on this phone. The account preferences kept on the
+  server for notifications apply to the notifications the app builds while it
+  is connected; push notifications with the app closed or in the background
+  arrive as the server sends them, since the server does not use these
+  preferences itself.
 - Your avatar cannot be removed once set, only replaced, and an animated avatar or
   banner is not cropped: it goes as it is when it fits the size limits and is
   refused otherwise; there is no "invisible"

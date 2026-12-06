@@ -1,5 +1,8 @@
 package chat.papo.mobile.platform
 
+import androidx.compose.ui.input.key.KeyEvent
+import android.view.KeyCharacterMap
+import android.view.InputDevice
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -276,7 +280,8 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
             }
         }
 
-    override suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean): PlatformImage? = images.decode(bytes, maxPx, animate)
+    override suspend fun decodeImage(bytes: ByteArray, maxPx: Int, animate: Boolean, svg: Boolean): PlatformImage? =
+        images.decode(bytes, maxPx, animate, svg)
 
     override fun shareMedia(name: String, mimeType: String, bytes: ByteArray): Boolean {
         val type = SharedMedia.sendType(mimeType)
@@ -301,6 +306,21 @@ class AndroidPlatformUi(context: Context) : PlatformUi {
         val latest by rememberUpdatedState(onMedia)
         return remember(scope) { receivedMedia.modifier(scope) { latest(it) } }
     }
+
+    override fun isHardwareKey(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        // O teclado da tela usa o aparelho virtual; um teclado físico (USB, Bluetooth, o do Chromebook) é um aparelho de verdade.
+        if (native.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        val device = native.device ?: return false
+        return !device.isVirtual && native.isFromSource(InputDevice.SOURCE_KEYBOARD)
+    }
+
+    override fun edgeToEdgeDialog(usePlatformDefaultWidth: Boolean, dismissOnClickOutside: Boolean): DialogProperties =
+        DialogProperties(
+            dismissOnClickOutside = dismissOnClickOutside,
+            usePlatformDefaultWidth = usePlatformDefaultWidth,
+            decorFitsSystemWindows = false,
+        )
 }
 
 /**

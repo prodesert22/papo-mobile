@@ -54,7 +54,8 @@ import chat.papo.mobile.ui.components.rememberOffline
 import chat.papo.mobile.ui.theme.LocalPapoColors
 import org.jetbrains.compose.resources.stringResource
 
-private val HeaderButton = 40.dp
+// 48 dp: o alvo de toque mínimo das diretrizes de acessibilidade.
+private val HeaderButton = 48.dp
 
 /** O selo de desconectado ao lado do nome do servidor: o ícone e a borda redonda em volta dele. */
 private val OfflineBadge = 20.dp

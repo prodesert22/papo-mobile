@@ -20,9 +20,14 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   aparelho. Sem conexão, a tela mostra o que já sabia e o botão "Tentar de
   novo".
 - Troca de senha pelas configurações da conta, ou redefinição por um link na
-  tela de entrada. O endereço do link costuma ser o do site, não o da API do
-  servidor, então o app mostra os dois e pede confirmação antes de enviar quando
-  eles diferem.
+  tela de entrada (**Redefinir senha com um link**): cole o link que o dono do
+  servidor gerou, ou só o token dele, e escolha a senha nova. O app tira o token
+  do link e o envia só ao servidor em que você está entrando, que a tela nomeia.
+  O endereço do link não precisa ser o dele (links podem levar o endereço de um
+  site); quando é o servidor de outra conta sua, o app mostra os dois e pede
+  confirmação antes de enviar. Redefinir encerra todas as sessões da conta,
+  então outro celular, ou este, mostra **Sessão encerrada** e pede a senha de
+  novo.
 - Troca rápida que acha qualquer conversa de qualquer uma das suas contas, com
   menções e conversas não lidas primeiro.
 - Configurações em listas com um resumo curto de cada item, como as do próprio
@@ -81,6 +86,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   o componente web do celular guarda cookies e cache sem cifrar na pasta do app.
   Eles são apagados quando o player fecha e quando o app trava; algumas bases
   vazias com o nome do YouTube ficam até a próxima vez que o app abrir.
+- As abas de GIFs e figurinhas falam com a KLIPY direto do celular, não pelo
+  seu servidor, e só depois que você abre uma delas: a KLIPY vê o endereço do
+  celular e o que você busca, nunca suas contas, servidores ou mensagens. Enviar
+  um item avisa à KLIPY qual foi enviado, com um número aleatório sorteado cada
+  vez que o app abre. As prévias ficam só na memória, nunca no armazenamento do celular.
 
 ## Armazenamento e dados
 
@@ -110,6 +120,25 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
 - Um servidor pode ter o próprio tema, usado enquanto aquela conta está
   selecionada; a tela de bloqueio e a de adicionar servidor usam sempre o
   tema do app.
+- Uma foto de fundo para as conversas: em **Aparência** para todos os
+  servidores, e em **Aparência deste servidor** para um só, no lugar da do app.
+  Escolha uma foto da galeria, troque ou tire, e ajuste quanto a cor do tema a
+  cobre para as mensagens continuarem legíveis. Ela é reduzida e fica cifrada
+  neste celular (a do app junto da lista de contas, a de um servidor nos dados
+  daquela conta).
+- Numa tela larga (tablet, ou o celular deitado), a lista de canais e a
+  conversa aberta ficam lado a lado. Com um teclado físico, Enter envia a
+  mensagem, Shift+Enter começa outra linha e Ctrl+K abre a troca de conversa; o
+  teclado da tela continua usando o Enter para outra linha.
+- As **Preferências da conta** (nas configurações do servidor) ficam no
+  servidor, então a mesma conta as tem também em outros clientes Papo: o tema (do app,
+  claro ou escuro), as notificações (ligadas ou não, menções, som e prévia da
+  mensagem) e as mensagens (tamanho do texto, espaçamento, horário e fotos).
+  Uma mudança vale na hora e vai ao servidor logo depois; se ele a recusa, a
+  opção volta e um aviso aparece. A conta as lê uma vez cada vez que abre.
+  Claro ou escuro do servidor mudam o modo do tema do app enquanto aquela conta
+  está selecionada, um tema do servidor escolhido no app continua valendo, e o
+  escuro mantém um tema OLED.
 
 ## Idioma
 
@@ -271,7 +300,9 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   web, e fica só na memória: nunca é gravada no armazenamento do celular.
 - Respostas, edição e exclusão, reações, mensagens fixadas e menções. As
   menções acham as pessoas por qualquer parte do nome, sem se importar com
-  acentos (numa conversa direta, só as duas pessoas dela). Enquanto você
+  acentos, e, por último, por três ou mais letras dele na ordem, mesmo faltando
+  letras entre elas (`cantr` acha "cantorvivo"); numa conversa direta, só as duas pessoas
+  dela. Enquanto você
   digita, a menção, e o `@everyone` quando você pode usá-lo, aparece na cor das
   menções no campo de mensagem, e as mensagens que mencionam você ou respondem
   a você ficam destacadas. As sugestões mostram o status de cada pessoa no
@@ -340,7 +371,13 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   `spoiler_attachments`; num mais antigo o arquivo vai mesmo assim com o nome
   `SPOILER_`.
 - Prévias de links com tudo o que o servidor manda: cor, autor, título, campos e
-  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem.
+  rodapé. Links de GIF do Tenor, GIPHY e KLIPY se mexem na mensagem,
+  sozinhos, sem o nome do site nem o título do GIF; uma mensagem que é só um link
+  assim mostra só o GIF, sem o endereço.
+- Anexos SVG de até 1 MiB aparecem como imagem na mensagem e no visualizador,
+  desenhados no celular sem carregar nada de fora do arquivo. Um SVG com uma
+  imagem embutida, ou que repete suas formas muitas vezes, aparece como arquivo,
+  para que um arquivo feito de propósito não trave o celular.
 - Um visualizador para as imagens, GIFs e vídeos de uma mensagem, e as imagens
   das prévias de links dela: deslize entre eles, dê zoom de até 5x e salve ou
   compartilhe imagens e GIFs. GIFs anexados se mexem na lista.
@@ -373,6 +410,18 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   todas as categorias e das reações rápidas e ficam em "Ocultos", no fim; a busca
   pelo nome ainda os encontra. As duas listas ficam no celular, por conta, e não
   são sincronizadas com o servidor nem com outros aparelhos.
+- GIFs e figurinhas da KLIPY: a gaveta de emoji tem as abas **GIFs** e
+  **Figurinhas**, que mostram o que está em alta e buscam enquanto você digita,
+  página após página. Um toque envia o GIF ou a figurinha na hora, numa mensagem
+  só deles (o link da KLIPY, que o servidor transforma na imagem animada),
+  respondendo à mensagem que você está respondendo e deixando no campo o que você
+  digitou. As abas não aparecem enquanto você edita uma mensagem.
+- **GIFs e figurinhas**, nas configurações do app, recebe uma chave da API da
+  KLIPY sua, do Partner Panel da KLIPY: o app a confere com a KLIPY antes de
+  salvar, guarda cifrada no celular para todas as contas, usa no lugar da chave
+  do app (num build feito sem uma é ela que liga as abas, veja
+  [desenvolvimento](development.pt-BR.md)) e nunca a mostra de novo; dá para
+  removê-la.
 
 ## Pessoas
 
@@ -612,8 +661,8 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   contagem de menções, então em segundo plano cada push soma um, e ler em outro
   aparelho não o tira.
 - Silenciar, o nível geral do servidor e suprimir `@everyone` ou as menções
-  ficam neste celular: o servidor não os guarda, então eles não seguem você no
-  web nem em outro celular. Conversas diretas não têm nível no servidor, só
+  ficam neste celular: o servidor não os guarda, então eles não seguem você em
+  outros clientes Papo nem em outro celular. Conversas diretas não têm nível no servidor, só
   silenciar.
 - A contagem de menções lê até 500 notificações por conta e mostra "99+" além
   disso. O que você lê em outro aparelho só chega ao celular quando o app
@@ -637,7 +686,11 @@ versão, em [releases/](../releases/) (em inglês), descrevem o que mudou nela.
   antiga que essas pode continuar no histórico guardado até ele ser podado.
 - Fechar uma conversa direta só chega aos seus outros aparelhos quando eles
   carregam a lista de novo, porque o servidor não avisa.
-- O tema próprio de um servidor fica só neste celular.
+- O tema próprio de um servidor fica só neste celular. As preferências de
+  notificação da conta guardadas no servidor valem para as notificações que o
+  app monta enquanto está conectado; as de push, com o app fechado ou em
+  segundo plano, chegam como o servidor as manda, porque o próprio servidor não
+  usa essas preferências.
 - O avatar não pode ser removido depois de definido, só trocado, e avatar ou banner
   animado não é recortado: vai como está quando cabe nos limites de tamanho e é
   recusado quando não cabe; não há status

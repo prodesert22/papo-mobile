@@ -52,6 +52,42 @@ class PapoClientTest {
     }
 
     @Test
+    fun preferenciasDaContaVaoComTodosOsCamposAteOsPadrao() = runTest {
+        var body = ""
+        val engine = MockEngine { request ->
+            body = (request.body as io.ktor.http.content.TextContent).text
+            json("""{"user_id":"u1","version":2,"config":{"theme":"light"},"updated_at":"2026-12-05T00:00:00Z"}""")
+        }
+        val api = AuthApi(PapoClient(engine, server, MemoryCookieStore("jwt")))
+
+        val saved = api.updateSettings(chat.papo.mobile.data.api.UserConfig(theme = "light"))
+        // O servidor recusa um `config` parcial: tudo vai, também o que está no padrão.
+        val config = kotlinx.serialization.json.Json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonObject }["config"].toString()
+        for (field in listOf("theme", "enabled", "messagePreview", "sound", "mentions", "fontSize", "messageDensity", "showTimestamps", "showAvatars")) {
+            assertTrue("\"$field\"" in config, "$field ausente em $config")
+        }
+        assertEquals(2, saved.version)
+        assertEquals("light", saved.config.theme)
+    }
+
+    @Test
+    fun redirecionamentoNaoESeguidoENaoLevaOCookieAOutroServidor() = runTest {
+        val seen = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            seen += "${request.url.host} ${request.cookie()}"
+            when (request.url.host) {
+                "papo.test" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://evil.example/steal"))
+                else -> json(whoami)
+            }
+        }
+        val api = AuthApi(PapoClient(engine, server, MemoryCookieStore("secret")))
+
+        // O 302 vira erro comum: o cliente não vai atrás dele, e o cookie da conta nunca sai para outro host.
+        assertFailsWith<ApiException> { api.whoami() }
+        assertEquals(listOf("papo.test Auth=secret"), seen)
+    }
+
+    @Test
     fun loginGuardaOCookieEEnviaNasProximasRequisicoes() = runTest {
         val seen = mutableListOf<String?>()
         val engine = MockEngine { request ->

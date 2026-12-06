@@ -132,12 +132,21 @@ jobs:
             exit 1
           fi
           printf %s "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+      - name: Check the KLIPY API key
+        env:
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+        run: |
+          # The release still builds without the secret, but then the app has no GIF and sticker search.
+          if [ -z "$KLIPY_API_KEY" ]; then
+            echo "::warning::KLIPY_API_KEY is not set: the APKs are built without GIF and sticker search."
+          fi
       - name: Build the signed APKs
         env:
           PAPO_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           PAPO_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           PAPO_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           PAPO_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
         # No configuration cache: it would store on disk the values read from the environment, passwords included.
         run: ./gradlew :androidApp:assembleRelease -Ppapo.abiSplits=true --no-configuration-cache --console=plain
       - name: Verify and name the APKs

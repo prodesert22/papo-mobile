@@ -1,5 +1,6 @@
 package chat.papo.mobile.ui.media
 
+import chat.papo.mobile.media.isSvg
 import chat.papo.mobile.media.LOCAL_THUMBNAIL_PX
 import chat.papo.mobile.media.imagePreview
 import chat.papo.mobile.media.ImagePreview
@@ -75,7 +76,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.Message
@@ -328,7 +328,7 @@ internal fun PendingImageViewer(file: OutgoingFile, onDismiss: () -> Unit) {
 @Composable
 private fun ViewerWindow(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val platform = LocalPlatformUi.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         platform.HideSystemBars()
         Box(Modifier.fillMaxSize().background(Color.Black), content = content)
     }
@@ -569,7 +569,7 @@ private fun MessageImagePage(session: AccountSession, messageId: String, attachm
         if (original != null && imagePreview(attachment) == ImagePreview.OnTap) {
             session.localThumbnails.generate(attachment.id, original) { platform.shrinkImage(it, LOCAL_THUMBNAIL_PX) }
         }
-        original?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true) }
+        original?.let { platform.decodeImage(it, VIEWER_IMAGE_PX, animate = true, svg = isSvg(attachment)) }
     }
     // Só enquanto o original carrega: ao chegar (ou falhar) a miniatura sai da composição, e a imagem dela é fechada.
     val preview = if (load == ImageLoad.Loading && attachment.thumbnailId != null) {

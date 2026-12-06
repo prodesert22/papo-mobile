@@ -788,6 +788,19 @@ class ChatViewModel(
         return true
     }
 
+    /**
+     * Envia [link] sozinho como uma mensagem (o GIF ou a figurinha escolhidos na gaveta), respondendo à mensagem que o
+     * compositor responde. O texto e os arquivos do compositor ficam onde estão, para seguirem numa mensagem própria. Devolve
+     * false (nada sai) se a conta não pode enviar ou se está editando.
+     */
+    fun sendLink(link: String): Boolean {
+        val s = _state.value
+        if (s.editing != null || !access.value.send || link.isBlank()) return false
+        chat.enqueue(channelId, link, s.replyTo?.id, emptyList())
+        _state.update { it.copy(replyTo = null) }
+        return true
+    }
+
     /** Manda de novo uma mensagem que falhou; a incerta só vai com [confirmedDuplicate]. */
     fun retry(localId: String, confirmedDuplicate: Boolean = false) {
         chat.retry(localId, confirmedDuplicate)

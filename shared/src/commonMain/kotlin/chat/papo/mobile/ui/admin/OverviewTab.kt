@@ -70,6 +70,7 @@ import chat.papo.mobile.resources.password_change_queue
 import chat.papo.mobile.resources.password_rules
 import chat.papo.mobile.ui.addserver.PasswordField
 import chat.papo.mobile.ui.addserver.PrimaryButton
+import chat.papo.mobile.ui.components.LocalIoDispatcher
 import chat.papo.mobile.ui.components.LocalPlatformUi
 import chat.papo.mobile.ui.components.text
 import chat.papo.mobile.ui.profile.text
@@ -90,6 +91,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun OverviewTab(session: AccountSession, accounts: AccountManager, onSessionEnded: () -> Unit) {
     val reducer = LocalPlatformUi.current.imageReducer
+    val io = LocalIoDispatcher.current
     // A sessão entra na chave: o que se faz numa sessão nunca passa para outra conta.
     val viewModel = viewModel(key = "admin-overview/${session.accountId}/${session.hashCode()}") {
         OverviewViewModel(
@@ -97,6 +99,7 @@ internal fun OverviewTab(session: AccountSession, accounts: AccountManager, onSe
             reducer,
             onServerChanged = { accounts.applyServer(session.accountId, it) },
             endSession = { accounts.endSession(session.accountId) },
+            io = io,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()

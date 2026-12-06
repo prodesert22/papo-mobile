@@ -57,7 +57,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.media.CropGeometry
 import chat.papo.mobile.media.CropRequest
 import chat.papo.mobile.media.CropState
@@ -110,7 +109,7 @@ fun ImageCropper(pending: PendingCrop, onConfirm: (CropRequest) -> Unit, onCance
     }.value
     DisposableEffect(preview) { onDispose { (preview as? CropPreview.Ready)?.image?.close() } }
 
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onCancel, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         platform.HideSystemBars()
         CropperContent(pending, preview, onConfirm, onCancel)
     }

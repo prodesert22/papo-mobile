@@ -25,10 +25,11 @@ class PlaybackTest {
         id: String = "att-1",
         mimeType: String = "video/mp4",
         moderationStatus: String? = null,
+        fileName: String = "passeio.mp4",
     ) = AttachmentDto(
         id = id,
         mimeType = mimeType,
-        fileName = "passeio.mp4",
+        fileName = fileName,
         sizeBytes = 30_000_000,
         width = 1280,
         height = 720,
@@ -72,8 +73,14 @@ class PlaybackTest {
     @Test
     fun anexoQueNaoEVideoNaoToca() {
         listOf("image/png", "audio/mpeg", "application/pdf", "application/octet-stream", "").forEach {
-            assertNull(playableAttachment(server, attachment(mimeType = it)), it)
+            assertNull(playableAttachment(server, attachment(mimeType = it, fileName = "relatorio.pdf")), it)
         }
+    }
+
+    @Test
+    fun mp4QueOServidorNaoReconheceuTocaPeloNome() {
+        // A detecção do servidor dá `application/octet-stream` a alguns MP4; o player reconhece o formato pelos bytes.
+        assertEquals("https://papo.test/attachments/att-1", playableAttachment(server, attachment(mimeType = "application/octet-stream"))?.url)
     }
 
     @Test

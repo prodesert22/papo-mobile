@@ -173,16 +173,19 @@ private fun PendingMessageItem(
     val authorName = author?.displayName ?: stringResource(Res.string.chat_unknown_user)
     val settled = pending.status !is PendingStatus.Queued && pending.status !is PendingStatus.Sending
 
+    val display = LocalMessageDisplay.current
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onOpenActions, onLongClick = onOpenActions)
-            .padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 8.dp, bottom = 1.dp),
+            .padding(start = 12.dp, end = 12.dp, top = if (compact) display.followTop else display.groupTop, bottom = 1.dp),
     ) {
-        Box(Modifier.width(40.dp)) {
-            if (!compact) UserAvatar(session, author, size = 40.dp, fallbackName = authorName)
+        if (display.showAvatars) {
+            Box(Modifier.width(40.dp)) {
+                if (!compact) UserAvatar(session, author, size = 40.dp, fallbackName = authorName)
+            }
+            Spacer(Modifier.width(10.dp))
         }
-        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             if (repliedTo != null) ReplyLine(session, repliedTo, users, emojiIds)
             if (!compact) {

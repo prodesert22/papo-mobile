@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.youTubeId
 import chat.papo.mobile.chat.youTubeKey
@@ -69,7 +68,7 @@ internal fun YouTubeViewer(video: OpenYouTube, onDismiss: () -> Unit) {
     // Abrir fora usa a página montada do id validado, nunca o endereço do embed.
     val pageUrl = remember(video.videoId) { youTubeWatchUrl(video.videoId) }
     val openOutside: () -> Unit = { pageUrl?.let { openInBrowser(uriHandler, it) } }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = LocalPlatformUi.current.edgeToEdgeDialog(usePlatformDefaultWidth = false)) {
         platform.HideSystemBars()
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             Row(

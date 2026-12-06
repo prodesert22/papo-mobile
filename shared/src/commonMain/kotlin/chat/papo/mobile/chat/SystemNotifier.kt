@@ -116,6 +116,13 @@ data class ConversationNotification(
     val alert: Boolean,
     /** A foto da própria conta, para as respostas dadas pela notificação; sem ela o sistema desenha a inicial de [selfName]. */
     val selfAvatar: NotificationAvatar? = null,
+    /** Sem som nem vibração: a conta desligou o som das notificações nas preferências que o servidor guarda. */
+    val silent: Boolean = false,
+    /**
+     * Só o aviso genérico, sem autor, texto nem foto: a conta desligou a prévia das mensagens nas preferências que o servidor
+     * guarda. Soma-se ao "Conteúdo nas notificações" do app, que vale para todas as contas.
+     */
+    val hideContent: Boolean = false,
 )
 
 /**

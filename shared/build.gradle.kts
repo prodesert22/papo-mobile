@@ -41,6 +41,7 @@ kotlin {
             implementation(libs.compose.icons)
             implementation(libs.compose.resources)
             implementation(libs.navigation.compose)
+            implementation(libs.navigationevent.compose)
             implementation(libs.lifecycle.viewmodel.compose)
             implementation(libs.lifecycle.runtime.compose)
             implementation(libs.coroutines.core)
@@ -88,6 +89,7 @@ kotlin {
                 exclude(group = "androidx.appcompat", module = "appcompat")
             }
             implementation(libs.androidx.vectordrawable.animated)
+            implementation(libs.androidsvg)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.ui.compose)
             implementation(libs.media3.transformer)

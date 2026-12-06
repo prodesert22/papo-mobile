@@ -78,7 +78,7 @@ fun filterShareGroups(groups: List<ShareGroup>, query: String, accountId: String
     groups
         .filter { accountId == null || it.accountId == accountId }
         .mapNotNull { group ->
-            if (query.isBlank() || searchByName(query, listOf(group)) { listOf(it.label, it.handle) }.isNotEmpty()) {
+            if (query.isBlank() || searchByName(query, listOf(group), fuzzy = false) { listOf(it.label, it.handle) }.isNotEmpty()) {
                 group
             } else {
                 group.copy(

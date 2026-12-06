@@ -1,6 +1,17 @@
 package chat.papo.mobile.account
 
 import chat.papo.mobile.chat.DoubleTapEmojiStore
+import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.media.jpegSize
+import chat.papo.mobile.media.exifOrientation
+import chat.papo.mobile.media.TURN_MAX_BYTES
+import chat.papo.mobile.media.TURN_HEAD_BYTES
+import chat.papo.mobile.media.HttpRangeFetch
+import chat.papo.mobile.media.decodeTurn
+import chat.papo.mobile.media.encodeTurn
+import chat.papo.mobile.media.thumbnailTurnFromHead
+import chat.papo.mobile.media.attachmentTurnKey
+import chat.papo.mobile.media.ImageTurn
 import chat.papo.mobile.media.LocalThumbnails
 import app.cash.sqldelight.db.SqlDriver
 import chat.papo.mobile.chat.AccessStore
@@ -144,6 +155,39 @@ class AccountSession(
     val recentSearches = RecentSearchFilters()
     /** O tema só deste servidor, se a conta tiver um; no banco cifrado dela. */
     val theme = ServerThemeStore(db.metaQueries, scope, io)
+
+    /**
+     * O giro que a miniatura de [attachment] (da mensagem [messageId]) precisa para ficar em pé (ver [thumbnailTurnFromHead]):
+     * só um JPEG com miniatura deitada pode ser uma foto de retrato que o servidor não endireitou. Lê o começo do original
+     * uma vez, pelo cliente da conta e com Range: [TURN_HEAD_BYTES] bastam na maioria das fotos; só com uma orientação de
+     * retrato e o quadro com as medidas mais adiante (blocos grandes antes dele) lê até [TURN_MAX_BYTES]. A resposta fica
+     * num byte no cache cifrado, com as mídias da mensagem. Uma falha não se repete por um tempo (como os avatares) e um 410
+     * marca o anexo como bloqueado ([guardGone]); quem chama trata a exceção.
+     */
+    suspend fun thumbnailTurn(messageId: String, attachment: AttachmentDto): ImageTurn? {
+        if (!attachment.mimeType.lowercase().startsWith("image/jpeg")) return null
+        val width = attachment.thumbnailWidth ?: return null
+        val height = attachment.thumbnailHeight ?: return null
+        if (width <= height) return null
+        val code = media.get(attachmentTurnKey(attachment.id), holdFailures = true) {
+            guardGone(messageId, attachment.id) {
+                val source = HttpRangeFetch(client, api.attachmentUrl(attachment.id))
+                var head = source.fetch(0, TURN_HEAD_BYTES - 1)
+                if (exifOrientation(head) in 5..8 && jpegSize(head) == null && head.size >= TURN_HEAD_BYTES) {
+                    head = source.fetch(0, TURN_MAX_BYTES - 1)
+                }
+                // Sem as medidas até aqui a resposta é "não girar": guardada, para não baixar o começo da foto toda vez.
+                byteArrayOf(encodeTurn(thumbnailTurnFromHead(head, width, height)))
+            }
+        } ?: return null
+        return code.firstOrNull()?.let(::decodeTurn)
+    }
+
+    /** A imagem de fundo das conversas desta conta, se houver; no banco cifrado dela. */
+    val chatBackground = ChatBackgroundStore(db.metaQueries.asRows(), scope, io)
+
+    /** As preferências que o servidor guarda desta conta (tema, notificações, exibição), lidas uma vez ao abrir a sessão. */
+    val settings = AccountSettings(db.metaQueries, scope, io, fetch = { auth.whoami().settings }, send = auth::updateSettings)
 
     /** Dono do servidor, cargos e entradas por canal desta conta; o `ChatStore` o lê e o atualiza. */
     val permissions = AccessStore(db.metaQueries, api, scope, io, server = auth::server)
@@ -320,6 +364,7 @@ class AccountSession(
             notifier = system.notifier,
             texts = system.texts,
             scope = scope,
+            serverPrefs = { settings.config.value.notifications },
             thumbnails = attachmentThumbnails,
         )
     }
@@ -363,6 +408,7 @@ class AccountSession(
             inbox.start()
             // Uma vez por sessão: com o app indo e voltando da frente só o tempo real religa (regra 15).
             push?.start()
+            settings.start()
         } else {
             ws.start()
         }

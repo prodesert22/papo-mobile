@@ -46,7 +46,7 @@ class RegistryMigrationTest {
             0,
         )
 
-        assertEquals(2L, RegistryDb.Schema.version)
+        assertEquals(3L, RegistryDb.Schema.version)
         RegistryDb.Schema.migrate(driver, 1, RegistryDb.Schema.version)
 
         val store = AccountStore(RegistryDb(driver), StandardTestDispatcher(testScheduler))
@@ -58,5 +58,11 @@ class RegistryMigrationTest {
 
         store.setSignedOut("a1")
         assertTrue(store.get("a1")!!.signedOut)
+
+        // Versão 3: a tabela das configurações do app existe e começa vazia.
+        val settings = RegistryDb(driver).settingQueries
+        assertEquals(null, settings.get("ui.chat_background").executeAsOneOrNull())
+        settings.put("ui.chat_background", "{}")
+        assertEquals("{}", settings.get("ui.chat_background").executeAsOneOrNull())
     }
 }

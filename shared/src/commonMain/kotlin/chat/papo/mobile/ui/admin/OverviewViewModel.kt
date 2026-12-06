@@ -25,7 +25,6 @@ import chat.papo.mobile.media.formatFor
 import chat.papo.mobile.media.readAtMost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,7 +84,7 @@ class OverviewViewModel(
     /** Marca esta conta como sem sessão (o servidor já a encerrou). */
     private val endSession: suspend () -> Unit,
     /** Onde o arquivo escolhido é lido: o provedor do sistema bloqueia a thread. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher,
 ) : ViewModel() {
     private val adminBusy = adminBusyFor(session)
 

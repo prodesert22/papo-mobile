@@ -59,7 +59,7 @@ fun attachmentKindOf(attachment: AttachmentDto): AttachmentKind {
         imagePreview(attachment) != ImagePreview.None -> if (mime == "image/gif") AttachmentKind.Gif else AttachmentKind.Photo
         isRecordedAudioName(attachment.displayName) -> AttachmentKind.Voice
         isAudioAttachment(attachment.mimeType, attachment.displayName) -> AttachmentKind.Audio
-        mime.startsWith("video/") -> AttachmentKind.Video
+        attachment.isVideo -> AttachmentKind.Video
         else -> AttachmentKind.File
     }
 }

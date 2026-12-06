@@ -1,0 +1,15 @@
+-- Configurações do app inteiro que guardam dados da pessoa e por isso não vão para as preferências em claro: aqui ficam
+-- cifradas com o resto do registro. Hoje, o fundo das conversas do app (chave `ui.chat_background`).
+CREATE TABLE app_setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+get:
+SELECT value FROM app_setting WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO app_setting (key, value) VALUES (?, ?);
+
+remove:
+DELETE FROM app_setting WHERE key = ?;

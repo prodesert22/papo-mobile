@@ -37,6 +37,7 @@ class PapoApplication : Application(), NotificationActionHost {
         callPresentation = AndroidCallPresentation(this, activities)
         graph = createAndroidGraph(
             this, activities, R.drawable.ic_stat_notification, R.color.push_notification_color, R.raw.aboutlibraries, pushTokens, callPresentation,
+            klipyApiKey = BuildConfig.KLIPY_API_KEY,
         )
         CallService.hangupHandler = { graph.currentSession()?.calls?.leave() }
         CallService.muteHandler = { graph.currentSession()?.calls?.toggleMute() }
