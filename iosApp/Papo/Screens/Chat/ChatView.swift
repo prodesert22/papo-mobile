@@ -182,13 +182,21 @@ private struct ChatContent: View {
             }
             .padding(.vertical, 8)
           }
-          .defaultScrollAnchor(.bottom)
+          .modifier(AnchoredAtBottom())
           .scrollDismissesKeyboard(.interactively)
           .accessibilityIdentifier("chat.messages")
           // Como a lista invertida do Compose: quem está no fim continua no fim quando chega mensagem ou o teclado abre, e o
           // que a pessoa envia sempre aparece. Quem rolou para ler o histórico fica onde está.
           .onChange(of: ordered.last?.id) { _, _ in
               if atBottom { scrollToBottom(proxy) }
+          }
+          // A primeira carga e os emojis do servidor (que chegam aos poucos e mudam a altura das linhas) não tiram do fim
+          // quem estava nele.
+          .onChange(of: state.value.loadedOnce) { _, loaded in
+              if loaded { scrollToBottom(proxy, animated: false) }
+          }
+          .onChange(of: emojiNames.value.count) { _, _ in
+              if atBottom { scrollToBottom(proxy, animated: false) }
           }
           .onChange(of: pending.value.count) { old, new in
               if new > old { scrollToBottom(proxy) }
@@ -199,8 +207,12 @@ private struct ChatContent: View {
         }
     }
 
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ChatBottom.id, anchor: .bottom) }
+    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ChatBottom.id, anchor: .bottom) }
+        } else {
+            proxy.scrollTo(ChatBottom.id, anchor: .bottom)
+        }
     }
 
     @ViewBuilder
@@ -220,6 +232,20 @@ private struct ChatContent: View {
         }
         if mine || access.value?.deleteOthers == true {
             Button(role: .destructive) { deleting = message } label: { Label(L("msg_delete"), systemImage: "trash") }
+        }
+    }
+}
+
+/// A lista começa no fim e, no iOS 18, continua presa a ele quando o conteúdo muda de tamanho (página antiga carregada em
+/// cima, imagem ou emoji que chega e muda a altura de uma linha): o que está à vista não pula.
+private struct AnchoredAtBottom: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        } else {
+            content.defaultScrollAnchor(.bottom)
         }
     }
 }
