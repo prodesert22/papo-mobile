@@ -40,7 +40,8 @@ final class ChatFlowTests: XCTestCase {
         shot("03-entrar")
         element("addServer.submit").tap()
 
-        let channel = element("home.channel.papo")
+        // O identificador de um NavigationLink dentro de uma List não chega à célula: o canal se acha pelo nome.
+        let channel = text("papo")
         XCTAssertTrue(channel.waitForExistence(timeout: 60), "a lista de canais não apareceu")
         shot("04-inicio")
         channel.tap()
