@@ -31,6 +31,7 @@ object IosPlatform {
     ): AppGraph {
         // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
         DateTimeFormats.formatter = IosDateTimeFormatter
+        SnapshotNotifications.start()
         val crypto = IosCrypto(aesGcm)
         val prefs = IosPrefs()
         return AppGraph(
