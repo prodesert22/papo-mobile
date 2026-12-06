@@ -266,7 +266,7 @@ class MentionSearchTest {
 
     @Test
     fun maisDeCincoResultadosVoltamTodos() {
-        val users = (1..12).map { user("u$it", "ana%02d".format(it)) }
+        val users = (1..12).map { user("u$it", "ana" + it.toString().padStart(2, '0')) }
         assertEquals(12, suggest("ana", users).size) // a lista da tela rola; quem limita é a altura dela
     }
 

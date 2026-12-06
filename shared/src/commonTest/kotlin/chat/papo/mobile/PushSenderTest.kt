@@ -782,8 +782,8 @@ class PushSenderTest {
 
     @Test
     fun falhaDaLinhaOuDaFotoRefazOPushSemOQueFaltouESemLancar() = runTest {
-        val semLinha = FakeAccount().apply { rowFailure = java.io.IOException("sem rede") }
-        val semFoto = FakeAccount().apply { avatars.failure = java.io.IOException("sem rede") }
+        val semLinha = FakeAccount().apply { rowFailure = kotlinx.io.IOException("sem rede") }
+        val semFoto = FakeAccount().apply { avatars.failure = kotlinx.io.IOException("sem rede") }
 
         val a = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(semLinha))).detail()
         val b = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(semFoto))).detail()
@@ -869,7 +869,7 @@ class PushSenderTest {
 
     @Test
     fun falhaQueNaoEEstouroDoTetoNaoPausaAsBuscas() = runTest {
-        val account = FakeAccount().apply { rowFailure = java.io.IOException("sem rede") }
+        val account = FakeAccount().apply { rowFailure = kotlinx.io.IOException("sem rede") }
         val resolver = resolver(FakeEnv(lockEnabled = false, serving = accountsWith(account)))
         assertNull(resolver.detail()?.line?.avatar)
 
@@ -969,7 +969,7 @@ class PushSenderTest {
 
         assertEquals("Enviou um anexo ou embed", resolver.detail(semTexto)?.line?.text)
 
-        account.partsFailure = java.io.IOException("sem rede")
+        account.partsFailure = kotlinx.io.IOException("sem rede")
         assertEquals("Enviou um anexo ou embed", resolver.detail(semTexto)?.line?.text)
         assertEquals(listOf(mensagem, mensagem), account.partsRequests, "um pedido por push, sem repetir")
     }
