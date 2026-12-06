@@ -1,0 +1,91 @@
+name: iOS
+run-name: iOS on ${{ github.ref_name }}
+# The iOS app (iosApp/) only builds on macOS. This workflow is separate from CI so that the required jobs there do not
+# change while the iOS app is experimental.
+on:
+  push:
+    branches: [feat/ios]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  kotlin:
+    name: Shared code on iOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Accept the Android SDK licenses
+        # The shared module also declares the Android target, so Gradle needs the SDK to configure it.
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Run the common and iOS tests on the simulator and link the device framework
+        run: ./gradlew :shared:iosSimulatorArm64Test :shared:linkDebugFrameworkIosArm64 --console=plain
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-kotlin-reports
+          path: shared/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  app:
+    name: iOS app
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Accept the Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen --version
+          xcodebuild -version
+          iosApp/generate.sh
+      - name: Pick a simulator
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -I iosApp/scripts/pick_simulator.py)"
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+      - name: Run the app tests on the simulator
+        run: >-
+          xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo
+          -destination "id=$SIMULATOR" -derivedDataPath build/ios-sim
+          -resultBundlePath build/ios-results/tests.xcresult -quiet
+      - name: Build the unsigned app for sideloading
+        # Without a signature: AltStore, SideStore or Sideloader sign it with the installer's own Apple ID.
+        run: |
+          xcodebuild build -project iosApp/Papo.xcodeproj -scheme Papo -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          mkdir -p build/ipa/Payload
+          cp -R build/ios-device/Build/Products/Release-iphoneos/Papo.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../Papo-unsigned.ipa Payload)
+          ls -l build/Papo-unsigned.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Papo-unsigned-ipa
+          path: build/Papo-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-app-results
+          path: build/ios-results/
+          if-no-files-found: ignore
+          retention-days: 7

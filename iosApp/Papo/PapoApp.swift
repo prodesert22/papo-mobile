@@ -1,0 +1,77 @@
+import Shared
+import SwiftUI
+
+@main
+struct PapoApp: App {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView(model: model, lockState: model.lockState, dataWasWiped: model.dataWasWiped)
+                .overlay {
+                    SecureCover(active: phase == .active, lockEnabled: model.lockEnabled, secureScreen: model.secureScreen)
+                }
+        }
+        .onChange(of: phase) { _, next in
+            switch next {
+            case .active: model.graph.onForeground()
+            case .background: model.graph.onBackground()
+            default: break
+            }
+        }
+    }
+}
+
+/// O grafo do app (dono pela vida do processo, como o `PapoApplication` do Android) e o que a raiz observa nele.
+@MainActor
+final class AppModel: ObservableObject {
+    let graph: AppGraph
+    let lockState: FlowValue<LockState?>
+    let lockEnabled: FlowValue<Bool>
+    let secureScreen: FlowValue<Bool?>
+    let dataWasWiped: FlowValue<Bool>
+
+    init() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        #if DEBUG
+            let debuggable = true
+        #else
+            let debuggable = false
+        #endif
+        graph = IosPlatform.shared.createGraph(
+            aesGcm: CryptoKitAesGcm(),
+            vault: KeychainVault(),
+            versionName: info["CFBundleShortVersionString"] as? String ?? "",
+            versionCode: Int64(info["CFBundleVersion"] as? String ?? "") ?? 0,
+            debuggable: debuggable,
+            libraryDefinitions: { nil }
+        )
+        let lock = graph.lock
+        lockState = FlowValue(lock.state) { $0 as? LockState }
+        lockEnabled = FlowValue(lock.lockEnabled, Kt.bool)
+        secureScreen = FlowValue(lock.secureScreen, Kt.optionalBool)
+        dataWasWiped = FlowValue(lock.dataWasWiped, Kt.bool)
+    }
+}
+
+/// No lugar do FLAG_SECURE do Android. O iOS não impede capturas, mas a prévia do seletor de apps é tirada quando o app deixa de
+/// estar ativo, e ela sai coberta. A regra é a mesma do Android (`secureWindow`): a escolha da pessoa ou, sem escolha, cobrir
+/// quando o bloqueio está ligado.
+struct SecureCover: View {
+    let active: Bool
+    @ObservedObject var lockEnabled: FlowValue<Bool>
+    @ObservedObject var secureScreen: FlowValue<Bool?>
+
+    var body: some View {
+        let protect = secureScreen.value ?? lockEnabled.value
+        if !active && protect {
+            ZStack {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+                Text(verbatim: "papo")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Brand.accent)
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+# Gerados pelo iosApp/generate.sh (XcodeGen e tools/ios_strings.py) e pelo Xcode.
+/Papo.xcodeproj/
+/build/
+xcuserdata/
+*.xcuserstate
