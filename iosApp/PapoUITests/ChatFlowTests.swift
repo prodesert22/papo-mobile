@@ -44,7 +44,8 @@ final class ChatFlowTests: XCTestCase {
         let channel = text("papo")
         XCTAssertTrue(channel.waitForExistence(timeout: 60), "a lista de canais não apareceu")
         shot("04-inicio")
-        channel.tap()
+        // O texto fica dentro do botão da linha e não recebe toque sozinho: toca a tela onde ele está.
+        channel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
 
         let composer = element("chat.composer")
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "a conversa não abriu")
