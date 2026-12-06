@@ -19,11 +19,20 @@ kotlin {
         withHostTest { }
     }
 
-    // Declarados desde já: com mais de um alvo o commonMain só compila contra a
-    // biblioteca comum (sem APIs de Android/Java). A compilação nativa em si
-    // exige macOS e fica desativada no Linux.
-    iosArm64()
-    iosSimulatorArm64()
+    // O app iOS (iosApp/) liga o framework `Shared`. No Linux os klibs do iOS compilam (é o que confere o commonMain contra a
+    // biblioteca comum); ligar o framework e rodar os testes exige macOS.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Shared"
+            // Estático: entra inteiro no executável do app, sem framework dinâmico para embutir e assinar.
+            isStatic = true
+        }
+        // O framework não liga o sqlite (o app liga o SQLCipher no lugar dele); o binário dos testes, que não passa pelo
+        // app, liga o do sistema.
+        target.binaries.all {
+            if (this is org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable) linkerOpts("-lsqlite3")
+        }
+    }
 
     compilerOptions {
         optIn.add("kotlin.time.ExperimentalTime")
@@ -115,6 +124,8 @@ kotlin {
 }
 
 sqldelight {
+    // No iOS quem liga a biblioteca é o app: o SQLCipher, no lugar do sqlite do sistema (ver IosDatabaseFactory).
+    linkSqlite.set(false)
     databases {
         create("RegistryDb") {
             dialect(libs.sqldelight.dialect)

@@ -1,0 +1,58 @@
+package chat.papo.mobile.platform
+
+import chat.papo.mobile.AppGraph
+import chat.papo.mobile.PlatformDeps
+import chat.papo.mobile.core.AppDispatchers
+import chat.papo.mobile.core.BuildInfo
+import io.ktor.client.engine.darwin.Darwin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUserDomainMask
+
+/**
+ * Monta o grafo do app com as implementações iOS, como `createAndroidGraph` no Android. O app em Swift chama uma vez, na
+ * abertura, e guarda o grafo pela vida do processo.
+ *
+ * Fora desta primeira versão (ficam null em [PlatformDeps], e a parte comum esconde o recurso): push e notificações, segundo
+ * plano, chamadas, áudio e vídeo, gravação de voz, atualização dentro do app (proibida pela Apple) e idioma escolhido no app.
+ */
+object IosPlatform {
+    fun createGraph(
+        aesGcm: AesGcm,
+        vault: KeyVault,
+        versionName: String,
+        versionCode: Long,
+        debuggable: Boolean,
+        /** O JSON das licenças de terceiros que o build copiou para o pacote do app; null se não estiver lá. */
+        libraryDefinitions: () -> String?,
+    ): AppGraph {
+        val crypto = IosCrypto(aesGcm)
+        val prefs = IosPrefs()
+        return AppGraph(
+            PlatformDeps(
+                crypto = crypto,
+                keyStore = IosMasterKeyStore(vault, crypto),
+                prefs = prefs,
+                databases = IosDatabaseFactory(),
+                httpEngine = Darwin.create(),
+                dispatchers = AppDispatchers(
+                    main = Dispatchers.Main.immediate,
+                    io = Dispatchers.IO,
+                    default = Dispatchers.Default,
+                    background = Dispatchers.Default.limitedParallelism(2),
+                ),
+                mediaDirectory = mediaDirectory(),
+                build = BuildInfo(versionName = versionName, versionCode = versionCode, debuggable = debuggable),
+                libraryDefinitions = libraryDefinitions,
+            ),
+        )
+    }
+
+    /** O cache de mídia em `Caches/media`: o sistema pode apagá-lo, e o [chat.papo.mobile.media.MediaCache] só grava nele cifrado. */
+    private fun mediaDirectory(): String {
+        val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).first() as String
+        return "$caches/media"
+    }
+}
