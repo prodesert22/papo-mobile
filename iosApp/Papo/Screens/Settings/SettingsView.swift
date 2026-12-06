@@ -90,6 +90,9 @@ private struct SettingsContent: View {
                 Section(L("settings_about")) {
                     Text(L("settings_version", graph.appVersion))
                     Text(L("settings_storage_body")).font(.footnote).foregroundStyle(Brand.muted)
+                    Text(L("about_license_notice")).font(.footnote).foregroundStyle(Brand.muted)
+                    NavigationLink(L("licenses_title")) { LicensesView() }
+                        .accessibilityIdentifier("settings.licenses")
                     if let source = URL(string: "https://github.com/prodesert22/papo-mobile") {
                         Link(source.absoluteString, destination: source).font(.footnote)
                     }

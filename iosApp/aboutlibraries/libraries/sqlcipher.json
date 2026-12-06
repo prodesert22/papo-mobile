@@ -1,0 +1,15 @@
+{
+  "uniqueId": "net.zetetic:sqlcipher-swift",
+  "artifactVersion": "4.20.0",
+  "name": "SQLCipher",
+  "description": "Banco SQLite cifrado, ligado ao app iOS pelo Swift Package Manager.",
+  "website": "https://www.zetetic.net/sqlcipher/",
+  "developers": [
+    {
+      "name": "Zetetic LLC"
+    }
+  ],
+  "licenses": [
+    "sqlcipher-community"
+  ]
+}

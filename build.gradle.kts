@@ -8,4 +8,5 @@ plugins {
     alias(libs.plugins.sqldelight) apply false
     alias(libs.plugins.google.services) apply false
     alias(libs.plugins.aboutlibraries.android) apply false
+    alias(libs.plugins.aboutlibraries) apply false
 }

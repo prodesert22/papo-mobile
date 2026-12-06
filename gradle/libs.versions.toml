@@ -165,3 +165,5 @@ compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "
 google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
 aboutlibraries-android = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibraries" }
+# O mesmo gerador de licenças para o app iOS, que não tem o plugin Android: lê o grafo do alvo iosArm64 do `shared`.
+aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin", version.ref = "aboutlibraries" }

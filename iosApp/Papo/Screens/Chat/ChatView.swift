@@ -22,7 +22,8 @@ struct ChatView: View {
             pending: screen.pending,
             state: screen.state,
             access: screen.access,
-            users: screen.users
+            users: screen.users,
+            emojiNames: screen.emojiNames
         )
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -40,6 +41,9 @@ final class ChatScreenModel: ObservableObject {
     let state: FlowValue<ChatUiState>
     let access: FlowValue<ConversationAccess?>
     let users: FlowValue<[String: User]>
+    /// O nome de cada emoji do servidor e o id dele, para o `:nome:` virar imagem.
+    let emojiNames: FlowValue<[String: String]>
+    let emojiImages: EmojiImages
     @Published var draft = ""
     private var draftSubscription: FlowSubscription?
 
@@ -53,6 +57,12 @@ final class ChatScreenModel: ObservableObject {
         state = FlowValue(vm.state) { $0 as! ChatUiState }
         access = FlowValue(vm.access) { $0 as? ConversationAccess }
         users = FlowValue(session.chat.users) { Kt.map($0) }
+        emojiNames = FlowValue(session.emojis.state) { (value: Any?) -> [String: String] in
+            guard let emojis = value as? ServerEmojis else { return [:] }
+            return emojis.idByName
+        }
+        emojiImages = EmojiImages(session: session)
+        session.emojis.start(force: false)
         draft = ChatDraft.shared.text(viewModel: vm)
         // O que o ViewModel põe no compositor (rascunho guardado, texto da edição, campo limpo depois de enviar).
         draftSubscription = ChatDraft.shared.watch(viewModel: vm) { [weak self] text in
@@ -88,6 +98,7 @@ private struct ChatContent: View {
     @ObservedObject var state: FlowValue<ChatUiState>
     @ObservedObject var access: FlowValue<ConversationAccess?>
     @ObservedObject var users: FlowValue<[String: User]>
+    @ObservedObject var emojiNames: FlowValue<[String: String]>
 
     @State private var deleting: Message?
     @State private var viewing: ViewedImage?
@@ -151,6 +162,8 @@ private struct ChatContent: View {
                         message: message,
                         previous: index > 0 ? ordered[index - 1] : nil,
                         users: users.value,
+                        emojiNames: emojiNames.value,
+                        emojis: screen.emojiImages,
                         mine: message.authorId == session.userId,
                         onImage: { viewing = $0 }
                     )

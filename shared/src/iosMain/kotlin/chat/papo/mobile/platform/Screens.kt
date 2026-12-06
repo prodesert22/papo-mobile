@@ -105,6 +105,10 @@ object IosMedia {
         session.media.get(avatarMediaName(userId, version), holdFailures = true) { session.fetchAvatar(userId) }
     }
 
+    /** A imagem do emoji do servidor [id], da carga do catálogo da conta; null se o servidor não o tem. */
+    @Throws(CancellationException::class)
+    suspend fun emoji(session: AccountSession, id: String): NSData? = quietly { session.emojis.imageBytes(id) }
+
     private suspend fun original(session: AccountSession, messageId: String, attachment: AttachmentDto): ByteArray? =
         session.media.get(attachmentOriginalKey(attachment.id)) {
             session.guardGone(messageId, attachment.id) { session.api.attachment(attachment.id) }

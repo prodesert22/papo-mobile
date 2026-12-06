@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.sqldelight)
+    alias(libs.plugins.aboutlibraries)
 }
 
 kotlin {
@@ -142,4 +143,22 @@ sqldelight {
 
 compose.resources {
     packageOfResClass = "chat.papo.mobile.resources"
+}
+
+// Licenças de terceiros do app iOS: o mesmo gerador do Android, no grafo do alvo iosArm64 (o que vai no framework), sem rede
+// e no modo estrito. O SQLCipher entra pelo Swift Package Manager, fora do Gradle: vem de `iosApp/aboutlibraries/libraries`.
+// O iosApp copia o JSON para o pacote do app a cada compilação (`:shared:exportIosLibraryDefinitions`).
+aboutLibraries {
+    offlineMode = true
+    collect {
+        configPath = rootProject.file("iosApp/aboutlibraries")
+    }
+    export {
+        outputFile = layout.buildDirectory.file("generated/aboutlibraries/ios/aboutlibraries.json")
+        variant = "metadataIosMain"
+    }
+    license {
+        strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
+        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-3-Clause", "SQLCipher Community Edition License")
+    }
 }

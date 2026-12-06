@@ -46,7 +46,11 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           cd "$SRCROOT/.."
-          ./gradlew :shared:embedAndSignAppleFrameworkForXcode --console=plain
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode :shared:exportLibraryDefinitions --console=plain
+          # A lista de licenças de terceiros que a tela Licenças lê.
+          bundle="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          mkdir -p "$bundle"
+          cp shared/build/generated/aboutlibraries/ios/aboutlibraries.json "$bundle/aboutlibraries.json"
       - name: Generate the string catalogs
         basedOnDependencyAnalysis: false
         script: |

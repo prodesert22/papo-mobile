@@ -7,6 +7,8 @@ struct MessageRow: View {
     let message: Message
     let previous: Message?
     let users: [String: User]
+    let emojiNames: [String: String]
+    @ObservedObject var emojis: EmojiImages
     let mine: Bool
     let onImage: (ViewedImage) -> Void
 
@@ -34,7 +36,7 @@ struct MessageRow: View {
                     }
                 }
                 if !message.content.isEmpty {
-                    MessageBody(content: message.content, users: users, revealed: $revealed)
+                    MessageBody(content: message.content, users: users, emojiNames: emojiNames, emojis: emojis, revealed: $revealed)
                 }
                 if message.edited {
                     Text(L("chat_edited")).font(.caption2).foregroundStyle(Brand.muted)
@@ -53,6 +55,17 @@ struct MessageRow: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// O emoji da reação: o Unicode, ou a imagem do emoji do servidor (o nome dele enquanto ela não chega).
+    private func reactionLabel(_ reaction: ReactionSummaryDto) -> Text {
+        let count = Text(verbatim: " \(reaction.count)")
+        if let id = reaction.emojiId {
+            if let image = emojis.image(id) { return Text(Image(uiImage: image)) + count }
+            let name = emojiNames.first { $0.value == id }?.key
+            return Text(verbatim: name.map { ":\($0):" } ?? "⭐") + count
+        }
+        return Text(verbatim: reaction.unicode ?? "⭐") + count
+    }
+
     private var authorName: String {
         if let external = message.externalAuthor, !external.name.isEmpty { return external.name }
         if let id = message.authorId, let user = users[id] { return user.displayName }
@@ -63,7 +76,7 @@ struct MessageRow: View {
         HStack(spacing: 6) {
             ForEach(Array(message.reactions.enumerated()), id: \.offset) { _, reaction in
                 let mineReaction = message.reactedWith(reaction: reaction)
-                Text("\(reaction.unicode ?? "⭐") \(reaction.count)")
+                reactionLabel(reaction)
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
