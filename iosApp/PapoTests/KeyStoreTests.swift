@@ -53,10 +53,13 @@ final class KeyStoreTests: XCTestCase {
     }
 
     func testCreateReplacesAnOldKey() async throws {
-        let first = try XCTUnwrap(try await store.create() as? KeyResultSuccess).masterKey
-        let second = try XCTUnwrap(try await store.create() as? KeyResultSuccess).masterKey
+        let firstResult = try await store.create()
+        let first = try XCTUnwrap(firstResult as? KeyResultSuccess).masterKey
+        let secondResult = try await store.create()
+        let second = try XCTUnwrap(secondResult as? KeyResultSuccess).masterKey
         XCTAssertNotEqual(Bytes.shared.toData(bytes: first), Bytes.shared.toData(bytes: second))
-        let opened = try XCTUnwrap(try await store.unlock(prompt: prompt) as? KeyResultSuccess).masterKey
+        let openedResult = try await store.unlock(prompt: prompt)
+        let opened = try XCTUnwrap(openedResult as? KeyResultSuccess).masterKey
         XCTAssertEqual(Bytes.shared.toData(bytes: second), Bytes.shared.toData(bytes: opened))
     }
 }
