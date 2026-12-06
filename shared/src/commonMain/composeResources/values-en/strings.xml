@@ -26,6 +26,8 @@
     <string name="lock_body">Use your fingerprint to open your conversations.</string>
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Papo</string>
+    <string name="ios_face_id_usage">Papo uses Face ID to open your conversations when the lock is on.</string>
+    <string name="ios_lock_body">Use Face ID or your device passcode to open your conversations.</string>
     <string name="lock_prompt_subtitle">Confirm it is you to open your conversations</string>
     <string name="lock_enable_prompt_title">Turn on fingerprint lock</string>
     <string name="lock_enable_prompt_subtitle">Confirm it is you to protect your conversations</string>
