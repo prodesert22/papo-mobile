@@ -163,8 +163,8 @@ private struct AddServerContent: View {
         VStack(alignment: .leading, spacing: 16) {
             serverHeader
             Picker("", selection: Binding(
-                get: { current.mode == CredentialsMode.register ? 1 : 0 },
-                set: { vm.setMode(value: $0 == 1 ? CredentialsMode.register : CredentialsMode.login) }
+                get: { current.mode == CredentialsMode.register_ ? 1 : 0 },
+                set: { vm.setMode(value: $0 == 1 ? CredentialsMode.register_ : CredentialsMode.login) }
             )) {
                 Text(L("login_tab")).tag(0)
                 Text(L("register_tab")).tag(1)
@@ -189,7 +189,7 @@ private struct AddServerContent: View {
                         SecureField(L("login_password"), text: $password)
                     }
                 }
-                .textContentType(current.mode == CredentialsMode.register ? .newPassword : .password)
+                .textContentType(current.mode == CredentialsMode.register_ ? .newPassword : .password)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -205,11 +205,11 @@ private struct AddServerContent: View {
             }
             .padding(12)
             .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
-            if current.mode == CredentialsMode.register {
+            if current.mode == CredentialsMode.register_ {
                 Text(L("register_password_rule")).font(.footnote).foregroundStyle(Brand.muted)
             }
             primary(
-                current.mode == CredentialsMode.register ? L("register_submit") : L("login_submit"),
+                current.mode == CredentialsMode.register_ ? L("register_submit") : L("login_submit"),
                 id: "addServer.submit",
                 enabled: !username.isEmpty && !password.isEmpty,
                 action: submit
