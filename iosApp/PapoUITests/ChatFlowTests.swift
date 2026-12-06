@@ -1,0 +1,81 @@
+import XCTest
+
+/// O caminho principal do app contra o backend falso (tools/dev/fake_papo.py com FAKE_PERMISSIONS=demo e o
+/// iosApp/scripts/seed_fake.py): entrar num servidor `http://`, abrir um canal, ver a imagem semeada, escrever e enviar.
+/// Guarda uma captura de cada passo, no tema do simulador (a CI roda uma vez no claro e outra no escuro).
+/// Só o backend falso: isto não prova a integração com um servidor Papo de verdade.
+final class ChatFlowTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var appearance = "claro"
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        appearance = UITraitCollection.current.userInterfaceStyle == .dark ? "escuro" : "claro"
+    }
+
+    func testSignInOpenChannelAndSend() {
+        let server = ProcessInfo.processInfo.environment["PAPO_SERVER"] ?? "http://127.0.0.1:8099"
+        app.launch()
+
+        let address = element("addServer.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 60), "a tela de entrar não apareceu")
+        shot("01-endereco")
+        address.tap()
+        address.typeText(server)
+        element("addServer.find").tap()
+
+        let accept = element("addServer.acceptInsecure")
+        XCTAssertTrue(accept.waitForExistence(timeout: 30), "o aviso de http:// não apareceu")
+        shot("02-aviso-http")
+        accept.tap()
+
+        let username = element("addServer.username")
+        XCTAssertTrue(username.waitForExistence(timeout: 30))
+        username.tap()
+        username.typeText("dona")
+        let password = element("addServer.password")
+        password.tap()
+        password.typeText("Senha@000")
+        shot("03-entrar")
+        element("addServer.submit").tap()
+
+        let channel = element("home.channel.papo")
+        XCTAssertTrue(channel.waitForExistence(timeout: 60), "a lista de canais não apareceu")
+        shot("04-inicio")
+        channel.tap()
+
+        let composer = element("chat.composer")
+        XCTAssertTrue(composer.waitForExistence(timeout: 30), "a conversa não abriu")
+        // A mensagem que o seed_fake.py mandou, com o negrito do Markdown já aplicado.
+        XCTAssertTrue(app.staticTexts["Foto do mural novo"].waitForExistence(timeout: 30), "a mensagem semeada não apareceu")
+        sleep(3)
+        shot("05-conversa")
+
+        composer.tap()
+        composer.typeText("Olá do iPhone")
+        shot("06-teclado")
+        element("chat.send").tap()
+        XCTAssertTrue(app.staticTexts["Olá do iPhone"].waitForExistence(timeout: 30), "a mensagem enviada não apareceu")
+        sleep(2)
+        shot("07-enviada")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let settings = element("home.settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(element("settings.lock").waitForExistence(timeout: 10))
+        shot("08-ajustes")
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "\(name)-\(appearance)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

@@ -80,6 +80,19 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(KOTLIN_FRAMEWORKS)
 
+  PapoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PapoUITests
+    dependencies:
+      - target: Papo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.papo.mobile.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Papo
+
 schemes:
   Papo:
     build:
@@ -89,4 +102,14 @@ schemes:
     test:
       targets:
         - PapoTests
+      gatherCoverageData: false
+  # O caminho principal contra o backend falso; precisa dele no ar (ver .github/workflows/ios.yml).
+  PapoUITests:
+    build:
+      targets:
+        Papo: all
+        PapoUITests: [test]
+    test:
+      targets:
+        - PapoUITests
       gatherCoverageData: false

@@ -60,11 +60,49 @@ jobs:
         run: |
           udid="$(xcrun simctl list devices available --json | python3 -I iosApp/scripts/pick_simulator.py)"
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          # The on-screen keyboard shows only without a hardware keyboard; the screenshots check the chat with it open.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$udid"
       - name: Run the app tests on the simulator
         run: >-
           xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo
           -destination "id=$SIMULATOR" -derivedDataPath build/ios-sim
           -resultBundlePath build/ios-results/tests.xcresult -quiet
+      - name: Start the fake backend
+        # Only the fake backend from the OpenAPI file: the UI test does not prove the integration with a real server.
+        run: |
+          FAKE_PERMISSIONS=demo nohup python3 -I tools/dev/fake_papo.py 8099 > build/fake_papo.log 2>&1 &
+          python3 -I iosApp/scripts/seed_fake.py http://127.0.0.1:8099
+      - name: Run the UI flow in the light and dark themes
+        run: |
+          for appearance in light dark; do
+            xcrun simctl uninstall "$SIMULATOR" chat.papo.mobile || true
+            xcrun simctl ui "$SIMULATOR" appearance "$appearance"
+            xcodebuild test -project iosApp/Papo.xcodeproj -scheme PapoUITests \
+              -destination "id=$SIMULATOR" -derivedDataPath build/ios-sim \
+              -resultBundlePath "build/ios-results/ui-$appearance.xcresult" -quiet \
+              TEST_RUNNER_PAPO_SERVER=http://127.0.0.1:8099
+          done
+      - name: Export the screenshots
+        if: always()
+        run: |
+          for bundle in build/ios-results/ui-*.xcresult; do
+            [ -d "$bundle" ] || continue
+            out="build/screenshots/$(basename "$bundle" .xcresult)"
+            mkdir -p "$out"
+            xcrun xcresulttool export attachments --path "$bundle" --output-path "$out" || true
+          done
+          ls -R build/screenshots || true
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-screenshots
+          path: |
+            build/screenshots/
+            build/fake_papo.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Build the unsigned app for sideloading
         # Without a signature: AltStore, SideStore or Sideloader sign it with the installer's own Apple ID.
         run: |
