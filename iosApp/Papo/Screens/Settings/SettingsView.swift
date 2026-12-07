@@ -47,6 +47,7 @@ private struct SettingsContent: View {
     @State private var changing = false
     @State private var lockProblem: String?
     @State private var confirmSignOut = false
+    @State private var editingProfile = false
 
     private var lock: AppLock { graph.lock }
 
@@ -83,6 +84,10 @@ private struct SettingsContent: View {
 
                 Section(account.label ?? account.serverName) {
                     Text("@\(account.username) · \(account.server.display)").foregroundStyle(Brand.muted)
+                    if app.accounts.session(accountId: account.id) != nil {
+                        Button(L("profile_edit_action")) { editingProfile = true }
+                            .accessibilityIdentifier("settings.editProfile")
+                    }
                     Button(L("account_remove"), role: .destructive) { confirmSignOut = true }
                         .accessibilityIdentifier("settings.signOut")
                 }
@@ -102,6 +107,11 @@ private struct SettingsContent: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button(L("action_close"), action: onClose) }
+            }
+            .sheet(isPresented: $editingProfile) {
+                if let session = app.accounts.session(accountId: account.id) {
+                    EditProfileView(session: session) { editingProfile = false }
+                }
             }
             .alert(L("account_remove_title", account.label ?? account.serverName), isPresented: $confirmSignOut) {
                 Button(L("account_remove_confirm"), role: .destructive) {

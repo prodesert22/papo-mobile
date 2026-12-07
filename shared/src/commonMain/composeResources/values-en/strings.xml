@@ -32,6 +32,9 @@
     <string name="ios_settings_lock">Lock with Face ID</string>
     <string name="ios_settings_lock_body">Asks for Face ID (or your device passcode) to open Papo. Without it, the data stored here cannot be read.</string>
     <string name="ios_settings_lock_not_enrolled">Set a passcode in your device settings to use the lock.</string>
+    <string name="ios_msg_react">React</string>
+    <string name="ios_profile_edit_avatar_help">The image is cropped to a centered square and reduced to at most 512 px before it is sent, without location data.</string>
+    <string name="ios_profile_edit_banner_help">The image is cropped to a centered 3:1 area and reduced to at most 1536 × 512 px before it is sent, without location data.</string>
     <string name="lock_prompt_subtitle">Confirm it is you to open your conversations</string>
     <string name="lock_enable_prompt_title">Turn on fingerprint lock</string>
     <string name="lock_enable_prompt_subtitle">Confirm it is you to protect your conversations</string>
