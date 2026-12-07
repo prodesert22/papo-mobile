@@ -64,12 +64,25 @@ final class ChatFlowTests: XCTestCase {
         sleep(2)
         shot("07-enviada")
 
+        element("chat.emoji").tap()
+        XCTAssertTrue(text("Smileys & emotion").waitForExistence(timeout: 15) || app.searchFields.firstMatch.waitForExistence(timeout: 5),
+                      "o seletor de emoji não abriu")
+        sleep(1)
+        shot("07b-emoji")
+        closeSheet()
+
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let settings = element("home.settings")
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         XCTAssertTrue(element("settings.lock").waitForExistence(timeout: 10))
         shot("08-ajustes")
+
+        element("settings.editProfile").tap()
+        XCTAssertTrue(element("editProfile.save").waitForExistence(timeout: 20), "a edição do perfil não abriu")
+        sleep(2)
+        shot("08b-editar-perfil")
+        closeSheet()
 
         let licenses = element("settings.licenses")
         if !licenses.isHittable { app.swipeUp() }
@@ -91,6 +104,17 @@ final class ChatFlowTests: XCTestCase {
             }
             sleep(1)
         }
+    }
+
+    /// Fecha a folha que está na frente pelo botão "Fechar" dela.
+    private func closeSheet() {
+        // Com uma folha sobre outra há dois "Fechar": o da frente é o último que recebe toque.
+        let closes = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Fechar", "Cerrar"]))
+        _ = closes.firstMatch.waitForExistence(timeout: 5)
+        if let close = closes.allElementsBoundByIndex.reversed().first(where: { $0.isHittable }) {
+            close.tap()
+        }
+        sleep(1)
     }
 
     private func element(_ id: String) -> XCUIElement {
