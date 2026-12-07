@@ -5,11 +5,14 @@ import SwiftUI
 struct ChatView: View {
     let session: AccountSession
     let title: String
+    /// Abre outra conversa (a direta que o perfil abriu) na pilha da tela principal.
+    let onOpenChat: (String, String) -> Void
     @StateObject private var screen: ChatScreenModel
 
-    init(session: AccountSession, channelId: String, title: String) {
+    init(session: AccountSession, channelId: String, title: String, onOpenChat: @escaping (String, String) -> Void) {
         self.session = session
         self.title = title
+        self.onOpenChat = onOpenChat
         _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId))
     }
 
@@ -23,7 +26,8 @@ struct ChatView: View {
             state: screen.state,
             access: screen.access,
             users: screen.users,
-            emojiNames: screen.emojiNames
+            emojiNames: screen.emojiNames,
+            onOpenChat: onOpenChat
         )
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -99,10 +103,17 @@ private struct ChatContent: View {
     @ObservedObject var access: FlowValue<ConversationAccess?>
     @ObservedObject var users: FlowValue<[String: User]>
     @ObservedObject var emojiNames: FlowValue<[String: String]>
+    let onOpenChat: (String, String) -> Void
 
     @State private var deleting: Message?
     @State private var viewing: ViewedImage?
+    @State private var playing: ViewedMedia?
+    @State private var profile: ProfileTarget?
+    @State private var reactingTo: Message?
     @State private var atBottom = true
+    /// A lista já chegou ao fim uma vez: só depois disso o topo à vista pede a página anterior. Antes, a primeira linha
+    /// "aparece" durante o primeiro desenho, e cada página carregada puxava a seguinte.
+    @State private var reachedBottom = false
 
     private var vm: ChatViewModel { screen.viewModel }
 
@@ -122,7 +133,8 @@ private struct ChatContent: View {
                     state: state.value,
                     canAttach: access.value?.attach == true,
                     placeholder: L("chat_placeholder", title),
-                    users: users.value
+                    users: users.value,
+                    emojiNames: emojiNames.value
                 )
             }
         }
@@ -138,6 +150,24 @@ private struct ChatContent: View {
         }
         .fullScreenCover(item: $viewing) { image in
             ImageViewer(session: session, image: image) { viewing = nil }
+        }
+        .fullScreenCover(item: $playing) { media in
+            MediaPlayerView(session: session, media: media) { playing = nil }
+        }
+        .sheet(item: $profile) { target in
+            ProfileView(session: session, userId: target.id, onOpenChat: { channelId, name in
+                profile = nil
+                onOpenChat(channelId, name)
+            }, onClose: { profile = nil })
+        }
+        .sheet(item: $reactingTo) { message in
+            EmojiPicker(emojiNames: emojiNames.value, emojis: screen.emojiImages, onPick: { choice in
+                switch choice {
+                case let .unicode(char): vm.react(message: message, emojiId: nil, unicode: char)
+                case let .server(id, _): vm.react(message: message, emojiId: id, unicode: nil)
+                }
+                reactingTo = nil
+            }, onClose: { reactingTo = nil })
         }
     }
 
@@ -165,11 +195,18 @@ private struct ChatContent: View {
                         emojiNames: emojiNames.value,
                         emojis: screen.emojiImages,
                         mine: message.authorId == session.userId,
-                        onImage: { viewing = $0 }
+                        onImage: { viewing = $0 },
+                        onMedia: { playing = $0 },
+                        onProfile: { profile = ProfileTarget(id: $0) },
+                        onReact: { reaction in
+                            vm.react(message: message, emojiId: reaction.emojiId, unicode: reaction.unicode)
+                        }
                     )
                     .contextMenu { actions(for: message) }
                     .onAppear {
-                        if index == 0 && !state.value.reachedStart && !state.value.loadingOlder { vm.loadOlder() }
+                        if index == 0 && reachedBottom && !atBottom && !state.value.reachedStart && !state.value.loadingOlder {
+                            vm.loadOlder()
+                        }
                         if index == ordered.count - 1 { vm.markRead(message: message) }
                     }
                 }
@@ -177,7 +214,10 @@ private struct ChatContent: View {
                     PendingRow(item: item, vm: vm)
                 }
                 Color.clear.frame(height: 4).id(ChatBottom.id)
-                    .onAppear { atBottom = true }
+                    .onAppear {
+                        atBottom = true
+                        reachedBottom = true
+                    }
                     .onDisappear { atBottom = false }
             }
             .padding(.vertical, 8)
@@ -221,6 +261,9 @@ private struct ChatContent: View {
         if access.value?.send == true {
             Button { vm.startReply(message: message) } label: { Label(L("msg_reply"), systemImage: "arrowshape.turn.up.left") }
         }
+        if access.value?.react == true {
+            Button { reactingTo = message } label: { Label(L("ios_msg_react"), systemImage: "face.smiling") }
+        }
         if !message.content.isEmpty {
             Button { UIPasteboard.general.string = message.content } label: { Label(L("msg_copy"), systemImage: "doc.on.doc") }
         }
@@ -249,6 +292,13 @@ private struct AnchoredAtBottom: ViewModifier {
         }
     }
 }
+
+/// O usuário cujo perfil está aberto.
+struct ProfileTarget: Identifiable {
+    let id: String
+}
+
+extension Message: @retroactive Identifiable {}
 
 enum ChatBottom {
     static let id = "chat.bottom"

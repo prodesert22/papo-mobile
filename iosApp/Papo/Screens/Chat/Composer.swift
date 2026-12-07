@@ -11,8 +11,10 @@ struct Composer: View {
     let canAttach: Bool
     let placeholder: String
     let users: [String: User]
+    let emojiNames: [String: String]
 
     @State private var photos: [PhotosPickerItem] = []
+    @State private var choosingEmoji = false
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @FocusState private var focused: Bool
@@ -71,6 +73,11 @@ struct Composer: View {
                     .padding(.vertical, 8)
                     .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 18))
                     .accessibilityIdentifier("chat.composer")
+                Button { choosingEmoji = true } label: {
+                    Image(systemName: "face.smiling").font(.title2)
+                }
+                .accessibilityLabel(L("chat_emoji"))
+                .accessibilityIdentifier("chat.emoji")
                 Button(action: send) {
                     if state.savingEdit {
                         ProgressView()
@@ -92,6 +99,12 @@ struct Composer: View {
             photos = []
             Task { await addPhotos(items) }
         }
+        .sheet(isPresented: $choosingEmoji) {
+            EmojiPicker(emojiNames: emojiNames, emojis: screen.emojiImages, onPick: { choice in
+                insert(choice)
+                choosingEmoji = false
+            }, onClose: { choosingEmoji = false })
+        }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { addFiles(urls) }
         }
@@ -100,6 +113,21 @@ struct Composer: View {
     private var canSend: Bool {
         let hasText = !screen.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return !state.savingEdit && (hasText || !state.files.isEmpty) && state.filesReady
+    }
+
+    /// Põe o emoji no fim do rascunho (o campo do SwiftUI não informa o cursor): o Unicode, ou `:nome:` do servidor, que
+    /// todos os clientes Papo mostram como a imagem.
+    private func insert(_ choice: EmojiChoice) {
+        let piece: String
+        switch choice {
+        case let .unicode(char): piece = char
+        case let .server(_, name): piece = ":\(name):"
+        }
+        let current = screen.draft
+        let separator = current.isEmpty || current.hasSuffix(" ") ? "" : " "
+        let text = current + separator + piece
+        screen.draft = text
+        screen.typed(text)
     }
 
     private func send() {

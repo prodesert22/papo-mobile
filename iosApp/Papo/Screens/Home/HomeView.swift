@@ -34,7 +34,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: ChatRoute.self) { route in
                 if let session = app.accounts.session(accountId: route.accountId) {
-                    ChatView(session: session, channelId: route.channelId, title: route.title)
+                    ChatView(session: session, channelId: route.channelId, title: route.title) { channelId, name in
+                        path.append(ChatRoute(accountId: route.accountId, channelId: channelId, title: name))
+                    }
                 }
             }
         }

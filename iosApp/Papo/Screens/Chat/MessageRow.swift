@@ -11,6 +11,10 @@ struct MessageRow: View {
     @ObservedObject var emojis: EmojiImages
     let mine: Bool
     let onImage: (ViewedImage) -> Void
+    let onMedia: (ViewedMedia) -> Void
+    let onProfile: (String) -> Void
+    /// Toca numa reação: a pessoa entra ou sai dela (o `ChatViewModel.react` alterna).
+    let onReact: (ReactionSummaryDto) -> Void
 
     @State private var revealed: Set<Int> = []
 
@@ -23,6 +27,7 @@ struct MessageRow: View {
         HStack(alignment: .top, spacing: 10) {
             if startsGroup {
                 Avatar(session: session, user: message.authorId.flatMap { users[$0] }, name: authorName)
+                    .onTapGesture { openProfile() }
             } else {
                 Color.clear.frame(width: 36, height: 1)
             }
@@ -30,6 +35,7 @@ struct MessageRow: View {
                 if startsGroup {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(authorName).font(.subheadline.weight(.semibold))
+                            .onTapGesture { openProfile() }
                         Text(Screens.shared.messageTime(message: message))
                             .font(.caption)
                             .foregroundStyle(Brand.muted)
@@ -42,7 +48,7 @@ struct MessageRow: View {
                     Text(L("chat_edited")).font(.caption2).foregroundStyle(Brand.muted)
                 }
                 ForEach(message.attachments, id: \.id) { attachment in
-                    AttachmentView(session: session, messageId: message.id, attachment: attachment, onImage: onImage)
+                    AttachmentView(session: session, messageId: message.id, attachment: attachment, onImage: onImage, onMedia: onMedia)
                 }
                 if !message.reactions.isEmpty {
                     reactions
@@ -66,6 +72,12 @@ struct MessageRow: View {
         return Text(verbatim: reaction.unicode ?? "⭐") + count
     }
 
+    /// O perfil de quem escreveu; webhooks e autores de pontes não têm perfil no servidor.
+    private func openProfile() {
+        guard message.webhookId == nil, message.externalAuthor == nil, let id = message.authorId else { return }
+        onProfile(id)
+    }
+
     private var authorName: String {
         if let external = message.externalAuthor, !external.name.isEmpty { return external.name }
         if let id = message.authorId, let user = users[id] { return user.displayName }
@@ -76,14 +88,17 @@ struct MessageRow: View {
         HStack(spacing: 6) {
             ForEach(Array(message.reactions.enumerated()), id: \.offset) { _, reaction in
                 let mineReaction = message.reactedWith(reaction: reaction)
-                reactionLabel(reaction)
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        mineReaction ? Brand.accent.opacity(0.25) : Brand.surfaceVariant,
-                        in: Capsule()
-                    )
+                Button { onReact(reaction) } label: {
+                    reactionLabel(reaction)
+                        .font(.caption)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            mineReaction ? Brand.accent.opacity(0.25) : Brand.surfaceVariant,
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -94,6 +109,7 @@ struct Avatar: View {
     let session: AccountSession
     let user: User?
     let name: String
+    var size: CGFloat = 36
     @State private var image: UIImage?
 
     var body: some View {
@@ -105,7 +121,7 @@ struct Avatar: View {
                 Text(String(name.prefix(1)).uppercased()).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.muted)
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
         .task(id: user.map { "\($0.id)/\($0.avatarVersion)" }) {
