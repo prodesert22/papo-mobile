@@ -216,7 +216,8 @@ private struct ChatContent: View {
                 Color.clear.frame(height: 4).id(ChatBottom.id)
                     .onAppear {
                         atBottom = true
-                        reachedBottom = true
+                        // Com a lista ainda vazia o fim aparece logo: só conta depois de haver mensagens.
+                        if !ordered.isEmpty { reachedBottom = true }
                     }
                     .onDisappear { atBottom = false }
             }
@@ -228,7 +229,8 @@ private struct ChatContent: View {
           // Como a lista invertida do Compose: quem está no fim continua no fim quando chega mensagem ou o teclado abre, e o
           // que a pessoa envia sempre aparece. Quem rolou para ler o histórico fica onde está.
           .onChange(of: ordered.last?.id) { _, _ in
-              if atBottom { scrollToBottom(proxy) }
+              // Até chegar ao fim pela primeira vez (a primeira página chegando) a lista vai para ele, sem animar.
+              if !reachedBottom { scrollToBottom(proxy, animated: false) } else if atBottom { scrollToBottom(proxy) }
           }
           // A primeira carga e os emojis do servidor (que chegam aos poucos e mudam a altura das linhas) não tiram do fim
           // quem estava nele.
@@ -247,11 +249,15 @@ private struct ChatContent: View {
         }
     }
 
+    /// Vai para o fim na próxima volta da thread principal: na mesma volta em que as linhas mudam, a lista ainda não as
+    /// desenhou e o fim de antes é que estaria à vista.
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        if animated {
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ChatBottom.id, anchor: .bottom) }
-        } else {
-            proxy.scrollTo(ChatBottom.id, anchor: .bottom)
+        DispatchQueue.main.async {
+            if animated {
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(ChatBottom.id, anchor: .bottom) }
+            } else {
+                proxy.scrollTo(ChatBottom.id, anchor: .bottom)
+            }
         }
     }
 
