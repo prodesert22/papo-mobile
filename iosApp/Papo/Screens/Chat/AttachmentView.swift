@@ -16,6 +16,7 @@ struct AttachmentView: View {
     let messageId: String
     let attachment: AttachmentDto
     let onImage: (ViewedImage) -> Void
+    let onMedia: (ViewedMedia) -> Void
 
     @State private var revealed = false
     @State private var preview: UIImage?
@@ -23,12 +24,15 @@ struct AttachmentView: View {
 
     private var covered: Bool { (attachment.isSensitive || attachment.spoiler) && !revealed }
     private var isImage: Bool { attachment.isImage && attachment.mimeType != "image/svg+xml" }
+    private var isPlayable: Bool { attachment.isVideo || attachment.mimeType.hasPrefix("audio/") }
 
     var body: some View {
         if attachment.moderationStatus == "blocked" {
             Label(L("attachment_blocked"), systemImage: "nosign").font(.footnote).foregroundStyle(Brand.muted)
         } else if isImage {
             image
+        } else if isPlayable {
+            playable
         } else {
             FileAttachment(session: session, messageId: messageId, attachment: attachment)
         }
@@ -72,6 +76,39 @@ struct AttachmentView: View {
             } else {
                 failed = true
             }
+        }
+    }
+
+    /// Vídeo e áudio: um cartão que abre o player (coberto até o toque quando é sensível ou spoiler) e o arquivo para baixar.
+    private var playable: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if covered {
+                    revealed = true
+                } else {
+                    onMedia(ViewedMedia(messageId: messageId, attachment: attachment))
+                }
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.85))
+                    if covered {
+                        Text(attachment.isSensitive ? L("chat_sensitive") : L("chat_spoiler_cover"))
+                            .font(.footnote)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding()
+                    } else {
+                        Image(systemName: attachment.isVideo ? "play.circle.fill" : "waveform.circle.fill")
+                            .font(.system(size: 48))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 240, height: attachment.isVideo ? 150 : 90)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(attachment.isVideo ? L("video_play") : L("audio_play"))
+            .accessibilityIdentifier("attachment.play")
+            FileAttachment(session: session, messageId: messageId, attachment: attachment)
         }
     }
 
