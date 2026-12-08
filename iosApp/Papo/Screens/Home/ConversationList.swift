@@ -32,11 +32,11 @@ final class ConversationListModel: ObservableObject {
     let syncError: FlowValue<Bool>
     let synced: FlowValue<Bool>
     /// Marcar como lida e fechar conversa direta, com o escopo da lista (fecha com ela).
-    let actions: ConversationActions
+    let actions: ConversationListActions
 
     init(session: AccountSession) {
         let chat = session.chat
-        actions = ConversationActions(session: session)
+        actions = ConversationListActions(session: session)
         channels = FlowValue(chat.visibleChannels) { Kt.list($0) }
         dms = FlowValue(chat.dms) { Kt.list($0) }
         users = FlowValue(chat.users) { Kt.map($0) }
@@ -56,7 +56,7 @@ enum ConversationTab: Hashable {
 
 private struct ConversationListContent: View {
     let session: AccountSession
-    let actions: ConversationActions
+    let actions: ConversationListActions
     @ObservedObject var channels: FlowValue<[Channel]>
     @ObservedObject var dms: FlowValue<[Dm]>
     @ObservedObject var users: FlowValue<[String: User]>

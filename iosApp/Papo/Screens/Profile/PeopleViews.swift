@@ -216,7 +216,7 @@ struct MembersView: View {
 @MainActor
 final class MembersModel: ObservableObject {
     @Published var query = "" {
-        didSet { queries.send(query) }
+        didSet { queries.send(text: query) }
     }
     let listing: FlowStream<MemberListing?>
     private let queries: QueryFlow

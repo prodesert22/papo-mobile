@@ -415,7 +415,7 @@ private struct ChatContent: View {
         case DoubleTapAction.reply:
             vm.startReply(message: message)
             screen.syncDraft()
-        case DoubleTapAction.copy:
+        case DoubleTapAction.theCopy:
             if !message.content.isEmpty { UIPasteboard.general.string = message.content }
         default:
             break

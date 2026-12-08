@@ -137,7 +137,7 @@ struct EmbedEditorView: View {
                         set: { model.handle.setFieldValue(id: id, value: $0) }
                     ), axis: .vertical)
                     Toggle(L("embed_editor_field_inline"), isOn: Binding(
-                        get: { item.inline },
+                        get: { item.inline_ },
                         set: { model.handle.setFieldInline(id: id, inline: $0) }
                     ))
                     HStack {

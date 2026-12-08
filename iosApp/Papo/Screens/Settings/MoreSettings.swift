@@ -109,7 +109,7 @@ struct DoubleTapView: View {
         switch option {
         case DoubleTapAction.react: return L("msg_quick_react", emoji)
         case DoubleTapAction.reply: return L("msg_reply")
-        case DoubleTapAction.copy: return L("msg_copy")
+        case DoubleTapAction.theCopy: return L("msg_copy")
         default: return L("double_tap_off")
         }
     }
@@ -118,7 +118,7 @@ struct DoubleTapView: View {
         switch option {
         case DoubleTapAction.react: return L("double_tap_emoji_hint", emoji)
         case DoubleTapAction.reply: return L("double_tap_reply_hint")
-        case DoubleTapAction.copy: return L("double_tap_copy_hint")
+        case DoubleTapAction.theCopy: return L("double_tap_copy_hint")
         default: return nil
         }
     }

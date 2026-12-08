@@ -63,7 +63,7 @@ object ConversationScreens {
 }
 
 /** Ações curtas de uma conversa, cada uma com o seu escopo até terminar (a tela não espera por elas). */
-class ConversationActions(private val session: AccountSession) {
+class ConversationListActions(private val session: AccountSession) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Marca a conversa como lida no servidor (o mesmo pedido do "marcar como lida" do Android). */
