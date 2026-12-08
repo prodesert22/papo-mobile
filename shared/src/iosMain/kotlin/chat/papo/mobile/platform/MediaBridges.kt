@@ -5,11 +5,24 @@ import chat.papo.mobile.account.AccountSession
 import chat.papo.mobile.chat.EmojiText
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
+import chat.papo.mobile.chat.embedMediaAspect
+import chat.papo.mobile.chat.isGifEmbed
+import chat.papo.mobile.chat.youTubeId
+import chat.papo.mobile.chat.youTubeWatchUrl
 import chat.papo.mobile.data.api.AttachmentDto
+import chat.papo.mobile.data.api.EmbedDto
+import chat.papo.mobile.data.api.EmbedFieldDto
 import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.media.LIST_GIF_MAX_BYTES
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
+import chat.papo.mobile.media.embedAuthorKey
+import chat.papo.mobile.media.embedImageKey
+import chat.papo.mobile.media.fetchEmbedAuthorIcon
+import chat.papo.mobile.media.fetchEmbedImage
+import chat.papo.mobile.media.hasAuthorIcon
+import chat.papo.mobile.media.hasImage
+import platform.Foundation.NSData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,10 +63,81 @@ object IosEmojiCatalog {
     /** Carrega o catálogo uma vez, fora da thread principal; quem pede antes de ele chegar trata como não carregado. */
     fun preload() {
         if (loaded != null) return
-        scope.launch { loaded = runCatching { UnicodeEmojis.get() }.getOrNull() }
+        scope.launch {
+            loaded = try {
+                UnicodeEmojis.get()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     /** A mensagem é só de emojis (até o limite do Android) e sai em tamanho grande. */
     fun isEmojiOnly(content: String, idByName: Map<String, String>): Boolean =
         EmojiText.isEmojiOnly(content, idByName, loaded)
+}
+
+/** Os cartões de link (embeds) para o Swift, com as regras do `EmbedCard` do Android. */
+object IosEmbeds {
+    fun hasImage(embed: EmbedDto): Boolean = embed.hasImage()
+
+    fun hasAuthorIcon(embed: EmbedDto): Boolean = embed.hasAuthorIcon()
+
+    /** A imagem do embed, que o servidor serve (o app não baixa de outros sites), pelo cache cifrado da conta. */
+    @Throws(CancellationException::class)
+    suspend fun image(session: AccountSession, embed: EmbedDto): NSData? = quietly {
+        session.media.get(embedImageKey(embed.id)) { session.fetchEmbedImage(embed.id) }
+    }
+
+    /** O ícone do autor, que vem no mesmo pedido da imagem. */
+    @Throws(CancellationException::class)
+    suspend fun authorIcon(session: AccountSession, embed: EmbedDto): NSData? = quietly {
+        session.media.get(embedAuthorKey(embed.id)) { session.fetchEmbedAuthorIcon(embed) }
+    }
+
+    /** O download automático de links vale na rede de agora, ou a imagem já está no aparelho. */
+    @Throws(CancellationException::class)
+    suspend fun mayLoad(graph: AppGraph, session: AccountSession, embed: EmbedDto): Boolean {
+        val settings = graph.autoDownload
+        if (AutoMedia.Links in settings.choice.value.on(settings.network.kind.value)) return true
+        return try {
+            session.media.has(embedImageKey(embed.id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Só endereços `http` e `https` viram link (regra 6). */
+    fun safeLink(url: String?): String? = chat.papo.mobile.chat.safeLink(url)
+
+    fun fieldRows(fields: List<EmbedFieldDto>): List<List<EmbedFieldDto>> = chat.papo.mobile.chat.fieldRows(fields)
+
+    /** A proporção da imagem (largura/altura), ou 0 quando o servidor não informa. */
+    fun aspect(embed: EmbedDto): Float = embedMediaAspect(embed) ?: 0f
+
+    fun isGif(embed: EmbedDto): Boolean = isGifEmbed(embed)
+
+    /** A mensagem é só o link do GIF: o texto some e fica o GIF, como no Android. */
+    fun isOnlyGifLink(content: String, embeds: List<EmbedDto>): Boolean = chat.papo.mobile.chat.isOnlyGifLink(content, embeds)
+
+    /** O vídeo do YouTube do embed, para abrir no YouTube. */
+    fun youTubeWatchUrl(embed: EmbedDto): String? = youTubeId(embed)?.let(::youTubeWatchUrl)
+
+    /** A cor do embed (`#RRGGBB`) como número, ou -1 sem cor válida. */
+    fun color(embed: EmbedDto): Int {
+        val hex = embed.color?.removePrefix("#") ?: return -1
+        return if (hex.length == 6) hex.toIntOrNull(16) ?: -1 else -1
+    }
+
+    private suspend fun quietly(block: suspend () -> ByteArray?): NSData? = try {
+        block()?.toNSData()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
 }

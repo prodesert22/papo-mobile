@@ -88,6 +88,29 @@ final class ChatFlowTests: XCTestCase {
         shot("07b-emoji")
         closeSheet()
 
+        // A menção: "@bi" sugere a Bia, e o toque completa o nome no campo.
+        composer.tap()
+        composer.typeText("Oi @bi")
+        let suggestion = element("suggestion.user")
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 10), "a sugestão de menção não apareceu")
+        shot("07c-mencao")
+        suggestion.tap()
+        sleep(1)
+        shot("07d-mencao-escolhida")
+        element("chat.send").tap()
+        sleep(2)
+
+        // Os membros do canal e os ajustes dele.
+        element("chat.members").tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "a lista de membros não abriu")
+        sleep(1)
+        shot("07e-membros")
+        closeSheet()
+        element("chat.settings").tap()
+        sleep(2)
+        shot("07f-ajustes-canal")
+        closeSheet()
+
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let settings = element("home.settings")
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

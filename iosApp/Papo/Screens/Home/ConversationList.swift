@@ -8,12 +8,13 @@ struct ConversationList: View {
 
     init(session: AccountSession) {
         self.session = session
-        _model = StateObject(wrappedValue: ConversationListModel(chat: session.chat))
+        _model = StateObject(wrappedValue: ConversationListModel(session: session))
     }
 
     var body: some View {
         ConversationListContent(
             session: session,
+            actions: model.actions,
             channels: model.channels,
             dms: model.dms,
             users: model.users,
@@ -30,26 +31,66 @@ final class ConversationListModel: ObservableObject {
     let users: FlowValue<[String: User]>
     let syncError: FlowValue<Bool>
     let synced: FlowValue<Bool>
+    /// Marcar como lida e fechar conversa direta, com o escopo da lista (fecha com ela).
+    let actions: ConversationActions
 
-    init(chat: ChatStore) {
+    init(session: AccountSession) {
+        let chat = session.chat
+        actions = ConversationActions(session: session)
         channels = FlowValue(chat.visibleChannels) { Kt.list($0) }
         dms = FlowValue(chat.dms) { Kt.list($0) }
         users = FlowValue(chat.users) { Kt.map($0) }
         syncError = FlowValue(chat.syncError) { $0 != nil }
         synced = FlowValue(chat.channelsSynced, Kt.bool)
     }
+
+    deinit {
+        actions.close()
+    }
+}
+
+/// As abas da lista, como no Android: canais e conversas diretas.
+enum ConversationTab: Hashable {
+    case channels, direct
 }
 
 private struct ConversationListContent: View {
     let session: AccountSession
+    let actions: ConversationActions
     @ObservedObject var channels: FlowValue<[Channel]>
     @ObservedObject var dms: FlowValue<[Dm]>
     @ObservedObject var users: FlowValue<[String: User]>
     @ObservedObject var syncError: FlowValue<Bool>
     @ObservedObject var synced: FlowValue<Bool>
+    @State private var tab = ConversationTab.channels
 
     var body: some View {
+        let unreadChannels = channels.value.filter { $0.unread && $0.type != ChannelType.voice && $0.type != ChannelType.category }.count
+        let unreadDms = dms.value.filter { $0.unreadCount > 0 }.count
         List {
+            Picker(L("channels_tab_channels"), selection: $tab) {
+                Text(unreadChannels > 0 ? "\(L("channels_tab_channels")) · \(unreadChannels)" : L("channels_tab_channels"))
+                    .tag(ConversationTab.channels)
+                Text(unreadDms > 0 ? "\(L("channels_tab_direct_short")) · \(unreadDms)" : L("channels_tab_direct_short"))
+                    .tag(ConversationTab.direct)
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            .accessibilityIdentifier("home.tabs")
+            if tab == .channels {
+                channelSections
+            } else {
+                directSection
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable { try? await session.chat.reloadChannels() }
+    }
+
+    @ViewBuilder
+    private var channelSections: some View {
             if syncError.value {
                 Section {
                     HStack {
@@ -70,6 +111,9 @@ private struct ConversationListContent: View {
                     }
                 }
             }
+    }
+
+    private var directSection: some View {
             Section(L("channels_direct")) {
                 if dms.value.isEmpty {
                     Text(L("channels_direct_empty")).foregroundStyle(Brand.muted)
@@ -85,12 +129,19 @@ private struct ConversationListContent: View {
                         )
                     }
                     .accessibilityIdentifier("home.dm.\(name)")
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { actions.closeDm(dmId: dm.id) } label: {
+                            Label(L("dm_close"), systemImage: "xmark")
+                        }
+                        if dm.unreadCount > 0 {
+                            Button { actions.markRead(channelId: dm.id) } label: {
+                                Label(L("notif_action_mark_read"), systemImage: "envelope.open")
+                            }
+                            .tint(Brand.accent)
+                        }
+                    }
                 }
             }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .refreshable { try? await session.chat.reloadChannels() }
     }
 
     @ViewBuilder
@@ -104,6 +155,14 @@ private struct ConversationListContent: View {
                 ConversationRow(icon: "number", title: channel.name, subtitle: channel.topic, unread: channel.unread)
             }
             .accessibilityIdentifier("home.channel.\(channel.name)")
+            .swipeActions(edge: .trailing) {
+                if channel.unread {
+                    Button { actions.markRead(channelId: channel.id) } label: {
+                        Label(L("channel_mark_read"), systemImage: "envelope.open")
+                    }
+                    .tint(Brand.accent)
+                }
+            }
         }
     }
 }

@@ -141,6 +141,15 @@ voz são gravadas no compositor, GIF, APNG e WebP animados se movem, o visualiza
 pelas imagens da mensagem com zoom até 5× e salva em Fotos, e as imagens respeitam a
 escolha do download automático para a rede atual.
 
+A conversa também segue o Android: o compositor sugere menções e emojis no cursor,
+formata o texto selecionado, escreve embeds, marca anexos como spoiler, aceita imagens
+coladas e, num teclado físico, envia com Enter; as mensagens mostram a que respondem (o
+toque vai até ela), os cartões de link, a marca de fixada e quem reagiu, e deslizar para
+a esquerda responde enquanto o toque duplo faz o que os Ajustes escolheram. A linha de
+quem está digitando, os separadores de dia, a lista de fixadas, os membros de um canal, o
+nome e a descrição dele, o bloqueio pelo perfil e o próprio status vêm dos mesmos
+ViewModels.
+
 O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
 Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o
 decodificador do AudioToolbox no iOS os transforma em WAV na memória

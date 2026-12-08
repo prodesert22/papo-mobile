@@ -15,6 +15,12 @@ struct MessageRow: View {
     let onProfile: (String) -> Void
     /// Toca numa reação: a pessoa entra ou sai dela (o `ChatViewModel.react` alterna).
     let onReact: (ReactionSummaryDto) -> Void
+    /// A mensagem respondida, quando está carregada; senão a linha mostra o aviso e o toque a procura.
+    var replied: Message? = nil
+    /// O servidor disse que a respondida não existe mais.
+    var replyMissing = false
+    var onOpenReply: () -> Void = {}
+    var pinned = false
 
     @State private var revealed: Set<Int> = []
 
@@ -27,11 +33,19 @@ struct MessageRow: View {
         HStack(alignment: .top, spacing: 10) {
             if startsGroup {
                 Avatar(session: session, user: message.authorId.flatMap { users[$0] }, name: authorName)
+                    .overlay(alignment: .bottomTrailing) {
+                        if message.webhookId == nil, message.externalAuthor == nil, let id = message.authorId {
+                            PresenceDot(session: session, userId: id)
+                        }
+                    }
                     .onTapGesture { openProfile() }
             } else {
                 Color.clear.frame(width: 36, height: 1)
             }
             VStack(alignment: .leading, spacing: 4) {
+                if message.replyTo != nil {
+                    replyLine
+                }
                 if startsGroup {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(authorName).font(.subheadline.weight(.semibold))
@@ -39,9 +53,15 @@ struct MessageRow: View {
                         Text(Screens.shared.messageTime(message: message))
                             .font(.caption)
                             .foregroundStyle(Brand.muted)
+                        if pinned {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(Brand.muted)
+                                .accessibilityLabel(L("msg_pinned"))
+                        }
                     }
                 }
-                if !message.content.isEmpty {
+                if !message.content.isEmpty && !IosEmbeds.shared.isOnlyGifLink(content: message.content, embeds: message.embeds) {
                     MessageBody(content: message.content, users: users, emojiNames: emojiNames, emojis: emojis, revealed: $revealed)
                 }
                 if message.edited {
@@ -60,6 +80,9 @@ struct MessageRow: View {
                         siblings: message.attachments.filter { $0.isImage && $0.mimeType != "image/svg+xml" }
                     )
                 }
+                ForEach(message.embeds, id: \.id) { embed in
+                    EmbedCard(session: session, embed: embed)
+                }
                 if !message.reactions.isEmpty {
                     reactions
                 }
@@ -69,6 +92,34 @@ struct MessageRow: View {
         .padding(.horizontal, 12)
         .padding(.top, startsGroup ? 8 : 0)
         .accessibilityElement(children: .contain)
+    }
+
+    /// A mensagem respondida, numa linha acima desta: o autor e o começo do texto. O toque vai até ela.
+    private var replyLine: some View {
+        Button(action: onOpenReply) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrowshape.turn.up.left.fill").font(.caption2)
+                if let replied {
+                    Text(name(of: replied)).font(.caption.weight(.semibold))
+                    Text(replied.content.isEmpty ? L("notif_system_attachment") : replied.content)
+                        .font(.caption)
+                        .lineLimit(1)
+                } else {
+                    Text(replyMissing ? L("chat_reply_missing") : L("chat_reply_unloaded")).font(.caption).italic()
+                }
+            }
+            .foregroundStyle(Brand.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .disabled(replyMissing)
+        .accessibilityLabel(L("chat_reply_open"))
+    }
+
+    private func name(of message: Message) -> String {
+        if let external = message.externalAuthor, !external.name.isEmpty { return external.name }
+        if let id = message.authorId, let user = users[id] { return user.displayName }
+        return L("chat_unknown_user")
     }
 
     /// O emoji da reação: o Unicode, ou a imagem do emoji do servidor (o nome dele enquanto ela não chega).

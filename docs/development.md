@@ -139,6 +139,14 @@ messages are recorded in the composer, animated GIF, APNG and WebP move, the vie
 pages through the images of a message with zoom up to 5× and saves to Photos, and
 images respect the automatic download choice for the current network.
 
+The conversation follows Android too: the composer suggests mentions and emoji at the
+cursor, formats the selected text, writes embeds, marks attachments as spoilers, takes
+pasted images and, on a hardware keyboard, sends with Enter; messages show the reply
+they answer (a tap goes to it), link cards, the pin mark and who reacted, and a swipe
+to the left replies while a double tap does what Settings chose. The typing line, the
+day separators, the pinned list, the members of a channel, its name and topic, blocking
+from a profile and your own status come from the same view models.
+
 AVFoundation reads neither WebM nor Ogg, the containers of the voice messages the web
 and Android record, so `media/OpusContainers.kt` takes the Opus packets out of them
 and the iOS decoder of AudioToolbox turns them into WAV in memory

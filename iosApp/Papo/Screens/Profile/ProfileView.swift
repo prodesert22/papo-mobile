@@ -114,6 +114,7 @@ private struct ProfileContent: View {
                     Button(L("profile_edit_action")) { editing = true }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("profile.edit")
+                    OwnStatusPicker(session: session)
                 } else {
                     Button {
                         vm.openChat { channelId in onOpenChat(channelId, profile.displayName) }
@@ -125,6 +126,7 @@ private struct ProfileContent: View {
                     if let error = state.value.openError {
                         Text(errorText(error)).font(.footnote).foregroundStyle(Brand.error)
                     }
+                    BlockButton(session: session, userId: profile.id, name: profile.displayName)
                 }
                 if let description = profile.description_, !description.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
