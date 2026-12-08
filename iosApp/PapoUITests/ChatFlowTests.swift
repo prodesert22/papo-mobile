@@ -124,8 +124,13 @@ final class ChatFlowTests: XCTestCase {
         shot("08b-editar-perfil")
         closeSheet()
 
+        // Os ajustes passam da altura da tela: rola até as licenças, no fim.
         let licenses = element("settings.licenses")
-        if !licenses.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !(licenses.exists && licenses.isHittable) {
+            app.swipeUp()
+            sleep(1)
+        }
+        shot("08c-ajustes-fim")
         licenses.tap()
         XCTAssertTrue(text("SIL Open Font License 1.1").waitForExistence(timeout: 10), "a tela de licenças não abriu")
         shot("09-licencas")
