@@ -48,10 +48,13 @@ Para o beta seguinte, basta subir o número (`0.2.0-beta.2`) com o `Unreleased.m
 2. Roda o CI inteiro: testes de unidade, lint, build e os testes instrumentados no emulador.
 3. Compila os APKs de release assinados, um por arquitetura e um universal, e confere se o
    certificado deles é o de `tools/signing-certificate.sha256`.
-4. Gera o `update.json` (a versão, o tamanho e o SHA-256 de cada APK e as notas do popup) e o
+4. Num macOS, compila o app iOS experimental sem assinatura (`Papo-<versão>-ios-unsigned.ipa`),
+   para sideload, e confere que ele diz a mesma versão.
+5. Gera o `update.json` (a versão, o tamanho e o SHA-256 de cada APK e as notas do popup) e o
    `update.json.sig`, a assinatura dele com a chave que assina os APKs.
-5. Publica a release com as notas, um link de comparação com a versão anterior, os APKs, o
-   `SHA256SUMS`, o `update.json` e o `update.json.sig`.
+6. Publica a release com as notas, um link de comparação com a versão anterior, os APKs, o
+   `.ipa`, o `SHA256SUMS` (com a soma dos dois), o `update.json` e o `update.json.sig`. O app
+   Android só lê o `update.json`, que não cita o `.ipa`.
 
 O app instalado só oferece uma versão se o `update.json` dela tiver sido assinado com a chave
 do certificado com que ele foi instalado, e só instala o APK cujo tamanho e SHA-256 estão nele.

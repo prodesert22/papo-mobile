@@ -201,9 +201,55 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  ipa:
+    name: Build the unsigned iOS app
+    needs: [identity, checks]
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.identity.outputs.tag }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Accept the Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          iosApp/generate.sh
+      - name: Build the unsigned ipa
+        # Without a signature: AltStore, SideStore or Sideloader sign it with the installer's own Apple ID.
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          xcodebuild build -project iosApp/Papo.xcodeproj -scheme Papo -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          app=build/ios-device/Build/Products/Release-iphoneos/Papo.app
+          shown="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+          if [ "$shown" != "${VERSION%%-*}" ]; then
+            echo "::error::The iOS app says version $shown, the release is $VERSION."
+            exit 1
+          fi
+          mkdir -p build/ipa/Payload dist
+          cp -R "$app" build/ipa/Payload/
+          (cd build/ipa && zip -qry "../../dist/Papo-$VERSION-ios-unsigned.ipa" Payload)
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish the release
-    needs: [identity, build]
+    needs: [identity, build, ipa]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -217,6 +263,10 @@ jobs:
         with:
           name: release-apks
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-ipa
+          path: dist
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -226,6 +276,8 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS)
+          # The ipa is built on macOS, apart from the APKs: its sum joins the same file.
+          (cd dist && sha256sum ./*.ipa | sed 's| \./| |' >> SHA256SUMS && sha256sum --check SHA256SUMS)
           notes="$RUNNER_TEMP/notes.md"
           python3 tools/release.py notes "$TAG" --repo "$GITHUB_REPOSITORY" > "$notes"
 
