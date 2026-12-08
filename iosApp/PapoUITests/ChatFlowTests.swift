@@ -153,8 +153,16 @@ final class ChatFlowTests: XCTestCase {
 
     /// Rola a conversa para cima até [element] receber toque.
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<4 where !element.isHittable {
-            app.swipeDown()
+        // A lista é preguiçosa: passou do ponto, o elemento sai da árvore e a rolagem volta no outro sentido.
+        let list = app.scrollViews["chat.messages"].firstMatch
+        let target = list.exists ? list : app.windows.firstMatch
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return }
+            if element.exists {
+                target.swipeDown(velocity: .slow)
+            } else {
+                target.swipeUp(velocity: .slow)
+            }
             sleep(1)
         }
     }
