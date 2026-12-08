@@ -127,7 +127,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
         }
     }
 
-    func addRemoteCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int32) {
+    func addRemoteCandidate(candidate: String, sdpMid: String?, sdpMLineIndex_ sdpMLineIndex: Int32) {
         queue.async { [self] in
             guard let connection = peer else { return }
             connection.add(RTCIceCandidate(sdp: candidate, sdpMLineIndex: sdpMLineIndex, sdpMid: sdpMid)) { _ in }
@@ -298,7 +298,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
         track.isEnabled = false
         micSource = source
         micTrack = track
-        try first.setDirection(.sendRecv)
+        try first.change(.sendRecv)
         first.sender.track = track
         first.sender.streamIds = ["papo-mic"]
     }
@@ -309,7 +309,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
         let transceiver: RTCRtpTransceiver
         if let existing = videoTransceiver {
             existing.sender.track = track
-            try existing.setDirection(.sendOnly)
+            try existing.change(.sendOnly)
             transceiver = existing
         } else {
             let options = RTCRtpTransceiverInit()
@@ -350,7 +350,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
         guard let transceiver = videoTransceiver, videoPublished else { return }
         videoPublished = false
         transceiver.sender.track = nil
-        try? transceiver.setDirection(.inactive)
+        try? transceiver.change(.inactive)
     }
 
     private func releaseCamera() {
@@ -429,4 +429,13 @@ private final class PeerObserver: NSObject, RTCPeerConnectionDelegate {
     func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
 
     func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
+}
+
+extension RTCRtpTransceiver {
+    /// `setDirection(_:error:)` do WebRTC devolve o erro por ponteiro, sem `throws`: aqui ele vira exceção.
+    func change(_ direction: RTCRtpTransceiverDirection) throws {
+        var error: NSError?
+        setDirection(direction, error: &error)
+        if let error { throw error }
+    }
 }
