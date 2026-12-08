@@ -82,6 +82,10 @@ private struct SettingsContent: View {
                     }
                 }
 
+                if let permission = graph.notificationPermission {
+                    NotificationSection(permission: permission)
+                }
+
                 Section {
                     CoverToggle(lock: lock)
                 } footer: {
@@ -203,5 +207,37 @@ private struct CoverToggle: View {
             set: { lock.setSecureScreen(enabled: $0) }
         ))
         .accessibilityIdentifier("settings.cover")
+    }
+}
+
+/// As notificações do sistema: pedir a permissão, ou abrir os Ajustes quando o iPhone a negou. Sem push nesta versão.
+private struct NotificationSection: View {
+    let permission: NotificationPermission
+    @StateObject private var granted: FlowValue<Bool>
+
+    init(permission: NotificationPermission) {
+        self.permission = permission
+        _granted = StateObject(wrappedValue: FlowValue(permission.granted, Kt.bool))
+    }
+
+    var body: some View {
+        Section {
+            if granted.value {
+                Label(L("notif_system_permission_title"), systemImage: "bell.badge")
+            } else if permission.canRequest {
+                Button(L("notif_system_permission_allow")) {
+                    Task { _ = try? await permission.request() }
+                }
+                .accessibilityIdentifier("settings.notifications")
+            } else {
+                Text(L("ios_notif_denied_title")).foregroundStyle(Brand.error)
+                Button(L("ios_notif_open_settings")) { permission.openSettings() }
+            }
+        } header: {
+            Text(L("notif_system_permission_title"))
+        } footer: {
+            Text(L("ios_notif_body"))
+        }
+        .onAppear { permission.refresh() }
     }
 }

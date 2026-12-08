@@ -68,6 +68,21 @@ struct HomeView: View {
                   let title = SearchScreens.shared.conversationName(session: session, channelId: id) else { return }
             path = [ChatRoute(accountId: session.accountId, channelId: id, title: title)]
         }
+        // O toque numa notificação: a conta dela fica ativa e a conversa abre na mensagem.
+        .onReceive(NotificationCenter.default.publisher(for: .papoOpenConversation)) { note in
+            guard let info = note.userInfo, let accountId = info["accountId"] as? String,
+                  let conversationId = info["conversationId"] as? String,
+                  let session = app.accounts.session(accountId: accountId) else { return }
+            if accountId != active.id { app.accounts.select(accountId: accountId) }
+            sheet = nil
+            path = [ChatRoute(
+                accountId: accountId,
+                channelId: conversationId,
+                title: SearchScreens.shared.conversationName(session: session, channelId: conversationId) ?? L("inbox_conversation_unknown"),
+                targetId: info["messageId"] as? String,
+                targetAt: info["createdAt"] as? String
+            )]
+        }
         // O player de áudio da sessão: o cartão de cada áudio o usa, e a barra aparece quando o que toca saiu da tela.
         .environment(\.audioPlayback, app.audio)
         .environment(\.appGraph, graph)

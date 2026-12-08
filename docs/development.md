@@ -156,6 +156,10 @@ change, the double tap, the automatic
 download per network, the KLIPY key and the cover of the app switcher preview (iOS does
 not let an app block screenshots); the app language is chosen in the iPhone's own
 Settings, which lists Portuguese, English and Spanish for each app.
+Notifications are local (`UNUserNotificationCenter`): the shared dispatcher, with the
+Android rules for muting, levels and content, posts what the open session receives while
+the app is open or in the few seconds iOS gives it in the background, and a tap opens the
+conversation at the message.
 
 AVFoundation reads neither WebM nor Ogg, the containers of the voice messages the web
 and Android record, so `media/OpusContainers.kt` takes the Opus packets out of them
@@ -166,7 +170,7 @@ large and LGPL, for the single job of reading one audio track. iOS cannot encode
 so voice messages recorded on iOS are AAC (`audio_*.aac`), which the other Papo clients
 play. `:shared:exportLibraryDefinitions` lists the licenses from the iOS dependencies,
 with SQLCipher, which comes from Swift Package Manager, described in
-`iosApp/aboutlibraries`. It has no push notifications, calls, search or administration
+`iosApp/aboutlibraries`. It has no push notifications, calls or administration
 yet, and it has not been checked on an iPhone.
 
 ## Release builds

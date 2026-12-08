@@ -159,6 +159,10 @@ troca de senha, o toque duplo, o download
 automático por rede, a chave da KLIPY e a capa da prévia na lista de apps (o iOS não deixa
 um app impedir capturas de tela); o idioma do app se escolhe nos Ajustes do próprio
 iPhone, que lista português, inglês e espanhol para cada app.
+As notificações são locais (`UNUserNotificationCenter`): o despacho comum, com as regras do
+Android de silenciar, de nível e de conteúdo, mostra o que a sessão aberta recebe enquanto
+o app está aberto ou nos poucos segundos que o iOS dá a ele em segundo plano, e o toque
+abre a conversa na mensagem.
 
 O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
 Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o
@@ -169,7 +173,7 @@ grandes e LGPL, para o único trabalho de ler uma faixa de áudio. O iOS não co
 então as mensagens de voz gravadas no iOS são AAC (`audio_*.aac`), que os outros clientes
 Papo tocam. O `:shared:exportLibraryDefinitions` lista as licenças a partir das
 dependências do iOS, com o SQLCipher, que vem do Swift Package Manager, descrito em
-`iosApp/aboutlibraries`. Ainda não tem notificações push, chamadas, busca nem
+`iosApp/aboutlibraries`. Ainda não tem notificações push, chamadas nem
 administração, e ainda não foi conferida num iPhone.
 
 ## Builds de release

@@ -56,7 +56,8 @@ final class AppModel: ObservableObject {
             opusDecoder: OpusWavDecoder(),
             network: network,
             microphone: MicrophoneRecorder(),
-            voiceClipPlayers: ClipPlayers()
+            voiceClipPlayers: ClipPlayers(),
+            notifications: LocalNotificationCenter()
         )
         networkWatcher = NetworkWatcher(target: network)
         let lock = graph.lock

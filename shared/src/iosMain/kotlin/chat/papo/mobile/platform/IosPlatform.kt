@@ -36,7 +36,9 @@ object IosPlatform {
         network: IosNetworkMonitor,
         microphone: MicrophoneBridge,
         voiceClipPlayers: VoiceClipPlayerFactory,
+        notifications: LocalNotifications,
     ): AppGraph {
+        val notifier = IosSystemNotifier(notifications)
         // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
         DateTimeFormats.formatter = IosDateTimeFormatter
         SnapshotNotifications.start()
@@ -61,6 +63,8 @@ object IosPlatform {
                 libraryDefinitions = libraryDefinitions,
                 audio = IosAudioEngineFactory(audioOutputs, opusDecoder),
                 network = network,
+                notifier = notifier,
+                notificationPermission = notifier,
                 voiceRecorder = IosVoiceRecorder(microphone),
                 voiceClipPlayers = voiceClipPlayers,
             ),
