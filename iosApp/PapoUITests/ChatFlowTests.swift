@@ -47,10 +47,13 @@ final class ChatFlowTests: XCTestCase {
         dismissSavePassword()
         shot("04-inicio")
         // O texto fica dentro do botão da linha e não recebe toque sozinho: toca a tela onde ele está.
-        channel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-
+        // O pedido de guardar a senha some com uma animação que ainda engole toques: toca de novo se a conversa não abriu.
         let composer = element("chat.composer")
-        XCTAssertTrue(composer.waitForExistence(timeout: 30), "a conversa não abriu")
+        for _ in 0..<3 where !composer.exists {
+            channel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if composer.waitForExistence(timeout: 10) { break }
+        }
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "a conversa não abriu")
         // A mensagem que o seed_fake.py mandou, com o negrito do Markdown já aplicado.
         XCTAssertTrue(text("Foto do mural novo").waitForExistence(timeout: 30), "a mensagem semeada não apareceu")
         sleep(3)
