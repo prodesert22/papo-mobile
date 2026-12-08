@@ -15,6 +15,8 @@ struct EmbedCard: View {
     @State private var waiting = false
     @State private var failed = false
     @State private var expanded = false
+    /// O player do YouTube só existe depois do toque no ▶ (nada do YouTube carrega antes).
+    @State private var playingYouTube = false
 
     var body: some View {
         if IosEmbeds.shared.isGif(embed: embed) {
@@ -52,7 +54,13 @@ struct EmbedCard: View {
                     }
                 }
                 fields
-                if IosEmbeds.shared.hasImage(embed: embed) {
+                if let videoId = IosYouTube.shared.videoId(embed: embed), playingYouTube {
+                    YouTubePlayer(videoId: videoId)
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(maxWidth: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityLabel(L("embed_youtube_player"))
+                } else if IosEmbeds.shared.hasImage(embed: embed) || IosYouTube.shared.videoId(embed: embed) != nil {
                     media
                 }
                 if let youTube = IosEmbeds.shared.youTubeWatchUrl(embed: embed), let url = URL(string: youTube) {
@@ -119,6 +127,12 @@ struct EmbedCard: View {
             } else {
                 ProgressView()
             }
+            if IosYouTube.shared.videoId(embed: embed) != nil && !waiting {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(.white, .black.opacity(0.55))
+                    .accessibilityLabel(L("embed_youtube_player"))
+            }
         }
         .aspectRatio(aspect > 0 ? aspect : 16.0 / 9.0, contentMode: .fit)
         .frame(maxWidth: 300)
@@ -128,6 +142,8 @@ struct EmbedCard: View {
             if waiting {
                 waiting = false
                 Task { await load() }
+            } else if IosYouTube.shared.videoId(embed: embed) != nil {
+                playingYouTube = true
             } else if let link = IosEmbeds.shared.safeLink(url: embed.url), let url = URL(string: link) {
                 openURL(url)
             }
