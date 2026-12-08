@@ -102,7 +102,7 @@ struct AttachmentView: View {
             guard !covered, preview == nil, !waiting else { return }
             // Fora da rede que o download automático permite, só aparece o que já está no aparelho.
             if let graph, !IosMediaRules.shared.photosAllowed(graph: graph) {
-                let cached = (try? await IosMediaRules.shared.isCached(session: session, attachment: attachment)) ?? false
+                let cached = (try? await IosMediaRules.shared.isCached(session: session, attachment: attachment))?.boolValue ?? false
                 if !cached {
                     waiting = true
                     return

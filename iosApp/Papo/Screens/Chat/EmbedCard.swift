@@ -135,7 +135,7 @@ struct EmbedCard: View {
         .accessibilityLabel(embed.title ?? embed.siteName ?? L("embed_image_open"))
         .task(id: embed.id) {
             guard image == nil, !waiting else { return }
-            if let graph, !((try? await IosEmbeds.shared.mayLoad(graph: graph, session: session, embed: embed)) ?? false) {
+            if let graph, !((try? await IosEmbeds.shared.mayLoad(graph: graph, session: session, embed: embed))?.boolValue ?? false) {
                 waiting = true
                 return
             }

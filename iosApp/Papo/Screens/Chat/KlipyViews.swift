@@ -217,7 +217,7 @@ struct KlipyKeyView: View {
     private func remove() async {
         busy = true
         defer { busy = false }
-        if (try? await Klipy.shared.removeKey(app: app)) == true {
+        if (try? await Klipy.shared.removeKey(app: app))?.boolValue == true {
             failed = false
             message = L("klipy_key_removed")
         } else {

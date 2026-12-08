@@ -181,7 +181,8 @@ final class ClipPlayers: NSObject, VoiceClipPlayerFactory {
     }
 }
 
-private final class ClipPlayer: NSObject, VoiceClipPlayer {
+/// Sem herdar de NSObject: o `release()` do Kotlin colidiria com o `release` do NSObject.
+private final class ClipPlayer: VoiceClipPlayer {
     private let asset: MemoryAsset
     private let player: AVPlayer
     private let listener: VoiceClipPlayerListener
@@ -195,7 +196,6 @@ private final class ClipPlayer: NSObject, VoiceClipPlayer {
         asset = MemoryAsset(data: Bytes.shared.toData(bytes: clip.bytes), fileName: clip.name, mimeType: clip.mimeType)
         let item = AVPlayerItem(asset: asset.asset)
         player = AVPlayer(playerItem: item)
-        super.init()
         controlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let playing = player.timeControlStatus != .paused
             DispatchQueue.main.async { self?.listener.onPlayingChanged(playing: playing) }
