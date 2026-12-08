@@ -260,3 +260,68 @@ final class ChangePasswordModel: ObservableObject {
         handle.close()
     }
 }
+
+/// A aparência do app: o modo (sistema, claro, escuro, OLED) e as predefinições do Android. As cores próprias e o tema por
+/// servidor ainda não existem no iOS.
+struct AppearanceView: View {
+    let graph: AppGraph
+    @StateObject private var spec: FlowValue<ThemeSpec?>
+
+    init(graph: AppGraph) {
+        self.graph = graph
+        _spec = StateObject(wrappedValue: FlowValue(IosTheme.shared.spec(graph: graph)) { $0 as? ThemeSpec })
+    }
+
+    var body: some View {
+        Form {
+            Section(L("theme_mode_title")) {
+                Picker(L("theme_mode_title"), selection: Binding(
+                    get: { spec.value?.mode ?? ThemeMode.system },
+                    set: { IosTheme.shared.setMode(graph: graph, mode: $0) }
+                )) {
+                    ForEach(IosTheme.shared.modes(), id: \.self) { mode in
+                        Text(modeName(mode)).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if spec.value?.mode == ThemeMode.oled {
+                    Text(L("theme_mode_oled_hint")).font(.footnote).foregroundStyle(Brand.muted)
+                }
+            }
+            Section(L("theme_presets_title")) {
+                ForEach(IosTheme.shared.presetIds(), id: \.self) { id in
+                    Button {
+                        IosTheme.shared.setPreset(graph: graph, id: id)
+                    } label: {
+                        HStack {
+                            Circle().fill(swatch(id)).frame(width: 22, height: 22)
+                            Text(L("theme_preset_\(id)")).foregroundStyle(.primary)
+                            Spacer()
+                            if spec.value?.preset == id { Image(systemName: "checkmark").foregroundStyle(Brand.accent) }
+                        }
+                    }
+                    .accessibilityIdentifier("theme.\(id)")
+                }
+            }
+        }
+        .navigationTitle(L("settings_appearance"))
+    }
+
+    private func modeName(_ mode: ThemeMode) -> String {
+        switch mode {
+        case ThemeMode.light: return L("theme_mode_light")
+        case ThemeMode.dark: return L("theme_mode_dark")
+        case ThemeMode.oled: return L("theme_mode_oled")
+        default: return L("theme_mode_system")
+        }
+    }
+
+    /// A cor de destaque da predefinição [id] no modo de agora, para a amostra da lista.
+    private func swatch(_ id: String) -> Color {
+        guard let current = spec.value else { return Brand.accent }
+        let preview = current.withPreset(id: id)
+        let dark = UITraitCollection.current.userInterfaceStyle == .dark
+        let palette = IosTheme.shared.palette(spec: preview, systemDark: dark)
+        return Color(uiColor: UIColor(rgb: UInt32(bitPattern: palette.accent)))
+    }
+}

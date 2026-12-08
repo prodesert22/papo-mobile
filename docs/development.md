@@ -151,7 +151,8 @@ picked avatar or banner goes through the crop screen of `media/CropGeometry.kt`.
 The home screen searches the server's messages with the Android filters, opens the
 notifications inbox, switches conversations across accounts (also with Cmd+K) and
 reopens the last conversation of the account.
-Settings has the blocked users, the password change, the double tap, the automatic
+Settings has the theme mode and presets of Android, the blocked users, the password
+change, the double tap, the automatic
 download per network, the KLIPY key and the cover of the app switcher preview (iOS does
 not let an app block screenshots); the app language is chosen in the iPhone's own
 Settings, which lists Portuguese, English and Spanish for each app.

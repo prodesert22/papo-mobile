@@ -108,6 +108,8 @@ private struct SettingsContent: View {
                 }
 
                 Section {
+                    NavigationLink(L("settings_appearance")) { AppearanceView(graph: graph) }
+                        .accessibilityIdentifier("settings.appearance")
                     NavigationLink(L("storage_auto_title")) { AutoDownloadView(graph: graph) }
                         .accessibilityIdentifier("settings.autoDownload")
                     NavigationLink(L("settings_gifs")) { KlipyKeyView(graph: graph, app: app) }

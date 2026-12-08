@@ -12,6 +12,8 @@ struct PapoApp: App {
                 .overlay {
                     SecureCover(active: phase == .active, lockEnabled: model.lockEnabled, secureScreen: model.secureScreen)
                 }
+                // A janela só existe depois do primeiro desenho: o modo do tema (claro, escuro) vale a partir daí.
+                .onAppear { ThemeRuntime.refresh() }
         }
         .onChange(of: phase) { _, next in
             switch next {
@@ -32,6 +34,8 @@ final class AppModel: ObservableObject {
     let secureScreen: FlowValue<Bool?>
     let dataWasWiped: FlowValue<Bool>
     private let networkWatcher: NetworkWatcher
+    /// O tema do app: cada mudança vai para as cores das telas (`ThemeRuntime`).
+    private var themeSubscription: FlowSubscription?
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -60,6 +64,11 @@ final class AppModel: ObservableObject {
         lockEnabled = FlowValue(lock.lockEnabled, Kt.bool)
         secureScreen = FlowValue(lock.secureScreen, Kt.optionalBool)
         dataWasWiped = FlowValue(lock.dataWasWiped, Kt.bool)
+        themeSubscription = Flows.shared.watch(flow: IosTheme.shared.spec(graph: graph)) { spec in
+            MainActor.assumeIsolated {
+                if let spec = spec as? ThemeSpec { ThemeRuntime.apply(spec) }
+            }
+        }
     }
 }
 
