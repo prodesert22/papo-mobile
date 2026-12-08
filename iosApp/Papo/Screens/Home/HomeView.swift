@@ -12,52 +12,27 @@ struct HomeView: View {
     @State private var path: [ChatRoute] = []
     @State private var sheet: HomeSheet?
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if let session = app.accounts.session(accountId: active.id), !active.sessionExpired {
-                    ConversationList(session: session)
-                } else {
-                    SignedOut(account: active) { sheet = .signIn(active) }
-                }
-            }
-            .background(Brand.background.ignoresSafeArea())
-            .navigationTitle(active.label ?? active.serverName)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { accountMenu }
-                ToolbarItem(placement: .topBarLeading) {
-                    // A troca rápida, também por Cmd+K num teclado físico.
-                    Button { sheet = .switcher } label: { Image(systemName: "arrow.left.arrow.right") }
-                        .keyboardShortcut("k", modifiers: .command)
-                        .accessibilityLabel(L("switcher_title"))
-                        .accessibilityIdentifier("home.switcher")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if app.accounts.session(accountId: active.id) != nil, !active.sessionExpired {
-                        Button { sheet = .search } label: { Image(systemName: "magnifyingglass") }
-                            .accessibilityLabel(L("search_title"))
-                            .accessibilityIdentifier("home.search")
-                        Button { sheet = .inbox } label: { Image(systemName: "bell") }
-                            .accessibilityLabel(L("inbox_bell"))
-                            .accessibilityIdentifier("home.inbox")
+        Group {
+            if sizeClass == .regular {
+                // iPad e telas largas: a lista ao lado da conversa, como o layout de duas colunas do Android.
+                NavigationSplitView {
+                    home(twoPane: true)
+                } detail: {
+                    NavigationStack(path: $path) {
+                        Text(L("two_pane_empty"))
+                            .foregroundStyle(Brand.muted)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Brand.background.ignoresSafeArea())
+                            .navigationDestination(for: ChatRoute.self) { destination($0) }
                     }
-                    Button { sheet = .settings } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel(L("rail_settings"))
-                        .accessibilityIdentifier("home.settings")
                 }
-            }
-            .navigationDestination(for: ChatRoute.self) { route in
-                if let session = app.accounts.session(accountId: route.accountId) {
-                    ChatView(
-                        session: session,
-                        channelId: route.channelId,
-                        title: route.title,
-                        voice: app.voiceRecording,
-                        target: route.target
-                    ) { channelId, name in
-                        path.append(ChatRoute(accountId: route.accountId, channelId: channelId, title: name))
-                    }
+            } else {
+                NavigationStack(path: $path) {
+                    home(twoPane: false)
+                        .navigationDestination(for: ChatRoute.self) { destination($0) }
                 }
             }
         }
@@ -120,6 +95,63 @@ struct HomeView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// A lista da conta com a barra de cima; em duas colunas a conversa abre ao lado.
+    private func home(twoPane: Bool) -> some View {
+        Group {
+            if let session = app.accounts.session(accountId: active.id), !active.sessionExpired {
+                ConversationList(
+                    session: session,
+                    current: twoPane ? path.first?.channelId : nil,
+                    onOpen: twoPane ? { (route: ChatRoute) in path = [route] } : nil
+                )
+            } else {
+                SignedOut(account: active) { sheet = .signIn(active) }
+            }
+        }
+        .background(Brand.background.ignoresSafeArea())
+        .navigationTitle(active.label ?? active.serverName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { accountMenu }
+            ToolbarItem(placement: .topBarLeading) {
+                // A troca rápida, também por Cmd+K num teclado físico.
+                Button { sheet = .switcher } label: { Image(systemName: "arrow.left.arrow.right") }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .accessibilityLabel(L("switcher_title"))
+                    .accessibilityIdentifier("home.switcher")
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if app.accounts.session(accountId: active.id) != nil, !active.sessionExpired {
+                    Button { sheet = .search } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel(L("search_title"))
+                        .accessibilityIdentifier("home.search")
+                    Button { sheet = .inbox } label: { Image(systemName: "bell") }
+                        .accessibilityLabel(L("inbox_bell"))
+                        .accessibilityIdentifier("home.inbox")
+                }
+                Button { sheet = .settings } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel(L("rail_settings"))
+                    .accessibilityIdentifier("home.settings")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: ChatRoute) -> some View {
+        if let session = app.accounts.session(accountId: route.accountId) {
+            ChatView(
+                session: session,
+                channelId: route.channelId,
+                title: route.title,
+                voice: app.voiceRecording,
+                target: route.target
+            ) { channelId, name in
+                path.append(ChatRoute(accountId: route.accountId, channelId: channelId, title: name))
+            }
+            .id(route)
         }
     }
 

@@ -4,10 +4,16 @@ import SwiftUI
 /// Os canais (agrupados por categoria, com a mesma regra do Compose) e as conversas diretas de uma conta.
 struct ConversationList: View {
     let session: AccountSession
+    /// Em duas colunas (iPad), a conversa abre ao lado pela tela de início; nil empilha pelo `NavigationLink`.
+    var onOpen: ((ChatRoute) -> Void)? = nil
+    /// A conversa aberta ao lado, destacada na lista.
+    var current: String? = nil
     @StateObject private var model: ConversationListModel
 
-    init(session: AccountSession) {
+    init(session: AccountSession, current: String? = nil, onOpen: ((ChatRoute) -> Void)? = nil) {
         self.session = session
+        self.current = current
+        self.onOpen = onOpen
         _model = StateObject(wrappedValue: ConversationListModel(session: session))
     }
 
@@ -15,6 +21,8 @@ struct ConversationList: View {
         ConversationListContent(
             session: session,
             actions: model.actions,
+            onOpen: onOpen,
+            current: current,
             channels: model.channels,
             dms: model.dms,
             users: model.users,
@@ -57,6 +65,8 @@ enum ConversationTab: Hashable {
 private struct ConversationListContent: View {
     let session: AccountSession
     let actions: ConversationListActions
+    let onOpen: ((ChatRoute) -> Void)?
+    let current: String?
     @ObservedObject var channels: FlowValue<[Channel]>
     @ObservedObject var dms: FlowValue<[Dm]>
     @ObservedObject var users: FlowValue<[String: User]>
@@ -120,7 +130,7 @@ private struct ConversationListContent: View {
                 }
                 ForEach(dms.value, id: \.id) { dm in
                     let name = users.value[dm.userId]?.displayName ?? "…"
-                    NavigationLink(value: ChatRoute(accountId: session.accountId, channelId: dm.id, title: name)) {
+                    RouteLink(route: ChatRoute(accountId: session.accountId, channelId: dm.id, title: name), onOpen: onOpen, current: current) {
                         ConversationRow(
                             icon: "person.crop.circle",
                             title: name,
@@ -151,7 +161,7 @@ private struct ConversationListContent: View {
             ConversationRow(icon: "speaker.wave.2", title: channel.name, subtitle: nil, unread: false)
                 .foregroundStyle(Brand.muted)
         } else {
-            NavigationLink(value: ChatRoute(accountId: session.accountId, channelId: channel.id, title: "#\(channel.name)")) {
+            RouteLink(route: ChatRoute(accountId: session.accountId, channelId: channel.id, title: "#\(channel.name)"), onOpen: onOpen, current: current) {
                 ConversationRow(icon: "number", title: channel.name, subtitle: channel.topic, unread: channel.unread)
             }
             .accessibilityIdentifier("home.channel.\(channel.name)")
@@ -187,6 +197,24 @@ private struct ConversationRow: View {
                 Circle().fill(Brand.accent).frame(width: 8, height: 8)
                     .accessibilityLabel(L("rail_unread"))
             }
+        }
+    }
+}
+
+/// A linha que abre uma conversa: empilha pelo `NavigationLink` no iPhone; em duas colunas chama [onOpen] e destaca a aberta.
+private struct RouteLink<Label: View>: View {
+    let route: ChatRoute
+    let onOpen: ((ChatRoute) -> Void)?
+    let current: String?
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let onOpen {
+            Button { onOpen(route) } label: { label().contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .listRowBackground(current == route.channelId ? Brand.accent.opacity(0.18) : nil)
+        } else {
+            NavigationLink(value: route) { label() }
         }
     }
 }
