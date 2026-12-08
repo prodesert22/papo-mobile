@@ -47,8 +47,8 @@ struct ImageCropperView: View {
                         let geometry = CropGeometry(
                             imageWidth: pending.width,
                             imageHeight: pending.height,
-                            frameWidth: lastFrame.width,
-                            frameHeight: lastFrame.height
+                            frameWidth: Float(lastFrame.width),
+                            frameHeight: Float(lastFrame.height)
                         )
                         onConfirm(geometry.request(state: state))
                     }

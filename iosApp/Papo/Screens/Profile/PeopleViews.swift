@@ -123,9 +123,7 @@ final class BlockModel: ObservableObject {
     init(session: AccountSession, userId: String) {
         handle = ConversationScreens.shared.blockAction(session: session, userId: userId)
         state = FlowValue(handle.viewModel.state) { $0 as? BlockActionState }
-        blocked = FlowStream(ConversationScreens.shared.blocked(session: session, userId: userId), initial: false) {
-            ($0 as? KotlinBoolean)?.boolValue ?? false
-        }
+        blocked = FlowStream(ConversationScreens.shared.blocked(session: session, userId: userId), initial: false, Kt.bool)
         watching = [
             state.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
             blocked.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
