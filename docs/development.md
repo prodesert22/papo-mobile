@@ -170,8 +170,18 @@ large and LGPL, for the single job of reading one audio track. iOS cannot encode
 so voice messages recorded on iOS are AAC (`audio_*.aac`), which the other Papo clients
 play. `:shared:exportLibraryDefinitions` lists the licenses from the iOS dependencies,
 with SQLCipher, which comes from Swift Package Manager, described in
-`iosApp/aboutlibraries`. It has no push notifications, calls or administration
-yet, and it has not been checked on an iPhone.
+`iosApp/aboutlibraries`.
+
+The rest follows Android as well: photos from the camera (kept in memory), two columns on
+iPad, the notification level of a channel, the account's nickname, color and connected
+devices, the update notice (iOS cannot install itself, so it opens the version's page),
+calls over WebRTC (stasel/WebRTC, a Swift package of Google's libwebrtc; see
+`shared/src/iosMain/.../platform/IosVoiceEngine.kt` and `iosApp/Papo/Platform/WebRtcBridge.swift`)
+and the seven administration areas. The release workflow also publishes the unsigned
+`.ipa`. Not on iOS yet: push (a sideloaded app has no APNs), sharing the screen in a call
+and sharing into Papo from other apps (both need an extension with an App Group), video
+from the camera and video compression (iOS writes them to files), the YouTube player and
+per-server themes. It has not been checked on an iPhone.
 
 ## Release builds
 

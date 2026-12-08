@@ -173,8 +173,18 @@ grandes e LGPL, para o único trabalho de ler uma faixa de áudio. O iOS não co
 então as mensagens de voz gravadas no iOS são AAC (`audio_*.aac`), que os outros clientes
 Papo tocam. O `:shared:exportLibraryDefinitions` lista as licenças a partir das
 dependências do iOS, com o SQLCipher, que vem do Swift Package Manager, descrito em
-`iosApp/aboutlibraries`. Ainda não tem notificações push, chamadas nem
-administração, e ainda não foi conferida num iPhone.
+`iosApp/aboutlibraries`.
+
+O resto também segue o Android: fotos da câmera (mantidas na memória), duas colunas no
+iPad, o nível de notificação de um canal, o apelido, a cor e os aparelhos conectados da
+conta, o aviso de versão nova (o iOS não se instala sozinho, então ele abre a página da
+versão), chamadas por WebRTC (stasel/WebRTC, um pacote Swift do libwebrtc do Google; veja
+`shared/src/iosMain/.../platform/IosVoiceEngine.kt` e `iosApp/Papo/Platform/WebRtcBridge.swift`)
+e as sete áreas de administração. O workflow de release também publica o `.ipa` sem
+assinatura. Ainda fora do iOS: push (um app de sideload não tem APNs), transmitir a tela
+numa chamada e compartilhar de outros apps para o Papo (os dois pedem uma extensão com App
+Group), vídeo da câmera e compressão de vídeo (o iOS os grava em arquivos), o player do
+YouTube e o tema por servidor. Ainda não foi conferida num iPhone.
 
 ## Builds de release
 
