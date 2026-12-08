@@ -113,9 +113,9 @@ targets:
         INFOPLIST_FILE: PapoShare/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Entitlements/PapoShare.entitlements
-        # Abrir o app a partir da extensão usa o UIApplication que a cadeia de responders alcança, que as APIs "seguras para
-        # extensão" não deixam chamar (PapoShare/ShareViewController.swift).
-        APPLICATION_EXTENSION_API_ONLY: NO
+        # O Xcode exige APIs seguras para extensão; abrir o app usa o UIApplication da cadeia de responders pelo seletor
+        # (PapoShare/ShareViewController.swift).
+        APPLICATION_EXTENSION_API_ONLY: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         SKIP_INSTALL: YES
 

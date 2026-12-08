@@ -63,8 +63,12 @@ final class ShareViewController: UIViewController {
     private func openApp(_ url: URL, completion: @escaping (Bool) -> Void) {
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: completion)
+            // `UIApplication.open` não está disponível para extensões no compilador; o mesmo método é chamado pelo seletor.
+            let selector = NSSelectorFromString("openURL:options:completionHandler:")
+            if current is UIApplication, current.responds(to: selector), let method = current.method(for: selector) {
+                typealias Open = @convention(c) (AnyObject, Selector, URL, NSDictionary, ((Bool) -> Void)?) -> Void
+                let open = unsafeBitCast(method, to: Open.self)
+                open(current, selector, url, NSDictionary(), completion)
                 return
             }
             responder = current.next
