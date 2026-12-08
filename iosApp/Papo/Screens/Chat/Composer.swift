@@ -20,6 +20,7 @@ struct Composer: View {
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @State private var writingEmbed = false
+    @State private var takingPhoto = false
 
     private var vm: ChatViewModel { screen.viewModel }
 
@@ -61,6 +62,9 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if canAttach && state.editing == nil {
                     Menu {
+                        if CameraPicker.available {
+                            Button { takingPhoto = true } label: { Label(L("attach_camera"), systemImage: "camera") }
+                        }
                         Button { choosingPhotos = true } label: { Label(L("attach_photo_video"), systemImage: "photo") }
                         Button { choosingFiles = true } label: { Label(L("attach_file"), systemImage: "doc") }
                         Button { writingEmbed = true } label: { Label(L("attach_embed"), systemImage: "rectangle.and.text.magnifyingglass") }
@@ -132,6 +136,13 @@ struct Composer: View {
                 onClose: { choosingEmoji = false }
             )
         }
+        .fullScreenCover(isPresented: $takingPhoto) {
+            CameraPicker(onPhoto: { jpeg in
+                takingPhoto = false
+                vm.addFiles(picked: [OutgoingFiles.shared.fromData(data: jpeg, name: "foto-camera.jpg", mimeType: "image/jpeg")])
+            }, onCancel: { takingPhoto = false })
+            .ignoresSafeArea()
+        }
         .sheet(isPresented: $writingEmbed) {
             EmbedEditorView(screen: screen) { writingEmbed = false }
         }
@@ -149,6 +160,7 @@ struct Composer: View {
                     HStack(spacing: 6) {
                         Image(systemName: "paperclip")
                         Text(file.name).lineLimit(1)
+                        LocationNotice(file: file)
                         if spoiler {
                             Text(L("attach_spoiler_badge")).font(.caption2.weight(.semibold)).foregroundStyle(Brand.accent)
                         }

@@ -22,6 +22,7 @@ LANGUAGES = {"values": SOURCE_LANGUAGE, "values-en": "en", "values-es": "es"}
 INFO_PLIST = {
     "CFBundleDisplayName": "app_name",
     "NSFaceIDUsageDescription": "ios_face_id_usage",
+    "NSCameraUsageDescription": "ios_camera_usage",
     "NSMicrophoneUsageDescription": "ios_microphone_usage",
     "NSPhotoLibraryAddUsageDescription": "ios_photo_add_usage",
 }

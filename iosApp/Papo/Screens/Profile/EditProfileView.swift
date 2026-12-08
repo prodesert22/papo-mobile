@@ -105,7 +105,7 @@ private struct EditProfileContent: View {
             } header: {
                 Text(L("profile_edit_step_avatar"))
             } footer: {
-                Text(L("ios_profile_edit_avatar_help"))
+                Text(L("profile_edit_avatar_help"))
             }
 
             Section {
@@ -121,7 +121,7 @@ private struct EditProfileContent: View {
             } header: {
                 Text(L("profile_edit_step_banner"))
             } footer: {
-                Text(L("ios_profile_edit_banner_help"))
+                Text(L("profile_edit_banner_help"))
             }
 
             Section(L("profile_edit_step_text")) {

@@ -53,6 +53,7 @@ class BuildTest(unittest.TestCase):
         self.values("values", f"""
     <string name="app_name">Papo</string>
     <string name="ios_face_id_usage">Use o Face ID</string>
+    <string name="ios_camera_usage">Tire fotos</string>
     <string name="ios_microphone_usage">Grave áudios</string>
     <string name="ios_photo_add_usage">Salve fotos</string>
     <string name="hello">Olá, %1$s</string>
@@ -95,6 +96,7 @@ class BuildTest(unittest.TestCase):
         self.values("values", """
     <string name="app_name">Papo</string>
     <string name="ios_face_id_usage">100% seguro</string>
+    <string name="ios_camera_usage">Tire fotos</string>
     <string name="ios_microphone_usage">Grave áudios</string>
     <string name="ios_photo_add_usage">Salve fotos</string>""")
         with self.assertRaises(StringsError):

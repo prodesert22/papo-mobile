@@ -36,6 +36,8 @@
 		<true/>
 	</dict>
 	<!-- O texto que o sistema mostra vem do InfoPlist.xcstrings (gerado do strings.xml). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Camera</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID</string>
 	<key>NSMicrophoneUsageDescription</key>

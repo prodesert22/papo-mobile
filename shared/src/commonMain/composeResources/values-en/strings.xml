@@ -27,6 +27,7 @@
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Papo</string>
     <string name="ios_face_id_usage">Papo uses Face ID to open your conversations when the lock is on.</string>
+    <string name="ios_camera_usage">Papo uses the camera to take the photos you send in conversations.</string>
     <string name="ios_microphone_usage">Papo uses the microphone to record the voice messages you send.</string>
     <string name="ios_photo_add_usage">Papo saves to your photo library the photos and videos you ask it to save.</string>
     <string name="ios_viewer_saved">Saved to Photos</string>
@@ -42,8 +43,6 @@
     <string name="ios_settings_lock_body">Asks for Face ID (or your device passcode) to open Papo. Without it, the data stored here cannot be read.</string>
     <string name="ios_settings_lock_not_enrolled">Set a passcode in your device settings to use the lock.</string>
     <string name="ios_msg_react">React</string>
-    <string name="ios_profile_edit_avatar_help">The image is cropped to a centered square and reduced to at most 512 px before it is sent, without location data.</string>
-    <string name="ios_profile_edit_banner_help">The image is cropped to a centered 3:1 area and reduced to at most 1536 × 512 px before it is sent, without location data.</string>
     <string name="lock_prompt_subtitle">Confirm it is you to open your conversations</string>
     <string name="lock_enable_prompt_title">Turn on fingerprint lock</string>
     <string name="lock_enable_prompt_subtitle">Confirm it is you to protect your conversations</string>

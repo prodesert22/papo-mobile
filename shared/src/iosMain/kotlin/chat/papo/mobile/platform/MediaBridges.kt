@@ -16,6 +16,7 @@ import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.media.LIST_GIF_MAX_BYTES
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
+import chat.papo.mobile.media.carriesLocation
 import chat.papo.mobile.media.embedAuthorKey
 import chat.papo.mobile.media.embedImageKey
 import chat.papo.mobile.media.fetchEmbedAuthorIcon
@@ -44,6 +45,16 @@ object IosMediaRules {
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {
+        false
+    }
+
+    /** A foto escolhida traz localização no EXIF, que o envio comum tira: o compositor avisa, como no Android. */
+    @Throws(CancellationException::class)
+    suspend fun carriesLocation(file: chat.papo.mobile.data.api.OutgoingFile): Boolean = try {
+        file.carriesLocation()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
         false
     }
 

@@ -27,6 +27,7 @@
     <string name="lock_unlock">Desbloquear</string>
     <string name="lock_prompt_title">Desbloquear Papo</string>
     <string name="ios_face_id_usage">Papo usa Face ID para abrir tus conversaciones cuando el bloqueo está activado.</string>
+    <string name="ios_camera_usage">Papo usa la cámara para tomar las fotos que envías en las conversaciones.</string>
     <string name="ios_microphone_usage">Papo usa el micrófono para grabar los mensajes de voz que envías.</string>
     <string name="ios_photo_add_usage">Papo guarda en tu galería las fotos y los videos que pidas guardar.</string>
     <string name="ios_viewer_saved">Guardado en Fotos</string>
@@ -42,8 +43,6 @@
     <string name="ios_settings_lock_body">Pide Face ID (o el código del dispositivo) para abrir Papo. Sin él, los datos guardados aquí no se pueden leer.</string>
     <string name="ios_settings_lock_not_enrolled">Configura un código en los ajustes del dispositivo para usar el bloqueo.</string>
     <string name="ios_msg_react">Reaccionar</string>
-    <string name="ios_profile_edit_avatar_help">La imagen se recorta al centro, en cuadrado, y se reduce a 512 px como máximo antes de enviarla, sin datos de ubicación.</string>
-    <string name="ios_profile_edit_banner_help">La imagen se recorta al centro, en proporción 3:1, y se reduce a 1536 × 512 px como máximo antes de enviarla, sin datos de ubicación.</string>
     <string name="lock_prompt_subtitle">Confirma que eres tú para abrir las conversaciones</string>
     <string name="lock_enable_prompt_title">Activar el bloqueo por huella digital</string>
     <string name="lock_enable_prompt_subtitle">Confirma que eres tú para proteger las conversaciones</string>
