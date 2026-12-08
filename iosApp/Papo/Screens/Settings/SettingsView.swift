@@ -104,6 +104,8 @@ private struct SettingsContent: View {
 
                 if let session = app.accounts.session(accountId: account.id) {
                     Section {
+                        NavigationLink(L("settings_account_local")) { AccountLocalView(accounts: app.accounts, account: account) }
+                        NavigationLink(L("account_devices")) { DevicesView(session: session) }
                         NavigationLink(L("blocked_title")) { BlockedUsersView(session: session) }
                             .accessibilityIdentifier("settings.blocked")
                         NavigationLink(L("password_change_title")) { ChangePasswordView(accounts: app.accounts, session: session) }
