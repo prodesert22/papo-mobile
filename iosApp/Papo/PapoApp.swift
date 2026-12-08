@@ -93,7 +93,7 @@ final class AppModel: ObservableObject {
         }
         themeSubscription = Flows.shared.watch(flow: IosTheme.shared.spec(graph: graph)) { spec in
             MainActor.assumeIsolated {
-                if let spec = spec as? ThemeSpec { ThemeRuntime.apply(spec) }
+                if let spec = spec as? ThemeSpec { ThemeRuntime.applyGlobal(spec) }
             }
         }
     }

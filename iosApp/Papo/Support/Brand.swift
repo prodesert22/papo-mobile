@@ -32,8 +32,22 @@ enum ThemeRuntime {
     nonisolated(unsafe) static var light: ThemePalette?
     nonisolated(unsafe) static var dark: ThemePalette?
     private static var style: UIUserInterfaceStyle = .unspecified
+    private static var last: ThemeSpec?
+    /// A tela da conta segue o tema dela (o próprio do servidor, se houver): o tema global só vale sem ela (o bloqueio).
+    static var followsAccount = false
+
+    /// O tema global do app, aplicado só quando nenhuma conta está na tela.
+    static func applyGlobal(_ spec: ThemeSpec) {
+        if !followsAccount { apply(spec) }
+    }
+
+    /// Reaplica o último tema (depois de editar uma cor, por exemplo).
+    static func reapply() {
+        if let last { apply(last) }
+    }
 
     static func apply(_ spec: ThemeSpec) {
+        last = spec
         light = IosTheme.shared.palette(spec: spec, systemDark: false)
         dark = IosTheme.shared.palette(spec: spec, systemDark: true)
         switch IosTheme.shared.style(spec: spec) {

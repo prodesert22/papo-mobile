@@ -37,6 +37,8 @@ struct HomeView: View {
                 }
             }
         }
+        // O tema da conta ativa (o próprio do servidor, se ela tiver um), como o `AccountTheme` do Android.
+        .modifier(AccountThemeFollower(graph: graph, app: app))
         // Ao abrir uma conta, a última conversa dela volta, como no Android.
         .task(id: active.id) {
             guard path.isEmpty, let session = app.accounts.session(accountId: active.id), !active.sessionExpired,
@@ -129,20 +131,11 @@ struct HomeView: View {
 
     /// A lista da conta com a barra de cima; em duas colunas a conversa abre ao lado.
     private func home(twoPane: Bool) -> some View {
-        Group {
-            if let session = app.accounts.session(accountId: active.id), !active.sessionExpired {
-                ConversationList(
-                    session: session,
-                    current: twoPane ? path.first?.channelId : nil,
-                    onOpen: twoPane ? { (route: ChatRoute) in path = [route] } : nil,
-                    onJoinVoice: app.calls.supported ? { (channelId: String) in
-                        app.calls.join(session: session, channelId: channelId)
-                        showingCall = true
-                    } : nil
-                )
-            } else {
-                SignedOut(account: active) { sheet = .signIn(active) }
-            }
+        VStack(spacing: 0) {
+            // A barra de servidores, como o trilho do Android: trocar de conta, ações ao segurar e a ordem arrastando.
+            ServerBarView(app: app, accounts: accounts, active: active) { sheet = .addAccount }
+            Divider()
+            homeList(twoPane: twoPane)
         }
         .background(Brand.background.ignoresSafeArea())
         .navigationTitle(active.label ?? active.serverName)
@@ -168,6 +161,25 @@ struct HomeView: View {
                 Button { sheet = .settings } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel(L("rail_settings"))
                     .accessibilityIdentifier("home.settings")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func homeList(twoPane: Bool) -> some View {
+        Group {
+            if let session = app.accounts.session(accountId: active.id), !active.sessionExpired {
+                ConversationList(
+                    session: session,
+                    current: twoPane ? path.first?.channelId : nil,
+                    onOpen: twoPane ? { (route: ChatRoute) in path = [route] } : nil,
+                    onJoinVoice: app.calls.supported ? { (channelId: String) in
+                        app.calls.join(session: session, channelId: channelId)
+                        showingCall = true
+                    } : nil
+                )
+            } else {
+                SignedOut(account: active) { sheet = .signIn(active) }
             }
         }
     }
@@ -296,5 +308,28 @@ struct SignInAgainView: View {
             onDone: onDone,
             onCancel: onDone
         )
+    }
+}
+
+/// Aplica o tema que vale para a conta ativa enquanto o início está na tela; ao sair (bloqueio), volta o global.
+private struct AccountThemeFollower: ViewModifier {
+    @StateObject private var spec: FlowStream<ThemeSpec?>
+
+    init(graph: AppGraph, app: AppSession) {
+        _spec = StateObject(wrappedValue: FlowStream(IosThemeColors.shared.active(graph: graph, app: app), initial: nil) {
+            $0 as? ThemeSpec
+        })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                ThemeRuntime.followsAccount = true
+                if let value = spec.value { ThemeRuntime.apply(value) }
+            }
+            .onChange(of: spec.value) { _, value in
+                if let value { ThemeRuntime.apply(value) }
+            }
+            .onDisappear { ThemeRuntime.followsAccount = false }
     }
 }

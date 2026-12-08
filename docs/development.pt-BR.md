@@ -188,8 +188,10 @@ exceção do iOS na regra 8 do `AGENTS.md`. O workflow de release também public
 assinatura, com os entitlements gravados pelo `ldid` para o AltStore ou o SideStore
 registrarem o App Group (cada extensão ocupa mais um App ID da conta de quem instala). Fora do
 iOS: push (um app de sideload não tem APNs), buscar mensagens em segundo plano (decisão do
-mantenedor), o som do aparelho ao transmitir a tela, as cores próprias do tema, o tema por
-servidor e reordenar os servidores. Ainda não foi conferida num iPhone.
+mantenedor) e o som do aparelho ao transmitir a tela. A barra de servidores no topo do
+início mostra o ponto de não lidas e as menções de cada conta, troca de conta, reordena ao
+arrastar e oferece as ações de servidor do Android ao segurar; os Ajustes editam as cores do
+tema e dão a um servidor um tema próprio. Ainda não foi conferida num iPhone.
 
 ## Builds de release
 

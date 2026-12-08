@@ -261,50 +261,97 @@ final class ChangePasswordModel: ObservableObject {
     }
 }
 
-/// A aparência do app: o modo (sistema, claro, escuro, OLED) e as predefinições do Android. As cores próprias e o tema por
-/// servidor ainda não existem no iOS.
+/// A aparência: o modo (sistema, claro, escuro, OLED), as predefinições e as cores próprias do Android, num tema que pode ser o
+/// do app ou o próprio de um servidor ([target]). As cores editadas são as do modo que está na tela, como no Android.
 struct AppearanceView: View {
     let graph: AppGraph
-    @StateObject private var spec: FlowValue<ThemeSpec?>
+    let target: ThemeTarget
+    var title: String = L("settings_appearance")
+    @State private var version = 0
+    @State private var editing: ThemeToken?
+    @Environment(\.colorScheme) private var scheme
 
-    init(graph: AppGraph) {
+    init(graph: AppGraph, target: ThemeTarget? = nil, title: String? = nil) {
         self.graph = graph
-        _spec = StateObject(wrappedValue: FlowValue(IosTheme.shared.spec(graph: graph)) { $0 as? ThemeSpec })
+        self.target = target ?? IosThemeColors.shared.appTarget(graph: graph)
+        if let title { self.title = title }
     }
 
+    private var dark: Bool { scheme == .dark }
+
     var body: some View {
+        let _ = version
+        let spec = target.spec
         Form {
             Section(L("theme_mode_title")) {
                 Picker(L("theme_mode_title"), selection: Binding(
-                    get: { spec.value?.mode ?? ThemeMode.system },
-                    set: { IosTheme.shared.setMode(graph: graph, mode: $0) }
+                    get: { spec.mode },
+                    set: { update(spec.withMode(mode: $0)) }
                 )) {
                     ForEach(IosTheme.shared.modes(), id: \.self) { mode in
                         Text(modeName(mode)).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                if spec.value?.mode == ThemeMode.oled {
+                if spec.mode == ThemeMode.oled {
                     Text(L("theme_mode_oled_hint")).font(.footnote).foregroundStyle(Brand.muted)
                 }
             }
             Section(L("theme_presets_title")) {
                 ForEach(IosTheme.shared.presetIds(), id: \.self) { id in
-                    Button {
-                        IosTheme.shared.setPreset(graph: graph, id: id)
-                    } label: {
+                    Button { update(spec.withPreset(id: id)) } label: {
                         HStack {
-                            Circle().fill(swatch(id)).frame(width: 22, height: 22)
+                            Circle().fill(swatch(spec.withPreset(id: id), .accent)).frame(width: 22, height: 22)
                             Text(L("theme_preset_\(id)")).foregroundStyle(.primary)
                             Spacer()
-                            if spec.value?.preset == id { Image(systemName: "checkmark").foregroundStyle(Brand.accent) }
+                            if spec.preset == id { Image(systemName: "checkmark").foregroundStyle(Brand.accent) }
                         }
                     }
                     .accessibilityIdentifier("theme.\(id)")
                 }
             }
+            Section {
+                ForEach(IosThemeColors.shared.tokens(), id: \.self) { token in
+                    Button { editing = token } label: {
+                        HStack(spacing: 12) {
+                            Circle().fill(swatch(spec, token)).frame(width: 26, height: 26)
+                                .overlay(Circle().stroke(Brand.muted.opacity(0.4)))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L(IosThemeColors.shared.labelKey(token: token))).foregroundStyle(.primary)
+                                Text(L(IosThemeColors.shared.hintKey(token: token))).font(.caption).foregroundStyle(Brand.muted)
+                            }
+                            Spacer()
+                            if IosThemeColors.shared.changed(spec: spec, systemDark: dark, token: token) {
+                                Text(L("theme_item_changed")).font(.caption2).foregroundStyle(Brand.accent)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("theme.color.\(token.name)")
+                }
+            } header: {
+                Text(L("theme_items_title"))
+            } footer: {
+                Text(L("theme_items_hint"))
+            }
         }
-        .navigationTitle(L("settings_appearance"))
+        .navigationTitle(title)
+        .sheet(item: Binding(get: { editing.map(EditingToken.init) }, set: { editing = $0?.token })) { item in
+            ColorEditor(target: target, token: item.token, dark: dark) {
+                version += 1
+                ThemeRuntime.reapply()
+            } onClose: { editing = nil }
+        }
+    }
+
+    private func update(_ spec: ThemeSpec) {
+        target.set(spec: spec)
+        version += 1
+        ThemeRuntime.reapply()
+    }
+
+    private func swatch(_ spec: ThemeSpec, _ token: ThemeToken) -> Color {
+        let argb = IosThemeColors.shared.color(spec: spec, systemDark: dark, token: token)
+        return Color(uiColor: UIColor(rgb: UInt32(bitPattern: argb)))
     }
 
     private func modeName(_ mode: ThemeMode) -> String {
@@ -315,13 +362,168 @@ struct AppearanceView: View {
         default: return L("theme_mode_system")
         }
     }
+}
 
-    /// A cor de destaque da predefinição [id] no modo de agora, para a amostra da lista.
-    private func swatch(_ id: String) -> Color {
-        guard let current = spec.value else { return Brand.accent }
-        let preview = current.withPreset(id: id)
-        let dark = UITraitCollection.current.userInterfaceStyle == .dark
-        let palette = IosTheme.shared.palette(spec: preview, systemDark: dark)
-        return Color(uiColor: UIColor(rgb: UInt32(bitPattern: palette.accent)))
+private struct EditingToken: Identifiable {
+    let token: ThemeToken
+    var id: String { token.name }
+}
+
+/// O editor de uma cor: o seletor do iOS, o código #RRGGBB, as amostras do Android, "Restaurar" e o aviso de contraste
+/// (que só informa).
+private struct ColorEditor: View {
+    let target: ThemeTarget
+    let token: ThemeToken
+    let dark: Bool
+    let onChange: () -> Void
+    let onClose: () -> Void
+    @State private var hex = ""
+    @State private var version = 0
+
+    var body: some View {
+        let _ = version
+        let spec = target.spec
+        let argb = IosThemeColors.shared.color(spec: spec, systemDark: dark, token: token)
+        NavigationStack {
+            Form {
+                Section {
+                    Text(L("theme_color_editing_variant", variantName(spec))).font(.footnote).foregroundStyle(Brand.muted)
+                    ColorPicker(L(IosThemeColors.shared.labelKey(token: token)), selection: Binding(
+                        get: { Color(uiColor: UIColor(rgb: UInt32(bitPattern: argb))) },
+                        set: { pick(Self.argb(of: $0)) }
+                    ), supportsOpacity: false)
+                    .accessibilityLabel(L("theme_color_picker_description"))
+                    HStack {
+                        TextField(L("theme_color_hex_label"), text: $hex)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .onSubmit { applyHex() }
+                        Button(L("action_apply")) { applyHex() }
+                            .disabled(IosThemeColors.shared.parseHex(text: hex) == nil)
+                    }
+                    if !hex.isEmpty, IosThemeColors.shared.parseHex(text: hex) == nil {
+                        Text(L("theme_color_hex_hint")).font(.caption).foregroundStyle(Brand.error)
+                    }
+                    if IosThemeColors.shared.lowContrast(spec: spec, systemDark: dark, token: token) {
+                        Label(L("theme_color_contrast_warning"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(Brand.error)
+                    }
+                }
+                Section(L("theme_color_swatches")) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 10)], spacing: 10) {
+                        ForEach(IosThemeColors.shared.swatches().map { $0.int32Value }, id: \.self) { value in
+                            Button { pick(value) } label: {
+                                Circle().fill(Color(uiColor: UIColor(rgb: UInt32(bitPattern: value))))
+                                    .overlay(Circle().stroke(Brand.muted.opacity(0.4)))
+                                    .frame(width: 34, height: 34)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(L("theme_color_swatch_description", IosThemeColors.shared.formatHex(argb: value)))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                if IosThemeColors.shared.changed(spec: spec, systemDark: dark, token: token) {
+                    Section {
+                        Button(L("theme_color_restore")) {
+                            target.set(spec: IosThemeColors.shared.restored(spec: spec, systemDark: dark, token: token))
+                            refresh()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L(IosThemeColors.shared.labelKey(token: token)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("action_close"), action: onClose) } }
+            .onAppear { hex = IosThemeColors.shared.formatHex(argb: argb) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func pick(_ value: Int32) {
+        target.set(spec: IosThemeColors.shared.picked(spec: target.spec, systemDark: dark, token: token, argb: value))
+        hex = IosThemeColors.shared.formatHex(argb: value)
+        refresh()
+    }
+
+    private func applyHex() {
+        guard let value = IosThemeColors.shared.parseHex(text: hex)?.int32Value else { return }
+        pick(value)
+    }
+
+    private func refresh() {
+        version += 1
+        onChange()
+    }
+
+    private func variantName(_ spec: ThemeSpec) -> String {
+        switch IosThemeColors.shared.variantName(spec: spec, systemDark: dark) {
+        case "Light": return L("theme_mode_light")
+        case "Oled": return L("theme_mode_oled")
+        default: return L("theme_mode_dark")
+        }
+    }
+
+    /// A cor escolhida no seletor, opaca, em ARGB.
+    static func argb(of color: Color) -> Int32 {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let value = (UInt32(0xFF) << 24) | (UInt32((red * 255).rounded()) << 16) | (UInt32((green * 255).rounded()) << 8)
+            | UInt32((blue * 255).rounded())
+        return Int32(bitPattern: value)
+    }
+}
+
+/// A aparência de um servidor: seguir o tema do app ou ter um tema próprio, só neste aparelho (`ServerThemeStore`).
+struct ServerAppearanceView: View {
+    let graph: AppGraph
+    let session: AccountSession
+    let title: String
+    @StateObject private var own: FlowValue<Bool>
+
+    init(graph: AppGraph, session: AccountSession, title: String) {
+        self.graph = graph
+        self.session = session
+        self.title = title
+        _own = StateObject(wrappedValue: FlowValue(IosThemeColors.shared.serverOwn(session: session)) {
+            IosThemeColors.shared.isOwn(theme: $0 as? ServerTheme)
+        })
+    }
+
+    var body: some View {
+        Group {
+            if own.value {
+                AppearanceView(graph: graph, target: IosThemeColors.shared.serverTarget(graph: graph, session: session), title: title)
+                    .safeAreaInset(edge: .top) { choice }
+            } else {
+                Form { choice }
+                    .navigationTitle(title)
+            }
+        }
+    }
+
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(L("settings_appearance"), selection: Binding(get: { own.value }, set: { mine in
+                if mine {
+                    IosThemeColors.shared.useOwn(graph: graph, session: session)
+                } else {
+                    IosThemeColors.shared.useApp(session: session)
+                }
+                ThemeRuntime.reapply()
+            })) {
+                Text(L("theme_server_use_app")).tag(false)
+                Text(L("theme_server_own")).tag(true)
+            }
+            .pickerStyle(.segmented)
+            Text(own.value ? L("theme_server_own_hint") : L("theme_server_use_app_hint"))
+                .font(.footnote)
+                .foregroundStyle(Brand.muted)
+        }
+        .padding()
     }
 }

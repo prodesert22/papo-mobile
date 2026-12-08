@@ -185,8 +185,10 @@ the iOS exception of rule 8 in `AGENTS.md`. The release workflow also publishes 
 `.ipa`, with the entitlements written by `ldid` so that AltStore or SideStore can register
 the App Group (each extension takes one more App ID of the installer's account). Not on iOS:
 push (a sideloaded app has no APNs), fetching messages in the background (the maintainer
-decided against it), the device audio when sharing the screen, custom theme colors, the
-per-server theme and reordering the servers. It has not been checked on an iPhone.
+decided against it) and the device audio when sharing the screen. The server bar on top of
+the home screen shows each account's unread dot and mentions, switches accounts, reorders
+by dragging and offers the Android server actions on a long press; Settings edits the
+theme colors and gives a server its own theme. It has not been checked on an iPhone.
 
 ## Release builds
 

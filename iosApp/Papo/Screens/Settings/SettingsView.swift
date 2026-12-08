@@ -118,6 +118,9 @@ private struct SettingsContent: View {
                             }
                         }
                         NavigationLink(L("settings_account_local")) { AccountLocalView(accounts: app.accounts, account: account) }
+                        NavigationLink(L("settings_server_theme")) {
+                            ServerAppearanceView(graph: graph, session: session, title: L("settings_server_theme"))
+                        }
                         NavigationLink(L("account_devices")) { DevicesView(session: session) }
                         NavigationLink(L("blocked_title")) { BlockedUsersView(session: session) }
                             .accessibilityIdentifier("settings.blocked")
