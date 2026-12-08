@@ -45,6 +45,11 @@
     <string name="ios_settings_lock_body">Pide Face ID (o el código del dispositivo) para abrir Papo. Sin él, los datos guardados aquí no se pueden leer.</string>
     <string name="ios_settings_lock_not_enrolled">Configura un código en los ajustes del dispositivo para usar el bloqueo.</string>
     <string name="ios_msg_react">Reaccionar</string>
+    <string name="ios_share_preparing">Preparando para Papo…</string>
+    <string name="ios_share_open_papo">Listo. Abre Papo para elegir la conversación.</string>
+    <string name="ios_share_failed">No se pudo preparar lo que compartiste.</string>
+    <string name="ios_broadcast_not_in_call">Entra en una llamada de Papo antes de transmitir la pantalla.</string>
+    <string name="ios_broadcast_ended">La transmisión de la pantalla terminó.</string>
     <string name="lock_prompt_subtitle">Confirma que eres tú para abrir las conversaciones</string>
     <string name="lock_enable_prompt_title">Activar el bloqueo por huella digital</string>
     <string name="lock_enable_prompt_subtitle">Confirma que eres tú para proteger las conversaciones</string>

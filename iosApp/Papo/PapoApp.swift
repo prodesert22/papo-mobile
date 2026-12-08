@@ -9,6 +9,10 @@ struct PapoApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model, lockState: model.lockState, dataWasWiped: model.dataWasWiped)
+                // "Compartilhar com o Papo": a extensão deixou os itens no App Group e abriu o app por este endereço.
+                .onOpenURL { url in
+                    if ShareInbox.handles(url) { ShareInbox.receive(into: model.graph, url: url) }
+                }
                 .overlay {
                     SecureCover(active: phase == .active, lockEnabled: model.lockEnabled, secureScreen: model.secureScreen)
                 }
@@ -24,7 +28,10 @@ struct PapoApp: App {
         }
         .onChange(of: phase) { _, next in
             switch next {
-            case .active: model.graph.onForeground()
+            case .active:
+                model.graph.onForeground()
+                // A extensão que não conseguiu abrir o app deixa o pedido esperando: ele é lido na volta.
+                ShareInbox.receive(into: model.graph)
             case .background: model.graph.onBackground()
             default: break
             }
@@ -43,6 +50,8 @@ final class AppModel: ObservableObject {
     private let networkWatcher: NetworkWatcher
     /// O tema do app: cada mudança vai para as cores das telas (`ThemeRuntime`).
     private var themeSubscription: FlowSubscription?
+    /// O bloqueio: ao travar, as sobras do compartilhamento saem do App Group.
+    private var lockSubscription: FlowSubscription?
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -76,6 +85,12 @@ final class AppModel: ObservableObject {
         dataWasWiped = FlowValue(lock.dataWasWiped, Kt.bool)
         IosUpdates.shared.onOpened(graph: graph)
         TemporaryMedia.sweep()
+        ShareInbox.removeLeftovers()
+        lockSubscription = Flows.shared.watch(flow: lock.state) { state in
+            if state is LockStateLocked {
+                DispatchQueue.main.async { ShareInbox.removeLeftovers() }
+            }
+        }
         themeSubscription = Flows.shared.watch(flow: IosTheme.shared.spec(graph: graph)) { spec in
             MainActor.assumeIsolated {
                 if let spec = spec as? ThemeSpec { ThemeRuntime.apply(spec) }

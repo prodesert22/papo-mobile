@@ -5,7 +5,7 @@ import WebRTC
 
 /// A tela da chamada, sobre o `CallManager`/`CallController` do Android: quem está na sala (quem fala em destaque), os vídeos
 /// das vagas que o servidor encaminha, microfone, câmera, saída de áudio e desligar. O contrato de chamada (regra 17) é todo
-/// do código comum; aqui só se desenha. Transmitir a tela ainda não existe no iOS (pede uma extensão de broadcast).
+/// do código comum; aqui só se desenha. A tela é transmitida pela extensão de broadcast (ReplayKit) do app.
 struct CallView: View {
     let calls: CallManager
     let session: AccountSession
@@ -138,6 +138,14 @@ struct CallView: View {
             if state.cameraOn {
                 round("arrow.triangle.2.circlepath.camera", L("call_switch_camera"), on: false) { model.controller?.switchCamera() }
             }
+            round(
+                state.screenOn ? "rectangle.on.rectangle.slash" : "rectangle.on.rectangle",
+                state.screenOn ? L("call_screen_off") : L("call_screen_on"),
+                on: state.screenOn
+            ) {
+                model.controller?.toggleScreen()
+            }
+            .disabled(state.busy)
             Menu {
                 ForEach(state.outputs, id: \.id) { output in
                     Button {

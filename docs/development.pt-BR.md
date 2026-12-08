@@ -180,11 +180,16 @@ iPad, o nível de notificação de um canal, o apelido, a cor e os aparelhos con
 conta, o aviso de versão nova (o iOS não se instala sozinho, então ele abre a página da
 versão), chamadas por WebRTC (stasel/WebRTC, um pacote Swift do libwebrtc do Google; veja
 `shared/src/iosMain/.../platform/IosVoiceEngine.kt` e `iosApp/Papo/Platform/WebRtcBridge.swift`)
-e as sete áreas de administração. O workflow de release também publica o `.ipa` sem
-assinatura. Ainda fora do iOS: push (um app de sideload não tem APNs), transmitir a tela
-numa chamada e compartilhar de outros apps para o Papo (os dois pedem uma extensão com App
-Group), vídeo da câmera e compressão de vídeo (o iOS os grava em arquivos), o player do
-YouTube e o tema por servidor. Ainda não foi conferida num iPhone.
+e as sete áreas de administração. Vídeos da câmera e da galeria podem ser comprimidos antes
+do envio, os embeds do YouTube tocam dentro da mensagem (dados do WebKit só na memória),
+"Compartilhar com o Papo" vem de uma Share Extension e as chamadas transmitem a tela por uma
+Broadcast Upload Extension; as duas extensões só falam com o app pelo App Group, dentro da
+exceção do iOS na regra 8 do `AGENTS.md`. O workflow de release também publica o `.ipa` sem
+assinatura, com os entitlements gravados pelo `ldid` para o AltStore ou o SideStore
+registrarem o App Group (cada extensão ocupa mais um App ID da conta de quem instala). Fora do
+iOS: push (um app de sideload não tem APNs), buscar mensagens em segundo plano (decisão do
+mantenedor), o som do aparelho ao transmitir a tela, as cores próprias do tema, o tema por
+servidor e reordenar os servidores. Ainda não foi conferida num iPhone.
 
 ## Builds de release
 

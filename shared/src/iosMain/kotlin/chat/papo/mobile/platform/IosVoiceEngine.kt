@@ -10,6 +10,7 @@ import chat.papo.mobile.voice.VoiceEngine
 import chat.papo.mobile.voice.VoiceEngineFactory
 import chat.papo.mobile.voice.VoiceSlots
 import chat.papo.mobile.voice.answerTrackIds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,6 +54,12 @@ interface RtcEvents {
 
     /** A câmera mudou: [track] é o `RTCVideoTrack` que sai, ou null se a câmera parou (outro app a tomou, erro). */
     fun localCamera(track: Any?, mirrored: Boolean)
+
+    /**
+     * A transmissão de tela mudou: [track] é o `RTCVideoTrack` que sai, ou null se ela acabou sem o app pedir (a pessoa parou a
+     * transmissão pelo sistema, a extensão caiu, o aparelho bloqueou).
+     */
+    fun localScreen(track: Any?)
 
     /** Um aperto do botão do fone (gancho ou tocar/pausar). */
     fun headsetButton()
@@ -100,6 +107,16 @@ interface RtcBridge {
 
     fun switchCamera()
 
+    /**
+     * Abre o seletor de transmissão do sistema (ReplayKit) e espera a extensão de transmissão começar a mandar a tela; [RtcDone.ok]
+     * diz se começou (falso: a pessoa desistiu, o tempo acabou, o aparelho não tem o App Group). Com a faixa já na m-line de vídeo
+     * e entregue por [RtcEvents.localScreen]; falta renegociar. Pode levar dezenas de segundos, e [stopScreen] a interrompe.
+     */
+    fun startScreen(done: RtcDone)
+
+    /** Para a transmissão (ou a espera por ela) e solta a faixa; a m-line de vídeo só fica inativa se era a tela que saía por ela. */
+    fun stopScreen(done: RtcDone)
+
     /** Ajusta o ganho (0 a 10) da faixa de áudio recebida na m-line de `mid` [mid]. */
     fun setAudioGain(mid: String, gain: Double)
 
@@ -121,9 +138,10 @@ class IosVoiceEngineFactory(private val bridges: () -> RtcBridge) : VoiceEngineF
 }
 
 /**
- * O motor WebRTC do iOS: o mesmo contrato do `WebRtcVoiceEngine` do Android, sobre a [RtcBridge]. A tela compartilhada não existe
- * aqui: no iOS ela exige uma extensão de transmissão (ReplayKit) com um App Group, que o app não tem, e por isso [startScreen]
- * devolve falso e o som do aparelho, que depende dela, segue o padrão do contrato.
+ * O motor WebRTC do iOS: o mesmo contrato do `WebRtcVoiceEngine` do Android, sobre a [RtcBridge]. A tela compartilhada vem de uma
+ * extensão de transmissão (ReplayKit) que manda os quadros ao app por um socket no App Group; a ponte os põe na mesma m-line de
+ * vídeo da câmera. O som do aparelho não existe no iOS (a extensão só recebe o vídeo), e por isso [setDeviceAudio] segue o padrão
+ * do contrato: ligar devolve falso.
  */
 class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
     private val _connection = MutableStateFlow(EngineConnection.New)
@@ -135,7 +153,8 @@ class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
     private val _localCamera = MutableStateFlow<VideoTrackHandle?>(null)
     override val localCamera: StateFlow<VideoTrackHandle?> = _localCamera.asStateFlow()
 
-    override val localScreen: StateFlow<VideoTrackHandle?> = MutableStateFlow<VideoTrackHandle?>(null).asStateFlow()
+    private val _localScreen = MutableStateFlow<VideoTrackHandle?>(null)
+    override val localScreen: StateFlow<VideoTrackHandle?> = _localScreen.asStateFlow()
 
     private val routes = IosAudioRoutes(rtc)
     override val outputs: StateFlow<List<CallAudioOutput>> get() = routes.outputs
@@ -184,6 +203,12 @@ class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
             if (isClosed()) return
             _localCamera.value = track?.let { VideoTrackHandle(it, mirrored) }
             if (isClosed()) _localCamera.value = null
+        }
+
+        override fun localScreen(track: Any?) {
+            if (isClosed()) return
+            _localScreen.value = track?.let { VideoTrackHandle(it) }
+            if (isClosed()) _localScreen.value = null
         }
 
         override fun headsetButton() {
@@ -266,10 +291,24 @@ class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
         if (!isClosed()) rtc.switchCamera()
     }
 
-    /** Sem tela no iOS (veja a nota da classe): quem pede a captura de tela fica sem ela, e a chamada segue. */
-    override suspend fun startScreen(): Boolean = false
+    /**
+     * Espera a pessoa iniciar a transmissão no seletor do sistema. Se a espera é cancelada (a chamada acabou, a ação foi
+     * desfeita), a ponte é avisada: sem isso o seletor e o socket ficariam esperando até o tempo acabar.
+     */
+    override suspend fun startScreen(): Boolean {
+        if (isClosed()) return false
+        return try {
+            call { rtc.startScreen(it) }.ok
+        } catch (e: CancellationException) {
+            rtc.stopScreen(IGNORED)
+            throw e
+        }
+    }
 
-    override suspend fun stopScreen() = Unit
+    override suspend fun stopScreen() {
+        if (!isClosed()) call { rtc.stopScreen(it) }
+        _localScreen.value = null
+    }
 
     override fun selectOutput(id: String) {
         if (!isClosed()) routes.select(id)
@@ -292,6 +331,7 @@ class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
         routes.stop()
         rtc.shutdown()
         _localCamera.value = null
+        _localScreen.value = null
         _remoteVideo.value = emptyList()
     }
 
@@ -319,5 +359,10 @@ class IosVoiceEngine(private val rtc: RtcBridge) : VoiceEngine {
 
     private companion object {
         const val CLOSED = "conexão fechada"
+
+        /** O fim de um pedido que ninguém espera mais. */
+        val IGNORED = object : RtcDone {
+            override fun finished(ok: Boolean, text: String?) = Unit
+        }
     }
 }

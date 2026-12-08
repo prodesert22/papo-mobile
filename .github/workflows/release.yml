@@ -236,6 +236,12 @@ jobs:
             echo "::error::The iOS app says version $shown, the release is $VERSION."
             exit 1
           fi
+          # Sem assinatura de verdade, mas com os entitlements (o App Group) gravados por ldid: é deles que o AltStore e o
+          # SideStore leem o grupo ao assinar com o Apple ID de quem instala.
+          brew install ldid
+          ldid -SiosApp/Entitlements/PapoShare.entitlements "$app/PlugIns/PapoShare.appex/PapoShare"
+          ldid -SiosApp/Entitlements/PapoBroadcast.entitlements "$app/PlugIns/PapoBroadcast.appex/PapoBroadcast"
+          ldid -SiosApp/Entitlements/Papo.entitlements "$app/Papo"
           mkdir -p build/ipa/Payload dist
           cp -R "$app" build/ipa/Payload/
           (cd build/ipa && zip -qry "../../dist/Papo-$VERSION-ios-unsigned.ipa" Payload)

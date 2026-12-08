@@ -358,15 +358,86 @@ class IosVoiceEngineTest {
         assertEquals(0, rtc.switches)
     }
 
+    // Tela (extensão de transmissão do ReplayKit)
+
     @Test
-    fun screenSharingIsNotSupportedAndNeverReachesTheBridge() = runTest {
+    fun screenStartsThroughTheBridgeAndItsTrackComesByEvent() = runTest {
         open()
+        assertTrue(engine.startScreen())
+        val track = Any()
+        rtc.events.localScreen(track)
+        val handle = assertNotNull(engine.localScreen.value)
+        assertSame(track, handle.native)
+        assertFalse(handle.mirrored)
+        assertEquals(1, rtc.calls.count { it == "startScreen" })
+    }
+
+    @Test
+    fun screenThatDidNotStartIsFalseAndLeavesNoTrack() = runTest {
+        open()
+        rtc.screenReply = Reply(false, null)
+        assertFalse(engine.startScreen())
+        assertNull(engine.localScreen.value)
+    }
+
+    @Test
+    fun screenEndedBySystemClearsTheTrack() = runTest {
+        open()
+        rtc.events.localScreen(Any())
+        rtc.events.localScreen(null)
+        assertNull(engine.localScreen.value)
+    }
+
+    @Test
+    fun stoppingTheScreenAsksTheBridgeAndClearsTheTrack() = runTest {
+        open()
+        rtc.events.localScreen(Any())
+        engine.stopScreen()
+        assertEquals(1, rtc.calls.count { it == "stopScreen" })
+        assertNull(engine.localScreen.value)
+    }
+
+    @Test
+    fun cancellingTheWaitForTheScreenTellsTheBridgeToStop() = runTest {
+        open()
+        rtc.hold = true
+        val starting = async(start = CoroutineStart.UNDISPATCHED) { engine.startScreen() }
+        starting.cancel()
+        assertFailsWith<CancellationException> { starting.await() }
+        assertEquals(1, rtc.calls.count { it == "stopScreen" })
+        // O fim tardio do pedido cancelado não muda nada.
+        rtc.pending!!.finished(true, null)
+        assertNull(engine.localScreen.value)
+    }
+
+    @Test
+    fun screenAndCameraTracksDoNotTouchEachOther() = runTest {
+        open()
+        val camera = Any()
+        val screen = Any()
+        rtc.events.localCamera(camera, false)
+        rtc.events.localScreen(screen)
+        rtc.events.localCamera(null, false)
+        assertNull(engine.localCamera.value)
+        assertSame(screen, assertNotNull(engine.localScreen.value).native)
+    }
+
+    @Test
+    fun screenCallsAfterCloseDoNothing() = runTest {
+        open()
+        engine.close()
         assertFalse(engine.startScreen())
         engine.stopScreen()
+        rtc.events.localScreen(Any())
+        assertNull(engine.localScreen.value)
+        assertFalse(rtc.calls.any { it == "startScreen" || it == "stopScreen" })
+    }
+
+    @Test
+    fun theSoundOfTheDeviceIsNotSupported() = runTest {
+        open()
         assertFalse(engine.setDeviceAudio(true))
         assertTrue(engine.setDeviceAudio(false))
-        assertNull(engine.localScreen.value)
-        assertFalse(rtc.calls.any { it.contains("Screen", ignoreCase = true) })
     }
 
     // Botão do fone
@@ -539,6 +610,7 @@ class IosVoiceEngineTest {
     fun closeReleasesTheBridgeOnceAndEmptiesTheState() = runTest {
         open()
         rtc.events.localCamera(Any(), true)
+        rtc.events.localScreen(Any())
         rtc.events.connectionState(2)
         engine.close()
         engine.close()
@@ -546,6 +618,7 @@ class IosVoiceEngineTest {
         assertEquals(EngineConnection.Closed, engine.connection.value)
         assertTrue(engine.remoteVideo.value.isEmpty())
         assertNull(engine.localCamera.value)
+        assertNull(engine.localScreen.value)
         rtc.events.connectionState(2)
         assertEquals(EngineConnection.Closed, engine.connection.value)
         rtc.events.remoteVideo(0, Any())
@@ -590,6 +663,7 @@ class IosVoiceEngineTest {
         var localReply = Reply(true, null)
         var remoteReply = Reply(true, null)
         var cameraReply = Reply(true, null)
+        var screenReply = Reply(true, null)
         var opens = 0
         var openedVideoSlots = 0
         var openedAudioSlots = 0
@@ -658,6 +732,16 @@ class IosVoiceEngineTest {
 
         override fun switchCamera() {
             switches++
+        }
+
+        override fun startScreen(done: RtcDone) {
+            calls += "startScreen"
+            reply(done, screenReply)
+        }
+
+        override fun stopScreen(done: RtcDone) {
+            calls += "stopScreen"
+            done.finished(true, null)
         }
 
         override fun setAudioGain(mid: String, gain: Double) {

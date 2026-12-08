@@ -177,11 +177,16 @@ iPad, the notification level of a channel, the account's nickname, color and con
 devices, the update notice (iOS cannot install itself, so it opens the version's page),
 calls over WebRTC (stasel/WebRTC, a Swift package of Google's libwebrtc; see
 `shared/src/iosMain/.../platform/IosVoiceEngine.kt` and `iosApp/Papo/Platform/WebRtcBridge.swift`)
-and the seven administration areas. The release workflow also publishes the unsigned
-`.ipa`. Not on iOS yet: push (a sideloaded app has no APNs), sharing the screen in a call
-and sharing into Papo from other apps (both need an extension with an App Group), video
-from the camera and video compression (iOS writes them to files), the YouTube player and
-per-server themes. It has not been checked on an iPhone.
+and the seven administration areas. Videos from the camera and the gallery can be
+compressed before sending, YouTube embeds play inside the message (WebKit data only in
+memory), "Share to Papo" comes from a Share Extension and calls share the screen through a
+Broadcast Upload Extension; both extensions reach the app only through the App Group, under
+the iOS exception of rule 8 in `AGENTS.md`. The release workflow also publishes the unsigned
+`.ipa`, with the entitlements written by `ldid` so that AltStore or SideStore can register
+the App Group (each extension takes one more App ID of the installer's account). Not on iOS:
+push (a sideloaded app has no APNs), fetching messages in the background (the maintainer
+decided against it), the device audio when sharing the screen, custom theme colors, the
+per-server theme and reordering the servers. It has not been checked on an iPhone.
 
 ## Release builds
 

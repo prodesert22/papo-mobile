@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- O App Group que o app e as extensões dividem (PAPO_APP_GROUP, em project.yml). Só passa por ele o que a pessoa mandou
+	     compartilhar, por pouco tempo, e o socket dos quadros da tela; nada de conta, cookie ou chave (AGENTS.md, regra 8). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(PAPO_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>

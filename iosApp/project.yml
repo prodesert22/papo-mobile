@@ -33,6 +33,9 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
     KOTLIN_FRAMEWORKS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+    # O App Group do app e das duas extensões (compartilhar e transmitir a tela): a única ponte entre os processos, sem conta,
+    # cookie nem chave (AGENTS.md, regra 8). Está nos entitlements e, para o AltStore e o SideStore, em ALTAppGroups no Info.plist.
+    PAPO_APP_GROUP: group.chat.papo.mobile
 
 targets:
   Papo:
@@ -40,6 +43,7 @@ targets:
     platform: iOS
     sources:
       - path: Papo
+      - path: PapoExtensionKit
       - path: build/generated/strings/Localizable.xcstrings
         buildPhase: resources
       - path: build/generated/strings/InfoPlist.xcstrings
@@ -47,6 +51,14 @@ targets:
     dependencies:
       - package: SQLCipher
       - package: WebRTC
+      # As extensões do app, dentro de PlugIns/: "Compartilhar com o Papo" e a transmissão da tela numa chamada. Não ligam o
+      # framework Kotlin (nem o SQLCipher): só deixam o que recebem no App Group, e o app o lê.
+      - target: PapoShare
+        embed: true
+        link: false
+      - target: PapoBroadcast
+        embed: true
+        link: false
     preBuildScripts:
       - name: Compile the shared Kotlin framework
         basedOnDependencyAnalysis: false
@@ -71,8 +83,69 @@ targets:
         OTHER_LDFLAGS: $(inherited) -framework Shared -lc++
         INFOPLIST_FILE: Papo/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        # O App Group. O build sem assinatura (sideload) não leva os entitlements; o instalador os refaz a partir de ALTAppGroups.
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Papo.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+
+  # "Compartilhar com o Papo": a extensão da folha de compartilhamento do sistema. Roda em outro processo e só copia o que recebeu
+  # para o App Group (PapoExtensionKit/ShareDrop.swift); o app o lê, escolhe a conversa e envia pelo código comum.
+  PapoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PapoShare
+      - path: PapoExtensionKit
+      - path: build/generated/strings/Share/Localizable.xcstrings
+        buildPhase: resources
+      - path: build/generated/strings/Share/InfoPlist.xcstrings
+        buildPhase: resources
+    preBuildScripts:
+      - name: Generate the string catalogs
+        basedOnDependencyAnalysis: false
+        script: |
+          python3 -I "$SRCROOT/../tools/ios_strings.py" "$SRCROOT/../shared/src/commonMain/composeResources" "$SRCROOT/build/generated/strings"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.papo.mobile.share
+        PRODUCT_NAME: PapoShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: PapoShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Entitlements/PapoShare.entitlements
+        # Abrir o app a partir da extensão usa o UIApplication que a cadeia de responders alcança, que as APIs "seguras para
+        # extensão" não deixam chamar (PapoShare/ShareViewController.swift).
+        APPLICATION_EXTENSION_API_ONLY: NO
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SKIP_INSTALL: YES
+
+  # A transmissão da tela (ReplayKit, "Broadcast Upload Extension"): recebe os quadros do sistema, reduz e manda ao app por um
+  # socket Unix do App Group, sem escrevê-los no disco. A extensão do iOS tem uns 50 MB de memória: nada de framework Kotlin nem WebRTC.
+  PapoBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PapoBroadcast
+      - path: PapoExtensionKit
+      - path: build/generated/strings/Broadcast/Localizable.xcstrings
+        buildPhase: resources
+      - path: build/generated/strings/Broadcast/InfoPlist.xcstrings
+        buildPhase: resources
+    preBuildScripts:
+      - name: Generate the string catalogs
+        basedOnDependencyAnalysis: false
+        script: |
+          python3 -I "$SRCROOT/../tools/ios_strings.py" "$SRCROOT/../shared/src/commonMain/composeResources" "$SRCROOT/build/generated/strings"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.papo.mobile.broadcast
+        PRODUCT_NAME: PapoBroadcast
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: PapoBroadcast/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Entitlements/PapoBroadcast.entitlements
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SKIP_INSTALL: YES
 
   PapoTests:
     type: bundle.unit-test

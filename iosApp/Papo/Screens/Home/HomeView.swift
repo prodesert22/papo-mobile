@@ -44,6 +44,21 @@ struct HomeView: View {
                   let title = SearchScreens.shared.conversationName(session: session, channelId: id) else { return }
             path = [ChatRoute(accountId: session.accountId, channelId: id, title: title)]
         }
+        // "Compartilhar com o Papo": a pessoa escolhe a conversa, que abre com os itens no compositor.
+        .background {
+            Color.clear.shareTargets(graph: graph, accounts: app.accounts) { target in
+                if target.accountId != active.id { app.accounts.select(accountId: target.accountId) }
+                sheet = nil
+                let route = ChatRoute(
+                    accountId: target.accountId,
+                    channelId: target.channelId,
+                    title: target.kind == SwitchKind.dm ? target.name : "#\(target.name)"
+                )
+                // A conversa abre de novo mesmo se já estava aberta: é ao aparecer que ela pega o compartilhamento.
+                path = []
+                DispatchQueue.main.async { path = [route] }
+            }
+        }
         // O toque numa notificação: a conta dela fica ativa e a conversa abre na mensagem.
         .onReceive(NotificationCenter.default.publisher(for: .papoOpenConversation)) { note in
             guard let info = note.userInfo, let accountId = info["accountId"] as? String,

@@ -5,6 +5,8 @@ import SwiftUI
 struct LockView: View {
     let lock: AppLock
     let state: LockStateLocked
+    /// O que mais sai em "apagar dados" além do que o `AppLock` apaga (o compartilhamento à espera).
+    var onReset: () -> Void = {}
     @State private var confirmReset = false
 
     private var prompt: AuthPrompt {
@@ -50,6 +52,7 @@ struct LockView: View {
         }
         .alert(L("lock_reset_title"), isPresented: $confirmReset) {
             Button(L("lock_reset_confirm"), role: .destructive) {
+                onReset()
                 Task { try? await lock.resetLocalData() }
             }
             Button(L("action_cancel"), role: .cancel) {}

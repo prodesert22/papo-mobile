@@ -11,7 +11,7 @@ struct RootView: View {
         Group {
             switch lockState.value {
             case let locked as LockStateLocked:
-                LockView(lock: model.graph.lock, state: locked)
+                LockView(lock: model.graph.lock, state: locked) { ShareInbox.reset(graph: model.graph) }
             case let unlocked as LockStateUnlocked:
                 if let session = unlocked.session as? AppSession {
                     UnlockedView(graph: model.graph, session: session)

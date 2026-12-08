@@ -3,7 +3,9 @@
 Uso: python3 -I tools/ios_strings.py <pasta composeResources> <pasta de saída>
 
 Escreve `Localizable.xcstrings` (todas as strings, com os plurais) e `InfoPlist.xcstrings` (os textos que o sistema mostra a
-partir do Info.plist). A pasta `values` é o português, o idioma de origem; `values-en` e `values-es` são as traduções. Os
+partir do Info.plist). Cada extensão do app (compartilhar, transmitir a tela) ganha, numa subpasta com o nome dela, um par de
+catálogos só com as strings que usa (`EXTENSIONS`): o processo da extensão não carrega as mais de mil do app. A pasta `values` é
+o português, o idioma de origem; `values-en` e `values-es` são as traduções. Os
 marcadores do Android viram os do Foundation: `%1$s` vira `%1$@`, `%1$d` vira `%1$lld` (o `Int` do Swift tem 64 bits) e um `%`
 literal vira `%%`. Uma string com escape (`\n`, `\'`) ou marcação faz o script falhar, em vez de gerar um catálogo que mostra
 outra coisa. Os textos do Info.plist não passam pelo formatador e não podem ter `%`.
@@ -25,6 +27,19 @@ INFO_PLIST = {
     "NSCameraUsageDescription": "ios_camera_usage",
     "NSMicrophoneUsageDescription": "ios_microphone_usage",
     "NSPhotoLibraryAddUsageDescription": "ios_photo_add_usage",
+}
+
+# As extensões do app: a subpasta de saída, as strings que ela usa e os textos do Info.plist dela. A extensão lê as strings direto
+# do catálogo (`NSLocalizedString`, sem formatador), por isso o texto não pode ter marcador nem `%`.
+EXTENSIONS = {
+    "Share": {
+        "strings": ["action_close", "ios_share_preparing", "ios_share_open_papo", "ios_share_failed"],
+        "info": {"CFBundleDisplayName": "app_name"},
+    },
+    "Broadcast": {
+        "strings": ["ios_broadcast_not_in_call", "ios_broadcast_ended"],
+        "info": {"CFBundleDisplayName": "app_name"},
+    },
 }
 
 # Um marcador do Android (`%1$s`, `%2$d`, `%s`) ou um `%` solto.
@@ -74,8 +89,8 @@ def unit(value):
     return {"stringUnit": {"state": "translated", "value": value}}
 
 
-def build(resources):
-    """Os dois catálogos, como dicionários prontos para virar JSON."""
+def load(resources):
+    """Os textos de cada idioma que existe em [resources]: {idioma: (strings, plurais)}; o português é obrigatório."""
     by_language = {}
     for folder, language in LANGUAGES.items():
         path = Path(resources) / folder
@@ -83,7 +98,33 @@ def build(resources):
             by_language[language] = read_values(path)
     if SOURCE_LANGUAGE not in by_language:
         raise StringsError(f"{resources}/values/strings.xml não existe")
+    return by_language
 
+
+def catalog(strings):
+    return {"sourceLanguage": SOURCE_LANGUAGE, "strings": dict(sorted(strings.items())), "version": "1.0"}
+
+
+def info_entries(by_language, mapping):
+    """As entradas do catálogo do Info.plist: {chave do plist: string}. Os textos do Info.plist não passam pelo formatador."""
+    source_strings, _ = by_language[SOURCE_LANGUAGE]
+    info = {}
+    for plist_key, string_key in mapping.items():
+        if string_key not in source_strings:
+            raise StringsError(f"o Info.plist usa a string {string_key}, que não existe")
+        for language, (strings, _) in by_language.items():
+            if "%" in strings.get(string_key, ""):
+                raise StringsError(f"{string_key} ({language}): o Info.plist não formata, e o texto tem %")
+        localizations = {
+            language: unit(strings[string_key]) for language, (strings, _) in by_language.items() if string_key in strings
+        }
+        info[plist_key] = {"extractionState": "manual", "localizations": localizations}
+    return info
+
+
+def build(resources):
+    """Os dois catálogos do app, como dicionários prontos para virar JSON."""
+    by_language = load(resources)
     source_strings, source_plurals = by_language[SOURCE_LANGUAGE]
     entries = {}
     for key in sorted(source_strings):
@@ -100,34 +141,43 @@ def build(resources):
                 localizations[language] = {"variations": {"plural": variants}}
         entries[key] = {"extractionState": "manual", "localizations": localizations}
 
-    info = {}
-    for plist_key, string_key in INFO_PLIST.items():
-        if string_key not in source_strings:
-            raise StringsError(f"o Info.plist usa a string {string_key}, que não existe")
+    return catalog(entries), catalog(info_entries(by_language, INFO_PLIST))
+
+
+def build_extension(resources, name):
+    """Os dois catálogos da extensão [name] de `EXTENSIONS`: só as strings dela, que a extensão lê sem formatador."""
+    spec = EXTENSIONS[name]
+    by_language = load(resources)
+    source_strings, _ = by_language[SOURCE_LANGUAGE]
+    entries = {}
+    for key in spec["strings"]:
+        if key not in source_strings:
+            raise StringsError(f"a extensão {name} usa a string {key}, que não existe")
+        localizations = {}
         for language, (strings, _) in by_language.items():
-            if "%" in strings.get(string_key, ""):
-                raise StringsError(f"{string_key} ({language}): o Info.plist não formata, e o texto tem %")
-        localizations = {
-            language: unit(strings[string_key]) for language, (strings, _) in by_language.items() if string_key in strings
-        }
-        info[plist_key] = {"extractionState": "manual", "localizations": localizations}
-
-    def catalog(strings):
-        return {"sourceLanguage": SOURCE_LANGUAGE, "strings": dict(sorted(strings.items())), "version": "1.0"}
-
-    return catalog(entries), catalog(info)
+            if "%" in strings.get(key, ""):
+                raise StringsError(f"{key} ({language}): a extensão {name} não formata, e o texto tem %")
+            if key in strings:
+                localizations[language] = unit(strings[key])
+        entries[key] = {"extractionState": "manual", "localizations": localizations}
+    return catalog(entries), catalog(info_entries(by_language, spec["info"]))
 
 
-def write(resources, out):
-    localizable, info = build(resources)
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
+def write_catalogs(folder, localizable, info):
+    folder.mkdir(parents=True, exist_ok=True)
     for name, data in (("Localizable.xcstrings", localizable), ("InfoPlist.xcstrings", info)):
         text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
-        target = out / name
+        target = folder / name
         # Só reescreve o que mudou, para o Xcode não recompilar os catálogos a cada build.
         if not target.exists() or target.read_text(encoding="utf-8") != text:
             target.write_text(text, encoding="utf-8")
+
+
+def write(resources, out):
+    out = Path(out)
+    write_catalogs(out, *build(resources))
+    for name in EXTENSIONS:
+        write_catalogs(out / name, *build_extension(resources, name))
 
 
 def main(argv):

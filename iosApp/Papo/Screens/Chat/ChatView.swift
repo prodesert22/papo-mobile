@@ -8,6 +8,7 @@ struct ChatView: View {
     /// Abre outra conversa (a direta que o perfil abriu) na pilha da tela principal.
     let onOpenChat: (String, String) -> Void
     @StateObject private var screen: ChatScreenModel
+    @Environment(\.appGraph) private var graph
 
     init(
         session: AccountSession,
@@ -38,6 +39,13 @@ struct ChatView: View {
         )
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // Os itens compartilhados para esta conversa entram no compositor, como no Android.
+            if let graph, let share = graph.shares.take(accountId: session.accountId, channelId: screen.viewModel.channelId) {
+                screen.viewModel.receiveShare(share: share)
+                screen.syncDraft()
+            }
+        }
         .onAppear {
             screen.viewModel.onVisible()
             ChatAssist.shared.rememberOpen(session: session, channelId: screen.viewModel.channelId)

@@ -10,7 +10,9 @@ import WebRTC
 /// Cada chamada tem a sua ponte, que a fecha em `shutdown`. Todas rodam numa fila só: o estado abaixo é dela, o `shutdown` de uma
 /// chamada sai antes do `openConnection` da seguinte, e a sessão de áudio (que é do processo) nunca é mexida por duas ao mesmo tempo.
 ///
-/// Sem a tela compartilhada: no iOS ela exige uma extensão de transmissão (ReplayKit) com um App Group, e o Kotlin nem a pede.
+/// A tela compartilhada vem da extensão de transmissão do ReplayKit (`PapoBroadcast`), que manda os quadros pelo App Group a um
+/// `ScreenCapture`; a faixa dele sai pela mesma m-line de vídeo da câmera, uma de cada vez, como no Android. O som do aparelho
+/// não existe no iOS.
 final class WebRtcBridge: NSObject, RtcBridge {
     private static let sharedQueue = DispatchQueue(label: "chat.papo.mobile.rtc")
     private let queue = WebRtcBridge.sharedQueue
@@ -29,7 +31,10 @@ final class WebRtcBridge: NSObject, RtcBridge {
     /// A m-line de vídeo que sai, criada na primeira publicação e reaproveitada pela vida da conexão: ligar a câmera de novo só
     /// troca a faixa, sem mudar SSRC nem a linha do tempo RTP, e quem assiste continua decodificando.
     private var videoTransceiver: RTCRtpTransceiver?
-    private var videoPublished = false
+    /// Quem sai pela m-line de vídeo agora; nil com ela inativa. Ligar a câmera com a tela no ar (ou o contrário) só troca a faixa,
+    /// e quem desliga a fonte que já foi substituída não mexe na m-line.
+    private var videoOwner: VideoOwner?
+    private var screen: ScreenCapture?
     /// Quantas vezes a estimativa de banda foi semeada de novo (`reseedBandwidth`).
     private var reseeds = 0
     private var closed = false
@@ -39,6 +44,9 @@ final class WebRtcBridge: NSObject, RtcBridge {
     private static let startBitrate = 1_200_000
     private static let cameraBitrate = 1_800_000
     private static let cameraFps = 30
+    // A extensão manda no máximo 15 quadros por segundo e 1280 no lado maior; o teto de banda é o do Android.
+    private static let screenBitrate = 2_500_000
+    private static let screenFps = 15
 
     // MARK: Permissões
 
@@ -170,7 +178,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
                         return
                     }
                     do {
-                        try self.publishVideo(capture.track, in: connection)
+                        try self.publishVideo(capture.track, owner: .camera, in: connection)
                         self.frontCamera = capture.front
                         events.localCamera(track: capture.track, mirrored: capture.front)
                         done.finished(ok: true, text: nil)
@@ -185,7 +193,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
 
     func stopCamera(done: RtcDone) {
         queue.async { [self] in
-            unpublishVideo()
+            unpublishVideo(owner: .camera)
             releaseCamera()
             events?.localCamera(track: nil, mirrored: false)
             done.finished(ok: true, text: nil)
@@ -202,6 +210,50 @@ final class WebRtcBridge: NSObject, RtcBridge {
                     events.localCamera(track: capture.track, mirrored: capture.front)
                 }
             }
+        }
+    }
+
+    // MARK: Tela
+
+    func startScreen(done: RtcDone) {
+        queue.async { [self] in
+            guard !closed, let connection = peer, let created = factory, let events else {
+                done.finished(ok: false, text: nil)
+                return
+            }
+            releaseScreen()
+            let capture = ScreenCapture(factory: created) { [weak self] ended in
+                self?.screenEnded(ended)
+            }
+            screen = capture
+            // Espera a pessoa iniciar a transmissão no seletor do sistema e a extensão dizer que começou: leva dezenas de segundos,
+            // e a fila da ponte não fica presa, porque `start` só responde pelo fechamento.
+            capture.start { started in
+                self.queue.async {
+                    guard started, !self.closed, self.screen === capture else {
+                        if self.screen === capture { self.releaseScreen() }
+                        done.finished(ok: false, text: nil)
+                        return
+                    }
+                    do {
+                        try self.publishVideo(capture.track, owner: .screen, in: connection)
+                        events.localScreen(track: capture.track)
+                        done.finished(ok: true, text: nil)
+                    } catch {
+                        self.releaseScreen()
+                        done.finished(ok: false, text: nil)
+                    }
+                }
+            }
+        }
+    }
+
+    func stopScreen(done: RtcDone) {
+        queue.async { [self] in
+            unpublishVideo(owner: .screen)
+            releaseScreen()
+            events?.localScreen(track: nil)
+            done.finished(ok: true, text: nil)
         }
     }
 
@@ -226,6 +278,7 @@ final class WebRtcBridge: NSObject, RtcBridge {
             guard !closed else { return }
             closed = true
             releaseCamera()
+            releaseScreen()
             // Os receptores morrem com a conexão; os transmissores não são donos das faixas, que saem depois dela.
             audioTransceivers = []
             videoTransceiver = nil
@@ -303,9 +356,10 @@ final class WebRtcBridge: NSObject, RtcBridge {
         first.sender.streamIds = ["papo-mic"]
     }
 
-    /// Põe `track` na m-line de vídeo: cria na primeira vez; depois só troca a faixa e volta a enviar. O SSRC e a linha do tempo
-    /// RTP seguem os mesmos, e a troca de resolução gera um quadro-chave sozinha.
-    private func publishVideo(_ track: RTCVideoTrack, in connection: RTCPeerConnection) throws {
+    /// Põe `track` de `owner` na m-line de vídeo: cria na primeira vez; depois só troca a faixa (no lugar da outra fonte, se ela
+    /// estiver no ar) e volta a enviar. O SSRC e a linha do tempo RTP seguem os mesmos, e a troca de resolução gera um quadro-chave
+    /// sozinha.
+    private func publishVideo(_ track: RTCVideoTrack, owner: VideoOwner, in connection: RTCPeerConnection) throws {
         let transceiver: RTCRtpTransceiver
         if let existing = videoTransceiver {
             existing.sender.track = track
@@ -321,14 +375,17 @@ final class WebRtcBridge: NSObject, RtcBridge {
             videoTransceiver = created
             transceiver = created
         }
-        videoPublished = true
+        videoOwner = owner
         let parameters = transceiver.sender.parameters
         if let encoding = parameters.encodings.first {
-            encoding.maxBitrateBps = NSNumber(value: Self.cameraBitrate)
-            encoding.maxFramerate = NSNumber(value: Self.cameraFps)
+            encoding.maxBitrateBps = NSNumber(value: owner == .camera ? Self.cameraBitrate : Self.screenBitrate)
+            encoding.maxFramerate = NSNumber(value: owner == .camera ? Self.cameraFps : Self.screenFps)
         }
-        // Rosto em movimento: com pouca banda vale perder um pouco de cada (o padrão do libwebrtc).
-        parameters.degradationPreference = NSNumber(value: RTCDegradationPreference.balanced.rawValue)
+        // Rosto em movimento: com pouca banda vale perder um pouco de cada (o padrão do libwebrtc). Já a tela de um celular é quase
+        // sempre rolagem ou vídeo: no modo balanceado o libwebrtc só se adapta derrubando quadros, e a imagem sai aos trancos;
+        // mantendo os quadros ele reduz a resolução quando falta banda (o mesmo que o Android faz).
+        let preference: RTCDegradationPreference = owner == .camera ? .balanced : .maintainFramerate
+        parameters.degradationPreference = NSNumber(value: preference.rawValue)
         transceiver.sender.parameters = parameters
         reseedBandwidth(connection)
     }
@@ -345,10 +402,11 @@ final class WebRtcBridge: NSObject, RtcBridge {
         )
     }
 
-    /// Para de enviar vídeo: a m-line fica inativa e guardada para a próxima publicação.
-    private func unpublishVideo() {
-        guard let transceiver = videoTransceiver, videoPublished else { return }
-        videoPublished = false
+    /// Para de enviar vídeo se quem sai pela m-line é `owner` (se a outra fonte já tomou o lugar, não mexe): a m-line fica inativa e
+    /// guardada para a próxima publicação.
+    private func unpublishVideo(owner: VideoOwner) {
+        guard let transceiver = videoTransceiver, videoOwner == owner else { return }
+        videoOwner = nil
         transceiver.sender.track = nil
         try? transceiver.change(.inactive)
     }
@@ -356,6 +414,20 @@ final class WebRtcBridge: NSObject, RtcBridge {
     private func releaseCamera() {
         camera?.stop()
         camera = nil
+    }
+
+    private func releaseScreen() {
+        screen?.stop()
+        screen = nil
+    }
+
+    /// A pessoa parou a transmissão pelo sistema (ou a extensão caiu): o Kotlin vê a faixa sumir e desfaz a publicação. A captura
+    /// continua guardada até ele chamar `stopScreen`.
+    private func screenEnded(_ capture: ScreenCapture) {
+        queue.async { [self] in
+            guard screen === capture, let events else { return }
+            events.localScreen(track: nil)
+        }
     }
 
     /// Câmera tomada por outro app ou que falhou: o Kotlin vê a faixa sumir e desfaz a publicação. A captura continua guardada
@@ -372,6 +444,12 @@ final class WebRtcBridge: NSObject, RtcBridge {
     private static func mid(of transceiver: RTCRtpTransceiver) -> String? {
         transceiver.value(forKey: "mid") as? String
     }
+}
+
+/// Quem sai pela m-line de vídeo: a câmera ou a tela.
+private enum VideoOwner {
+    case camera
+    case screen
 }
 
 /// Um erro com o texto que o Kotlin mostra como motivo da falha.

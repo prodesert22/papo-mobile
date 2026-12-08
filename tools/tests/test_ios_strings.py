@@ -56,6 +56,12 @@ class BuildTest(unittest.TestCase):
     <string name="ios_camera_usage">Tire fotos</string>
     <string name="ios_microphone_usage">Grave áudios</string>
     <string name="ios_photo_add_usage">Salve fotos</string>
+    <string name="action_close">Fechar</string>
+    <string name="ios_share_preparing">Preparando</string>
+    <string name="ios_share_open_papo">Abra o Papo</string>
+    <string name="ios_share_failed">Não deu</string>
+    <string name="ios_broadcast_not_in_call">Entre numa chamada</string>
+    <string name="ios_broadcast_ended">Terminou</string>
     <string name="hello">Olá, %1$s</string>
     <plurals name="channels">
         <item quantity="one">%1$d canal</item>
@@ -107,6 +113,58 @@ class BuildTest(unittest.TestCase):
         with self.assertRaises(StringsError):
             ios_strings.build(self.root)
 
+    def test_an_extension_catalog_carries_only_its_own_strings(self):
+        self.base()
+        self.values("values-en", """
+    <string name="app_name">Papo</string>
+    <string name="action_close">Close</string>
+    <string name="ios_share_preparing">Getting ready</string>""")
+        localizable, info = ios_strings.build_extension(self.root, "Share")
+
+        self.assertEqual(sorted(ios_strings.EXTENSIONS["Share"]["strings"]), sorted(localizable["strings"]))
+        close = localizable["strings"]["action_close"]["localizations"]
+        self.assertEqual("Fechar", close["pt-BR"]["stringUnit"]["value"])
+        self.assertEqual("Close", close["en"]["stringUnit"]["value"])
+        # Uma tradução que falta fica de fora; a extensão mostra o português.
+        self.assertNotIn("en", localizable["strings"]["ios_share_failed"]["localizations"])
+        self.assertEqual(["CFBundleDisplayName"], sorted(info["strings"]))
+        self.assertNotIn("hello", localizable["strings"])
+
+    def test_every_extension_has_a_catalog_of_its_own(self):
+        self.base()
+        for name, spec in ios_strings.EXTENSIONS.items():
+            localizable, _ = ios_strings.build_extension(self.root, name)
+            self.assertEqual(sorted(spec["strings"]), sorted(localizable["strings"]), name)
+
+    def test_an_extension_string_that_does_not_exist_fails(self):
+        self.values("values", """
+    <string name="app_name">Papo</string>
+    <string name="action_close">Fechar</string>""")
+        with self.assertRaises(StringsError):
+            ios_strings.build_extension(self.root, "Share")
+
+    def test_an_extension_string_cannot_carry_a_percent(self):
+        # A extensão lê o catálogo sem formatador: um `%` ou um marcador apareceria como está.
+        self.base()
+        self.values("values-en", """
+    <string name="app_name">Papo</string>
+    <string name="ios_share_failed">100% failed</string>""")
+        with self.assertRaises(StringsError):
+            ios_strings.build_extension(self.root, "Share")
+
+    def test_write_puts_each_extension_in_a_folder_of_its_own(self):
+        self.base()
+        out = self.root / "out"
+        ios_strings.write(self.root, out)
+        for name in ios_strings.EXTENSIONS:
+            for catalog in ("Localizable.xcstrings", "InfoPlist.xcstrings"):
+                data = json.loads((out / name / catalog).read_text(encoding="utf-8"))
+                self.assertEqual("pt-BR", data["sourceLanguage"])
+        shared = json.loads((out / "Localizable.xcstrings").read_text(encoding="utf-8"))
+        self.assertIn("hello", shared["strings"])
+        share = json.loads((out / "Share" / "Localizable.xcstrings").read_text(encoding="utf-8"))
+        self.assertNotIn("hello", share["strings"])
+
     def test_write_keeps_an_unchanged_file_untouched(self):
         self.base()
         out = self.root / "out"
@@ -132,6 +190,13 @@ class RealResourcesTest(unittest.TestCase):
         for key, entry in localizable["strings"].items():
             self.assertIn("pt-BR", entry["localizations"], key)
         self.assertIn("NSFaceIDUsageDescription", info["strings"])
+
+    def test_the_extensions_have_their_strings_in_every_language(self):
+        for name, spec in ios_strings.EXTENSIONS.items():
+            localizable, info = ios_strings.build_extension(RESOURCES, name)
+            for key in spec["strings"]:
+                self.assertEqual(["en", "es", "pt-BR"], sorted(localizable["strings"][key]["localizations"]), f"{name}: {key}")
+            self.assertEqual(sorted(spec["info"]), sorted(info["strings"]))
 
 
 if __name__ == "__main__":
