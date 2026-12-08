@@ -140,6 +140,14 @@ struct Composer: View {
             CameraPicker(onPhoto: { jpeg in
                 takingPhoto = false
                 vm.addFiles(picked: [OutgoingFiles.shared.fromData(data: jpeg, name: "foto-camera.jpg", mimeType: "image/jpeg")])
+            }, onVideo: { movie in
+                takingPhoto = false
+                vm.addFiles(picked: [IosOutgoingVideos.shared.video(
+                    data: movie,
+                    name: "video-camera.mov",
+                    mimeType: "video/quicktime",
+                    transcoder: Transcoders.shared
+                )])
             }, onCancel: { takingPhoto = false })
             .ignoresSafeArea()
         }
@@ -153,6 +161,78 @@ struct Composer: View {
 
     /// Os anexos escolhidos, cada um com a marca de spoiler e o botão de tirar.
     private var files: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            compressAll
+            fileChips
+        }
+    }
+
+    /// "Comprimir todos" quando mais de um vídeo pode diminuir, como no Android: o tamanho vale para cada vídeo.
+    @ViewBuilder
+    private var compressAll: some View {
+        let videos = state.files.filter { IosOutgoingVideos.shared.compressible(file: $0) && !IosOutgoingVideos.shared.compressed(file: $0) }
+        if videos.count > 1 {
+            Menu {
+                Section(L("attach_compress_all_title")) {
+                    ForEach(IosOutgoingVideos.shared.targets(), id: \.self) { target in
+                        Button(L("attach_compress_option", Int(IosOutgoingVideos.shared.megabytes(target: target)))) {
+                            vm.compressVideos(files: videos, target: target)
+                        }
+                    }
+                }
+                Text(L("attach_compress_all_note"))
+            } label: {
+                Label(L("attach_compress_all"), systemImage: "arrow.down.right.and.arrow.up.left").font(.footnote)
+            }
+        }
+    }
+
+    /// O estado da compressão de um vídeo, ou o menu para comprimir ou voltar ao original.
+    @ViewBuilder
+    private func compression(_ file: OutgoingFile) -> some View {
+        if IosOutgoingVideos.shared.compressible(file: file) {
+            let progress = Int(IosOutgoingVideos.shared.progress(state: state, file: file))
+            if progress >= 0 || progress == -2 {
+                HStack(spacing: 4) {
+                    Text(progress == -2 ? L("attach_compress_waiting") : L("attach_compress_running", progress))
+                        .font(.caption2)
+                        .monospacedDigit()
+                    Button { vm.cancelCompression(file: file) } label: { Image(systemName: "stop.circle") }
+                        .accessibilityLabel(L("attach_compress_cancel"))
+                }
+            } else {
+                if let key = IosOutgoingVideos.shared.failureKey(state: state, file: file) {
+                    Text(L(key)).font(.caption2).foregroundStyle(Brand.error)
+                }
+                Menu {
+                    if IosOutgoingVideos.shared.compressed(file: file) {
+                        Button(L("attach_compress_restore", sizeText(IosOutgoingVideos.shared.originalSize(file: file)))) {
+                            vm.restoreOriginal(file: file)
+                        }
+                    }
+                    Section(L("attach_compress_title")) {
+                        ForEach(IosOutgoingVideos.shared.targets(), id: \.self) { target in
+                            let mb = Int(IosOutgoingVideos.shared.megabytes(target: target))
+                            if IosOutgoingVideos.shared.shrinks(file: file, target: target) {
+                                Button(L("attach_compress_option", mb)) { vm.compressVideos(files: [file], target: target) }
+                            } else {
+                                Text("\(L("attach_compress_option", mb)) · \(L("attach_compress_smaller"))")
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left.circle")
+                }
+                .accessibilityLabel(L("attach_compress"))
+            }
+        }
+    }
+
+    private func sizeText(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private var fileChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
                 ForEach(Array(state.files.enumerated()), id: \.offset) { _, file in
@@ -161,6 +241,7 @@ struct Composer: View {
                         Image(systemName: "paperclip")
                         Text(file.name).lineLimit(1)
                         LocationNotice(file: file)
+                        compression(file)
                         if spoiler {
                             Text(L("attach_spoiler_badge")).font(.caption2.weight(.semibold)).foregroundStyle(Brand.accent)
                         }
@@ -271,6 +352,15 @@ enum PickedFile {
         }
         let ext = type.preferredFilenameExtension ?? "bin"
         let base = type.conforms(to: .movie) ? "video" : (type.conforms(to: .image) ? "foto" : "arquivo")
+        // Um vídeo pode ser comprimido antes do envio, como no Android.
+        if type.conforms(to: .movie) {
+            return IosOutgoingVideos.shared.video(
+                data: data,
+                name: "\(base)-\(index).\(ext)",
+                mimeType: type.preferredMIMEType ?? "video/mp4",
+                transcoder: Transcoders.shared
+            )
+        }
         return OutgoingFiles.shared.fromData(
             data: data,
             name: "\(base)-\(index).\(ext)",
@@ -450,4 +540,9 @@ struct PresenceDot: View {
         default: return .green
         }
     }
+}
+
+/// O compressor de vídeo do app (um só, como o codificador do aparelho).
+enum Transcoders {
+    static let shared = AVVideoTranscoder()
 }

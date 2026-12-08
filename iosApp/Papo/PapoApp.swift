@@ -17,6 +17,9 @@ struct PapoApp: App {
                 // O aviso de versão nova, com o limite de uma verificação por hora do Android.
                 .onChange(of: phase) { _, now in
                     if now == .active { IosUpdates.shared.onForeground(graph: model.graph) }
+                    // Sobras de cópias temporárias de vídeo (regra 8, exceção do iOS) saem quando o app vai para o fundo,
+                    // que é quando ele bloqueia.
+                    if now == .background { TemporaryMedia.sweep() }
                 }
         }
         .onChange(of: phase) { _, next in
@@ -72,6 +75,7 @@ final class AppModel: ObservableObject {
         secureScreen = FlowValue(lock.secureScreen, Kt.optionalBool)
         dataWasWiped = FlowValue(lock.dataWasWiped, Kt.bool)
         IosUpdates.shared.onOpened(graph: graph)
+        TemporaryMedia.sweep()
         themeSubscription = Flows.shared.watch(flow: IosTheme.shared.spec(graph: graph)) { spec in
             MainActor.assumeIsolated {
                 if let spec = spec as? ThemeSpec { ThemeRuntime.apply(spec) }
