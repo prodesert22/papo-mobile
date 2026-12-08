@@ -23,6 +23,7 @@ import chat.papo.mobile.media.guardGone
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.ui.addserver.AddServerViewModel
 import chat.papo.mobile.ui.chat.ChatViewModel
+import chat.papo.mobile.ui.chat.MessageTarget
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,8 +37,8 @@ object Screens {
     }
 
     /** A conversa [channelId] da conta de [session], com a gravação de voz do app ([voice], uma por vez). */
-    fun chat(session: AccountSession, channelId: String, voice: VoiceRecording?): ChatHandle {
-        val (viewModel, store) = storedViewModel { ChatViewModel(session, channelId, target = null, voice = voice) }
+    fun chat(session: AccountSession, channelId: String, voice: VoiceRecording?, target: MessageTarget?): ChatHandle {
+        val (viewModel, store) = storedViewModel { ChatViewModel(session, channelId, target = target, voice = voice) }
         return ChatHandle(viewModel, store)
     }
 

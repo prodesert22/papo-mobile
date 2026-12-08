@@ -14,12 +14,13 @@ struct ChatView: View {
         channelId: String,
         title: String,
         voice: VoiceRecording? = nil,
+        target: MessageTarget? = nil,
         onOpenChat: @escaping (String, String) -> Void
     ) {
         self.session = session
         self.title = title
         self.onOpenChat = onOpenChat
-        _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId, voice: voice))
+        _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId, voice: voice, target: target))
     }
 
     var body: some View {
@@ -37,7 +38,10 @@ struct ChatView: View {
         )
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { screen.viewModel.onVisible() }
+        .onAppear {
+            screen.viewModel.onVisible()
+            ChatAssist.shared.rememberOpen(session: session, channelId: screen.viewModel.channelId)
+        }
         .onDisappear { screen.viewModel.onHidden() }
     }
 }
@@ -65,10 +69,10 @@ final class ChatScreenModel: ObservableObject {
     /// A gravação de voz do app (uma por vez), que o compositor mostra; null onde não há microfone.
     let voice: VoiceRecording?
 
-    init(session: AccountSession, channelId: String, voice: VoiceRecording?) {
+    init(session: AccountSession, channelId: String, voice: VoiceRecording?, target: MessageTarget? = nil) {
         self.voice = voice
         self.session = session
-        handle = Screens.shared.chat(session: session, channelId: channelId, voice: voice)
+        handle = Screens.shared.chat(session: session, channelId: channelId, voice: voice, target: target)
         let vm = handle.viewModel
         messages = FlowValue(vm.messages) { Kt.list($0) }
         pending = FlowValue(vm.pending) { Kt.list($0) }

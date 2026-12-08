@@ -26,7 +26,22 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { accountMenu }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
+                    // A troca rápida, também por Cmd+K num teclado físico.
+                    Button { sheet = .switcher } label: { Image(systemName: "arrow.left.arrow.right") }
+                        .keyboardShortcut("k", modifiers: .command)
+                        .accessibilityLabel(L("switcher_title"))
+                        .accessibilityIdentifier("home.switcher")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if app.accounts.session(accountId: active.id) != nil, !active.sessionExpired {
+                        Button { sheet = .search } label: { Image(systemName: "magnifyingglass") }
+                            .accessibilityLabel(L("search_title"))
+                            .accessibilityIdentifier("home.search")
+                        Button { sheet = .inbox } label: { Image(systemName: "bell") }
+                            .accessibilityLabel(L("inbox_bell"))
+                            .accessibilityIdentifier("home.inbox")
+                    }
                     Button { sheet = .settings } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel(L("rail_settings"))
                         .accessibilityIdentifier("home.settings")
@@ -34,11 +49,24 @@ struct HomeView: View {
             }
             .navigationDestination(for: ChatRoute.self) { route in
                 if let session = app.accounts.session(accountId: route.accountId) {
-                    ChatView(session: session, channelId: route.channelId, title: route.title, voice: app.voiceRecording) { channelId, name in
+                    ChatView(
+                        session: session,
+                        channelId: route.channelId,
+                        title: route.title,
+                        voice: app.voiceRecording,
+                        target: route.target
+                    ) { channelId, name in
                         path.append(ChatRoute(accountId: route.accountId, channelId: channelId, title: name))
                     }
                 }
             }
+        }
+        // Ao abrir uma conta, a última conversa dela volta, como no Android.
+        .task(id: active.id) {
+            guard path.isEmpty, let session = app.accounts.session(accountId: active.id), !active.sessionExpired,
+                  let id = try? await ChatAssist.shared.lastConversation(session: session), path.isEmpty,
+                  let title = SearchScreens.shared.conversationName(session: session, channelId: id) else { return }
+            path = [ChatRoute(accountId: session.accountId, channelId: id, title: title)]
         }
         // O player de áudio da sessão: o cartão de cada áudio o usa, e a barra aparece quando o que toca saiu da tela.
         .environment(\.audioPlayback, app.audio)
@@ -54,6 +82,28 @@ struct HomeView: View {
                 SignInAgainView(accounts: app.accounts, account: account) { self.sheet = nil }
             case .settings:
                 SettingsView(graph: graph, app: app, account: active) { self.sheet = nil }
+            case .switcher:
+                QuickSwitcherView(accounts: app.accounts, onOpen: { entry in
+                    self.sheet = nil
+                    if entry.accountId != active.id { app.accounts.select(accountId: entry.accountId) }
+                    path = [ChatRoute(
+                        accountId: entry.accountId,
+                        channelId: entry.channelId,
+                        title: entry.kind == SwitchKind.dm ? entry.name : "#\(entry.name)"
+                    )]
+                }, onClose: { self.sheet = nil })
+            case .search:
+                if let session = app.accounts.session(accountId: active.id) {
+                    SearchView(session: session, onOpen: { channelId, title, target in open(session, channelId, title, target) }) {
+                        self.sheet = nil
+                    }
+                }
+            case .inbox:
+                if let session = app.accounts.session(accountId: active.id) {
+                    InboxView(session: session, onOpen: { channelId, title, target in open(session, channelId, title, target) }) {
+                        self.sheet = nil
+                    }
+                }
             }
         }
     }
@@ -81,6 +131,18 @@ struct HomeView: View {
         .accessibilityIdentifier("home.accounts")
     }
 
+    /// Fecha a folha (busca, caixa) e abre a conversa na mensagem.
+    private func open(_ session: AccountSession, _ channelId: String, _ title: String, _ target: MessageTarget?) {
+        sheet = nil
+        path.append(ChatRoute(
+            accountId: session.accountId,
+            channelId: channelId,
+            title: title,
+            targetId: target?.id,
+            targetAt: target?.createdAtIso
+        ))
+    }
+
     private func accountTitle(_ account: Account) -> String {
         let name = account.label ?? account.serverName
         return "\(name) · @\(account.username)"
@@ -92,18 +154,32 @@ struct ChatRoute: Hashable {
     let accountId: String
     let channelId: String
     let title: String
+    /// A mensagem em que a conversa abre (um resultado da busca, uma notificação); nil abre no fim.
+    var targetId: String? = nil
+    var targetAt: String? = nil
+
+    var target: MessageTarget? {
+        guard let targetId, let targetAt else { return nil }
+        return MessageTarget(id: targetId, createdAtIso: targetAt, approximate: false)
+    }
 }
 
 enum HomeSheet: Identifiable {
     case addAccount
     case signIn(Account)
     case settings
+    case search
+    case inbox
+    case switcher
 
     var id: String {
         switch self {
         case .addAccount: return "add"
         case let .signIn(account): return "signIn-\(account.id)"
         case .settings: return "settings"
+        case .search: return "search"
+        case .inbox: return "inbox"
+        case .switcher: return "switcher"
         }
     }
 }

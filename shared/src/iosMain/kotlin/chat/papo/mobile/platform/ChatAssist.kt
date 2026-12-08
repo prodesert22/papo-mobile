@@ -9,6 +9,7 @@ import chat.papo.mobile.chat.doubleTapEmoji
 import chat.papo.mobile.chat.EVERYONE_NAME
 import chat.papo.mobile.chat.EmojiCompletion
 import chat.papo.mobile.chat.EmojiSuggestion
+import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.MarkdownFormat
 import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.ReactorList
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
@@ -181,6 +183,20 @@ object ChatAssist {
 
     /** O status que o usuário escolheu (online, idle, dnd, offline), ou null. */
     fun status(session: AccountSession, userId: String): String? = session.chat.presence.value[userId]?.status
+
+    /** Guarda a conversa aberta como a última da conta (banco cifrado da conta), para reabrir nela. */
+    fun rememberOpen(session: AccountSession, channelId: String) = session.lastConversation.save(channelId)
+
+    /**
+     * A última conversa aberta na conta, quando a conta ainda a conhece (canal visível ou conversa direta); espera a leitura
+     * do banco.
+     */
+    @Throws(kotlinx.coroutines.CancellationException::class)
+    suspend fun lastConversation(session: AccountSession): String? {
+        val known = session.lastConversation.state.first { it is LastRead.Known } as LastRead.Known
+        val id = known.id ?: return null
+        return id.takeIf { session.chat.channels.value.any { it.id == id } || session.chat.dms.value.any { it.id == id } }
+    }
 
     /** A conversa é uma conversa direta (sem ajustes de canal nem lista de membros). */
     fun isDm(session: AccountSession, channelId: String): Boolean = session.chat.dms.value.any { it.id == channelId }

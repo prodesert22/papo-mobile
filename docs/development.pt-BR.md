@@ -151,6 +151,9 @@ nome e a descrição dele, o bloqueio pelo perfil e o próprio status vêm dos m
 ViewModels. Com uma chave da KLIPY (do build ou informada nos Ajustes) o botão de emoji
 também oferece GIFs e figurinhas, e o avatar ou o banner escolhido passa pela tela de
 recorte do `media/CropGeometry.kt`.
+O início busca as mensagens no servidor com os filtros do Android, abre a caixa de
+notificações, troca de conversa entre as contas (também com Cmd+K) e reabre a última
+conversa da conta.
 
 O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
 Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o

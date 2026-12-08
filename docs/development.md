@@ -148,6 +148,9 @@ day separators, the pinned list, the members of a channel, its name and topic, b
 from a profile and your own status come from the same view models. With a KLIPY key (from
 the build or entered in Settings) the emoji button also offers GIFs and stickers, and a
 picked avatar or banner goes through the crop screen of `media/CropGeometry.kt`.
+The home screen searches the server's messages with the Android filters, opens the
+notifications inbox, switches conversations across accounts (also with Cmd+K) and
+reopens the last conversation of the account.
 
 AVFoundation reads neither WebM nor Ogg, the containers of the voice messages the web
 and Android record, so `media/OpusContainers.kt` takes the Opus packets out of them
