@@ -14,7 +14,6 @@ import chat.papo.mobile.media.ProfileImageKind
 import chat.papo.mobile.media.ReducedImage
 import chat.papo.mobile.media.SourceImageInfo
 import chat.papo.mobile.ui.profile.EditProfileViewModel
-import chat.papo.mobile.ui.profile.PendingCrop
 import chat.papo.mobile.ui.profile.ProfileViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,23 +40,6 @@ object ProfileScreens {
 
     /** A data em que a conta foi criada, pelo `core/Time.kt`; null se o servidor não a mandou. */
     fun memberSince(profile: UserProfile): String? = profile.memberSince?.formatDate()
-
-    /**
-     * O recorte centrado de [pending] na proporção do tipo: o iOS ainda não tem a tela de recorte do Android, e a imagem
-     * escolhida segue com o centro dela. A região é a que o `CropRequest` descreve (de 0 a 1, sem girar).
-     */
-    fun centerCrop(pending: PendingCrop): CropRequest {
-        val kind = pending.kind
-        val target = kind.aspectWidth.toFloat() / kind.aspectHeight
-        val source = pending.width.toFloat() / pending.height
-        return if (source > target) {
-            val width = target / source
-            CropRequest(quarterTurns = 0, left = (1f - width) / 2f, top = 0f, width = width, height = 1f)
-        } else {
-            val height = source / target
-            CropRequest(quarterTurns = 0, left = 0f, top = (1f - height) / 2f, width = 1f, height = height)
-        }
-    }
 }
 
 /** O catálogo de emojis Unicode que o app traz, para o seletor; null se não pôde ser lido (nada lança para o Swift). */

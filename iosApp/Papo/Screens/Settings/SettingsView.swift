@@ -92,6 +92,11 @@ private struct SettingsContent: View {
                         .accessibilityIdentifier("settings.signOut")
                 }
 
+                Section {
+                    NavigationLink(L("settings_gifs")) { KlipyKeyView(graph: graph, app: app) }
+                        .accessibilityIdentifier("settings.gifs")
+                }
+
                 Section(L("settings_about")) {
                     Text(L("settings_version", graph.appVersion))
                     Text(L("settings_storage_body")).font(.footnote).foregroundStyle(Brand.muted)

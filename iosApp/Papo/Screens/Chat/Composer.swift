@@ -118,10 +118,19 @@ struct Composer: View {
             Task { await addPhotos(items) }
         }
         .sheet(isPresented: $choosingEmoji) {
-            EmojiPicker(emojiNames: emojiNames, emojis: screen.emojiImages, onPick: { choice in
-                insert(choice)
-                choosingEmoji = false
-            }, onClose: { choosingEmoji = false })
+            ExpressionPicker(
+                emojiNames: emojiNames,
+                emojis: screen.emojiImages,
+                canSendLinks: state.editing == nil,
+                onEmoji: { choice in
+                    insert(choice)
+                    choosingEmoji = false
+                },
+                onLink: { link in
+                    if vm.sendLink(link: link) { choosingEmoji = false }
+                },
+                onClose: { choosingEmoji = false }
+            )
         }
         .sheet(isPresented: $writingEmbed) {
             EmbedEditorView(screen: screen) { writingEmbed = false }

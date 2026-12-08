@@ -85,10 +85,10 @@ private struct EditProfileContent: View {
         }
         .onChange(of: current.ready) { _, ready in seed(ready) }
         .onAppear { seed(current.ready) }
-        // Sem a tela de recorte do Android: a imagem escolhida segue com o centro dela.
-        .onChange(of: current.cropping != nil) { _, cropping in
-            if cropping, let pending = current.cropping {
-                vm.confirmCrop(request: ProfileScreens.shared.centerCrop(pending: pending))
+        // A imagem escolhida passa pela tela de recorte, como no Android.
+        .fullScreenCover(isPresented: Binding(get: { current.cropping != nil }, set: { if !$0 { vm.cancelCrop() } })) {
+            if let pending = current.cropping {
+                ImageCropperView(pending: pending, onConfirm: { vm.confirmCrop(request: $0) }, onCancel: { vm.cancelCrop() })
             }
         }
         .onChange(of: avatarItem) { _, item in pick(item, kind: ProfileImageKind.avatar) }

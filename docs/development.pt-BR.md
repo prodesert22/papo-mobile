@@ -134,7 +134,7 @@ ferramentas como AltStore, SideStore ou Sideloader assinam com o Apple ID de que
 Esta primeira versão tem servidores e contas, o bloqueio com Face ID, as listas de canais
 e de conversas diretas, o chat de texto com imagens, arquivos e emojis do servidor, o
 seletor de emoji para mensagens e reações, o perfil dos usuários com o botão da conversa
-direta, a edição do próprio perfil (o avatar ou banner escolhido é recortado no centro) e
+direta, a edição do próprio perfil e
 as licenças de terceiros. A mídia no chat segue o Android: os vídeos tocam dentro da
 mensagem, o áudio toca nela com o botão de velocidade e a barra no topo, as mensagens de
 voz são gravadas no compositor, GIF, APNG e WebP animados se movem, o visualizador passa
@@ -148,7 +148,9 @@ toque vai até ela), os cartões de link, a marca de fixada e quem reagiu, e des
 a esquerda responde enquanto o toque duplo faz o que os Ajustes escolheram. A linha de
 quem está digitando, os separadores de dia, a lista de fixadas, os membros de um canal, o
 nome e a descrição dele, o bloqueio pelo perfil e o próprio status vêm dos mesmos
-ViewModels.
+ViewModels. Com uma chave da KLIPY (do build ou informada nos Ajustes) o botão de emoji
+também oferece GIFs e figurinhas, e o avatar ou o banner escolhido passa pela tela de
+recorte do `media/CropGeometry.kt`.
 
 O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
 Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o

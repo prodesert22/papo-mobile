@@ -132,7 +132,7 @@ such as AltStore, SideStore or Sideloader sign with the installer's own Apple ID
 This first version covers servers and accounts, the lock with Face ID, the channel and
 direct conversation lists, text chat with images, files and server emoji, an emoji
 picker for messages and reactions, user profiles with the direct conversation button,
-editing your own profile (the picked avatar or banner is cropped at the center) and the
+editing your own profile and the
 third-party licenses. Media in the chat follows Android: videos play inside the
 message, audio plays inside it with the speed button and the bar at the top, voice
 messages are recorded in the composer, animated GIF, APNG and WebP move, the viewer
@@ -145,7 +145,9 @@ pasted images and, on a hardware keyboard, sends with Enter; messages show the r
 they answer (a tap goes to it), link cards, the pin mark and who reacted, and a swipe
 to the left replies while a double tap does what Settings chose. The typing line, the
 day separators, the pinned list, the members of a channel, its name and topic, blocking
-from a profile and your own status come from the same view models.
+from a profile and your own status come from the same view models. With a KLIPY key (from
+the build or entered in Settings) the emoji button also offers GIFs and stickers, and a
+picked avatar or banner goes through the crop screen of `media/CropGeometry.kt`.
 
 AVFoundation reads neither WebM nor Ogg, the containers of the voice messages the web
 and Android record, so `media/OpusContainers.kt` takes the Opus packets out of them
