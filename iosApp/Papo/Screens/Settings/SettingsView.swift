@@ -82,6 +82,12 @@ private struct SettingsContent: View {
                     }
                 }
 
+                Section {
+                    CoverToggle(lock: lock)
+                } footer: {
+                    Text(L("ios_settings_cover_body"))
+                }
+
                 Section(account.label ?? account.serverName) {
                     Text("@\(account.username) · \(account.server.display)").foregroundStyle(Brand.muted)
                     if app.accounts.session(accountId: account.id) != nil {
@@ -92,9 +98,24 @@ private struct SettingsContent: View {
                         .accessibilityIdentifier("settings.signOut")
                 }
 
+                if let session = app.accounts.session(accountId: account.id) {
+                    Section {
+                        NavigationLink(L("blocked_title")) { BlockedUsersView(session: session) }
+                            .accessibilityIdentifier("settings.blocked")
+                        NavigationLink(L("password_change_title")) { ChangePasswordView(accounts: app.accounts, session: session) }
+                        NavigationLink(L("settings_double_tap")) { DoubleTapView(graph: graph, session: session) }
+                    }
+                }
+
                 Section {
+                    NavigationLink(L("storage_auto_title")) { AutoDownloadView(graph: graph) }
+                        .accessibilityIdentifier("settings.autoDownload")
                     NavigationLink(L("settings_gifs")) { KlipyKeyView(graph: graph, app: app) }
                         .accessibilityIdentifier("settings.gifs")
+                    // O idioma do app no iOS fica nos Ajustes do sistema (idioma por app), não numa escolha dentro dele.
+                    Button(L("settings_language")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
                 }
 
                 Section(L("settings_about")) {
@@ -158,5 +179,27 @@ private struct SettingsContent: View {
         case LockTimeout.onehour: return L("settings_lock_timeout_1h")
         default: return L("settings_lock_timeout_immediately")
         }
+    }
+}
+
+/// A capa da prévia na lista de apps: a mesma escolha de "Capturas e gravação de tela" do Android (`secureScreen`); sem
+/// escolha, vale o bloqueio do app.
+private struct CoverToggle: View {
+    let lock: AppLock
+    @StateObject private var secure: FlowValue<Bool?>
+    @StateObject private var lockEnabled: FlowValue<Bool>
+
+    init(lock: AppLock) {
+        self.lock = lock
+        _secure = StateObject(wrappedValue: FlowValue(lock.secureScreen, Kt.optionalBool))
+        _lockEnabled = StateObject(wrappedValue: FlowValue(lock.lockEnabled, Kt.bool))
+    }
+
+    var body: some View {
+        Toggle(L("ios_settings_cover"), isOn: Binding(
+            get: { secure.value ?? lockEnabled.value },
+            set: { lock.setSecureScreen(enabled: $0) }
+        ))
+        .accessibilityIdentifier("settings.cover")
     }
 }

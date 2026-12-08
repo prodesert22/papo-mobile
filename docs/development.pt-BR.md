@@ -154,6 +154,10 @@ recorte do `media/CropGeometry.kt`.
 O início busca as mensagens no servidor com os filtros do Android, abre a caixa de
 notificações, troca de conversa entre as contas (também com Cmd+K) e reabre a última
 conversa da conta.
+Os Ajustes têm os usuários bloqueados, a troca de senha, o toque duplo, o download
+automático por rede, a chave da KLIPY e a capa da prévia na lista de apps (o iOS não deixa
+um app impedir capturas de tela); o idioma do app se escolhe nos Ajustes do próprio
+iPhone, que lista português, inglês e espanhol para cada app.
 
 O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
 Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o

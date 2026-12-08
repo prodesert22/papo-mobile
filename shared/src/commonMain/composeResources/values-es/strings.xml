@@ -31,6 +31,8 @@
     <string name="ios_photo_add_usage">Papo guarda en tu galería las fotos y los videos que pidas guardar.</string>
     <string name="ios_viewer_saved">Guardado en Fotos</string>
     <string name="ios_attach_remove">Quitar adjunto</string>
+    <string name="ios_settings_cover">Ocultar las conversaciones en el selector de apps</string>
+    <string name="ios_settings_cover_body">El iPhone no deja que una app impida las capturas de pantalla. Con esta opción, la vista previa de Papo en el selector de apps solo muestra el nombre de la app.</string>
     <string name="ios_lock_body">Usa Face ID o el código del dispositivo para abrir las conversaciones.</string>
     <string name="ios_settings_title">Ajustes</string>
     <string name="ios_settings_lock">Bloquear con Face ID</string>

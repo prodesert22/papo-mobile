@@ -31,6 +31,8 @@
     <string name="ios_photo_add_usage">Papo saves to your photo library the photos and videos you ask it to save.</string>
     <string name="ios_viewer_saved">Saved to Photos</string>
     <string name="ios_attach_remove">Remove attachment</string>
+    <string name="ios_settings_cover">Hide conversations in the app switcher</string>
+    <string name="ios_settings_cover_body">iPhone does not let an app block screenshots. With this option, Papo's preview in the app switcher shows only the app's name.</string>
     <string name="ios_lock_body">Use Face ID or your device passcode to open your conversations.</string>
     <string name="ios_settings_title">Settings</string>
     <string name="ios_settings_lock">Lock with Face ID</string>
