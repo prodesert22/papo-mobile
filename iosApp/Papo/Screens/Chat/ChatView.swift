@@ -9,11 +9,17 @@ struct ChatView: View {
     let onOpenChat: (String, String) -> Void
     @StateObject private var screen: ChatScreenModel
 
-    init(session: AccountSession, channelId: String, title: String, onOpenChat: @escaping (String, String) -> Void) {
+    init(
+        session: AccountSession,
+        channelId: String,
+        title: String,
+        voice: VoiceRecording? = nil,
+        onOpenChat: @escaping (String, String) -> Void
+    ) {
         self.session = session
         self.title = title
         self.onOpenChat = onOpenChat
-        _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId))
+        _screen = StateObject(wrappedValue: ChatScreenModel(session: session, channelId: channelId, voice: voice))
     }
 
     var body: some View {
@@ -53,8 +59,12 @@ final class ChatScreenModel: ObservableObject {
 
     var viewModel: ChatViewModel { handle.viewModel }
 
-    init(session: AccountSession, channelId: String) {
-        handle = Screens.shared.chat(session: session, channelId: channelId)
+    /// A gravação de voz do app (uma por vez), que o compositor mostra; null onde não há microfone.
+    let voice: VoiceRecording?
+
+    init(session: AccountSession, channelId: String, voice: VoiceRecording?) {
+        self.voice = voice
+        handle = Screens.shared.chat(session: session, channelId: channelId, voice: voice)
         let vm = handle.viewModel
         messages = FlowValue(vm.messages) { Kt.list($0) }
         pending = FlowValue(vm.pending) { Kt.list($0) }

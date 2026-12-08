@@ -53,6 +53,8 @@ class BuildTest(unittest.TestCase):
         self.values("values", f"""
     <string name="app_name">Papo</string>
     <string name="ios_face_id_usage">Use o Face ID</string>
+    <string name="ios_microphone_usage">Grave áudios</string>
+    <string name="ios_photo_add_usage">Salve fotos</string>
     <string name="hello">Olá, %1$s</string>
     <plurals name="channels">
         <item quantity="one">%1$d canal</item>
@@ -80,7 +82,7 @@ class BuildTest(unittest.TestCase):
         # Uma tradução que falta fica de fora; o iOS mostra o português.
         self.assertNotIn("en", localizable["strings"]["ios_face_id_usage"]["localizations"])
 
-        self.assertEqual(["CFBundleDisplayName", "NSFaceIDUsageDescription"], sorted(info["strings"]))
+        self.assertEqual(sorted(ios_strings.INFO_PLIST), sorted(info["strings"]))
         face = info["strings"]["NSFaceIDUsageDescription"]["localizations"]["pt-BR"]["stringUnit"]["value"]
         self.assertEqual("Use o Face ID", face)
 
@@ -92,7 +94,9 @@ class BuildTest(unittest.TestCase):
     def test_info_plist_text_cannot_carry_a_percent(self):
         self.values("values", """
     <string name="app_name">Papo</string>
-    <string name="ios_face_id_usage">100% seguro</string>""")
+    <string name="ios_face_id_usage">100% seguro</string>
+    <string name="ios_microphone_usage">Grave áudios</string>
+    <string name="ios_photo_add_usage">Salve fotos</string>""")
         with self.assertRaises(StringsError):
             ios_strings.build(self.root)
 

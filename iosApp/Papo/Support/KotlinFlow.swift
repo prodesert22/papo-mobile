@@ -44,3 +44,21 @@ enum Kt {
 
     static func cast<T>(_ value: Any?) -> T? { value as? T }
 }
+
+/// O último valor de um `Flow` do Kotlin que não é `StateFlow` (sem valor atual): começa com [initial].
+@MainActor
+final class FlowStream<T>: ObservableObject {
+    @Published private(set) var value: T
+    private var subscription: FlowSubscription?
+
+    init(_ flow: Kotlinx_coroutines_coreFlow, initial: T, _ convert: @escaping (Any?) -> T) {
+        value = initial
+        subscription = Flows.shared.watch(flow: flow) { [weak self] next in
+            MainActor.assumeIsolated { self?.value = convert(next) }
+        }
+    }
+
+    deinit {
+        subscription?.close()
+    }
+}

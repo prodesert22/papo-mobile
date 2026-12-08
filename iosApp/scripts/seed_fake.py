@@ -11,6 +11,7 @@ import time
 import urllib.request
 import uuid
 import zlib
+from pathlib import Path
 
 
 def png(width, height, rgb):
@@ -48,16 +49,23 @@ def main(base):
     channels = call("GET", "/channels")["channels"]
     papo = next(c for c in channels if c["name"] == "papo")
 
-    boundary = uuid.uuid4().hex
-    parts = [
-        f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{papo["id"]}\r\n'.encode(),
-        f'--{boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\nFoto do **mural** novo\r\n'.encode(),
-        f'--{boundary}\r\nContent-Disposition: form-data; name="attachments"; filename="mural.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
-        + png(320, 200, (0xFF, 0xB2, 0x38))
-        + b"\r\n",
-        f"--{boundary}--\r\n".encode(),
-    ]
-    call("POST", "/messages", b"".join(parts), {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    def send(content, name, mime, data):
+        boundary = uuid.uuid4().hex
+        parts = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{papo["id"]}\r\n'.encode(),
+            f'--{boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n{content}\r\n'.encode(),
+            f'--{boundary}\r\nContent-Disposition: form-data; name="attachments"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n'.encode()
+            + data
+            + b"\r\n",
+            f"--{boundary}--\r\n".encode(),
+        ]
+        call("POST", "/messages", b"".join(parts), {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+
+    fixtures = Path(__file__).resolve().parent / "fixtures"
+    # Um vídeo e uma gravação de voz em Opus/WebM, como o web e o Android gravam; a imagem fica por último, na vista.
+    send("Vídeo do passeio", "video_teste.mp4", "video/mp4", (fixtures / "video_teste.mp4").read_bytes())
+    send("Recado de voz", "audio_teste.webm", "audio/webm", (fixtures / "audio_teste.webm").read_bytes())
+    send("Foto do **mural** novo", "mural.png", "image/png", png(320, 200, (0xFF, 0xB2, 0x38)))
     print("semeado:", papo["id"])
 
 

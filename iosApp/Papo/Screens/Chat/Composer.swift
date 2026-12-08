@@ -23,6 +23,9 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let voice = screen.voice {
+                VoiceBar(voice: voice, owner: vm.voiceOwner) { vm.sendVoice() }
+            }
             if let editing = state.editing {
                 banner(L("chat_editing"), detail: editing.content)
             } else if let reply = state.replyTo {
@@ -78,6 +81,10 @@ struct Composer: View {
                 }
                 .accessibilityLabel(L("chat_emoji"))
                 .accessibilityIdentifier("chat.emoji")
+                if let voice = screen.voice, state.editing == nil, state.files.isEmpty,
+                   screen.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MicButton(voice: voice, owner: vm.voiceOwner)
+                }
                 Button(action: send) {
                     if state.savingEdit {
                         ProgressView()
@@ -204,5 +211,28 @@ enum PickedFile {
             name: "\(base)-\(index).\(ext)",
             mimeType: type.preferredMIMEType ?? "application/octet-stream"
         )
+    }
+}
+
+/// O botão de gravar áudio: só com a gravação parada (com uma em curso ou em revisão, a barra de voz tem os controles).
+private struct MicButton: View {
+    let voice: VoiceRecording
+    let owner: String
+    @StateObject private var state: FlowValue<VoiceRecordingState?>
+
+    init(voice: VoiceRecording, owner: String) {
+        self.voice = voice
+        self.owner = owner
+        _state = StateObject(wrappedValue: FlowValue(voice.state) { $0 as? VoiceRecordingState })
+    }
+
+    var body: some View {
+        if state.value is VoiceRecordingStateIdle || state.value == nil {
+            Button { voice.start(owner: owner) } label: {
+                Image(systemName: "mic.circle.fill").font(.title2)
+            }
+            .accessibilityLabel(L("attach_voice"))
+            .accessibilityIdentifier("chat.voice")
+        }
     }
 }

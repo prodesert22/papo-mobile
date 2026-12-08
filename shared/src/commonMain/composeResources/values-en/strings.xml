@@ -27,6 +27,9 @@
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Papo</string>
     <string name="ios_face_id_usage">Papo uses Face ID to open your conversations when the lock is on.</string>
+    <string name="ios_microphone_usage">Papo uses the microphone to record the voice messages you send.</string>
+    <string name="ios_photo_add_usage">Papo saves to your photo library the photos and videos you ask it to save.</string>
+    <string name="ios_viewer_saved">Saved to Photos</string>
     <string name="ios_lock_body">Use Face ID or your device passcode to open your conversations.</string>
     <string name="ios_settings_title">Settings</string>
     <string name="ios_settings_lock">Lock with Face ID</string>

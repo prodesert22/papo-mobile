@@ -14,11 +14,13 @@ struct MessageBody: View {
 
     var body: some View {
         let blocks: [MarkdownBlock] = Markdown.shared.blocks(content: content)
+        // Só emojis (até o limite do Android): saem em tamanho grande.
+        let jumbo = IosEmojiCatalog.shared.isEmojiOnly(content: content, idByName: emojiNames)
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case let paragraph as MarkdownBlockParagraph:
-                    line(paragraph.spans)
+                    line(paragraph.spans).font(jumbo ? .system(size: 40) : .body)
                 case let item as MarkdownBlockListItem:
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(item.marker)

@@ -5,6 +5,7 @@ import chat.papo.mobile.PlatformDeps
 import chat.papo.mobile.core.AppDispatchers
 import chat.papo.mobile.core.BuildInfo
 import chat.papo.mobile.core.DateTimeFormats
+import chat.papo.mobile.media.VoiceClipPlayerFactory
 import io.ktor.client.engine.darwin.Darwin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -28,10 +29,18 @@ object IosPlatform {
         debuggable: Boolean,
         /** O JSON das licenças de terceiros que o build copiou para o pacote do app; null se não estiver lá. */
         libraryDefinitions: () -> String?,
+        /** Uma saída de áudio nova (AVPlayer) para cada motor do player de áudio. */
+        audioOutputs: () -> AudioOutput,
+        opusDecoder: OpusDecoder,
+        /** A rede atual, que o Swift atualiza pelo `NWPathMonitor`. */
+        network: IosNetworkMonitor,
+        microphone: MicrophoneBridge,
+        voiceClipPlayers: VoiceClipPlayerFactory,
     ): AppGraph {
         // Datas e horas no idioma e no relógio (12 ou 24 h) do aparelho, em vez do formato fixo do código comum.
         DateTimeFormats.formatter = IosDateTimeFormatter
         SnapshotNotifications.start()
+        IosEmojiCatalog.preload()
         val crypto = IosCrypto(aesGcm)
         val prefs = IosPrefs()
         return AppGraph(
@@ -50,6 +59,10 @@ object IosPlatform {
                 mediaDirectory = mediaDirectory(),
                 build = BuildInfo(versionName = versionName, versionCode = versionCode, debuggable = debuggable),
                 libraryDefinitions = libraryDefinitions,
+                audio = IosAudioEngineFactory(audioOutputs, opusDecoder),
+                network = network,
+                voiceRecorder = IosVoiceRecorder(microphone),
+                voiceClipPlayers = voiceClipPlayers,
             ),
         )
     }

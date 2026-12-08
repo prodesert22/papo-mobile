@@ -123,21 +123,33 @@ xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo -destination 'platfo
 ```
 
 The `PapoUITests` scheme drives the main flow (adding an `http://` server, opening a
-channel, sending a message) against the fake backend; `.github/workflows/ios.yml`
+channel, playing a voice message and a video, sending a message) against the fake
+backend, seeded by `iosApp/scripts/seed_fake.py`; `.github/workflows/ios.yml`
 starts it, runs the flow in the light and dark themes and keeps the screenshots. The
 same workflow builds an unsigned `Papo-unsigned.ipa` for sideloading, which tools
 such as AltStore, SideStore or Sideloader sign with the installer's own Apple ID.
 
 This first version covers servers and accounts, the lock with Face ID, the channel and
 direct conversation lists, text chat with images, files and server emoji, an emoji
-picker for messages and reactions, video and audio playback (formats AVFoundation
-plays; WebM and Ogg are offered as a download), user profiles with the direct
-conversation button, editing your own profile (the picked avatar or banner is cropped
-at the center) and the third-party licenses. `:shared:exportLibraryDefinitions` lists them from the iOS
-dependencies, with SQLCipher, which comes from Swift Package Manager, described in
-`iosApp/aboutlibraries`. It has no push
-notifications, calls, voice messages, search or administration yet,
-and it has not been checked on an iPhone.
+picker for messages and reactions, user profiles with the direct conversation button,
+editing your own profile (the picked avatar or banner is cropped at the center) and the
+third-party licenses. Media in the chat follows Android: videos play inside the
+message, audio plays inside it with the speed button and the bar at the top, voice
+messages are recorded in the composer, animated GIF, APNG and WebP move, the viewer
+pages through the images of a message with zoom up to 5× and saves to Photos, and
+images respect the automatic download choice for the current network.
+
+AVFoundation reads neither WebM nor Ogg, the containers of the voice messages the web
+and Android record, so `media/OpusContainers.kt` takes the Opus packets out of them
+and the iOS decoder of AudioToolbox turns them into WAV in memory
+(`iosApp/Papo/Platform/OpusWavDecoder.swift`). No Kotlin Multiplatform library reads
+these containers, and the iOS media libraries that do (VLCKit, FFmpeg builds) are
+large and LGPL, for the single job of reading one audio track. iOS cannot encode Opus,
+so voice messages recorded on iOS are AAC (`audio_*.aac`), which the other Papo clients
+play. `:shared:exportLibraryDefinitions` lists the licenses from the iOS dependencies,
+with SQLCipher, which comes from Swift Package Manager, described in
+`iosApp/aboutlibraries`. It has no push notifications, calls, search or administration
+yet, and it has not been checked on an iPhone.
 
 ## Release builds
 

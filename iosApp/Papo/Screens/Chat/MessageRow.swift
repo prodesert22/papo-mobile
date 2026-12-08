@@ -48,7 +48,17 @@ struct MessageRow: View {
                     Text(L("chat_edited")).font(.caption2).foregroundStyle(Brand.muted)
                 }
                 ForEach(message.attachments, id: \.id) { attachment in
-                    AttachmentView(session: session, messageId: message.id, attachment: attachment, onImage: onImage, onMedia: onMedia)
+                    AttachmentView(
+                        session: session,
+                        messageId: message.id,
+                        attachment: attachment,
+                        onImage: onImage,
+                        onMedia: onMedia,
+                        audioTrack: IosAudio.shared.isAudio(attachment: attachment)
+                            ? IosAudio.shared.track(session: session, message: message, attachment: attachment)
+                            : nil,
+                        siblings: message.attachments.filter { $0.isImage && $0.mimeType != "image/svg+xml" }
+                    )
                 }
                 if !message.reactions.isEmpty {
                     reactions

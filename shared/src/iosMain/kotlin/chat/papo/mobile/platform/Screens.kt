@@ -18,6 +18,7 @@ import chat.papo.mobile.data.api.AttachmentDto
 import chat.papo.mobile.data.api.OutgoingFile
 import chat.papo.mobile.media.attachmentOriginalKey
 import chat.papo.mobile.media.attachmentThumbKey
+import chat.papo.mobile.media.VoiceRecording
 import chat.papo.mobile.media.guardGone
 import chat.papo.mobile.chat.avatarMediaName
 import chat.papo.mobile.ui.addserver.AddServerViewModel
@@ -34,9 +35,9 @@ object Screens {
         return AddServerHandle(viewModel, store)
     }
 
-    /** A conversa [channelId] da conta de [session]. Sem gravação de voz: o iOS ainda não grava. */
-    fun chat(session: AccountSession, channelId: String): ChatHandle {
-        val (viewModel, store) = storedViewModel { ChatViewModel(session, channelId, target = null, voice = null) }
+    /** A conversa [channelId] da conta de [session], com a gravação de voz do app ([voice], uma por vez). */
+    fun chat(session: AccountSession, channelId: String, voice: VoiceRecording?): ChatHandle {
+        val (viewModel, store) = storedViewModel { ChatViewModel(session, channelId, target = null, voice = voice) }
         return ChatHandle(viewModel, store)
     }
 

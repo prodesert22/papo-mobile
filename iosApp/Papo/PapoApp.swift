@@ -31,9 +31,11 @@ final class AppModel: ObservableObject {
     let lockEnabled: FlowValue<Bool>
     let secureScreen: FlowValue<Bool?>
     let dataWasWiped: FlowValue<Bool>
+    private let networkWatcher: NetworkWatcher
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
+        let network = IosNetworkMonitor()
         #if DEBUG
             let debuggable = true
         #else
@@ -45,8 +47,14 @@ final class AppModel: ObservableObject {
             versionName: info["CFBundleShortVersionString"] as? String ?? "",
             versionCode: Int64(info["CFBundleVersion"] as? String ?? "") ?? 0,
             debuggable: debuggable,
-            libraryDefinitions: { nil }
+            libraryDefinitions: { nil },
+            audioOutputs: { AVAudioOutput() },
+            opusDecoder: OpusWavDecoder(),
+            network: network,
+            microphone: MicrophoneRecorder(),
+            voiceClipPlayers: ClipPlayers()
         )
+        networkWatcher = NetworkWatcher(target: network)
         let lock = graph.lock
         lockState = FlowValue(lock.state) { $0 as? LockState }
         lockEnabled = FlowValue(lock.lockEnabled, Kt.bool)

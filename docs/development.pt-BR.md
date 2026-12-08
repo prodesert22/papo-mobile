@@ -125,20 +125,33 @@ xcodebuild test -project iosApp/Papo.xcodeproj -scheme Papo -destination 'platfo
 ```
 
 O esquema `PapoUITests` percorre o caminho principal (adicionar um servidor `http://`,
-abrir um canal, enviar uma mensagem) contra o backend falso; o
+abrir um canal, tocar uma mensagem de voz e um vídeo, enviar uma mensagem) contra o backend
+falso, semeado pelo `iosApp/scripts/seed_fake.py`; o
 `.github/workflows/ios.yml` o liga, roda o caminho nos temas claro e escuro e guarda as
 capturas. O mesmo workflow gera um `Papo-unsigned.ipa` sem assinatura para sideload, que
 ferramentas como AltStore, SideStore ou Sideloader assinam com o Apple ID de quem instala.
 
 Esta primeira versão tem servidores e contas, o bloqueio com Face ID, as listas de canais
 e de conversas diretas, o chat de texto com imagens, arquivos e emojis do servidor, o
-seletor de emoji para mensagens e reações, a reprodução de vídeo e áudio (nos formatos que
-o AVFoundation toca; WebM e Ogg ficam para baixar), o perfil dos usuários com o botão da
-conversa direta, a edição do próprio perfil (o avatar ou banner escolhido é recortado no
-centro) e as licenças de terceiros. O `:shared:exportLibraryDefinitions` as lista a partir das
+seletor de emoji para mensagens e reações, o perfil dos usuários com o botão da conversa
+direta, a edição do próprio perfil (o avatar ou banner escolhido é recortado no centro) e
+as licenças de terceiros. A mídia no chat segue o Android: os vídeos tocam dentro da
+mensagem, o áudio toca nela com o botão de velocidade e a barra no topo, as mensagens de
+voz são gravadas no compositor, GIF, APNG e WebP animados se movem, o visualizador passa
+pelas imagens da mensagem com zoom até 5× e salva em Fotos, e as imagens respeitam a
+escolha do download automático para a rede atual.
+
+O AVFoundation não lê WebM nem Ogg, os contêineres das mensagens de voz que o web e o
+Android gravam, então o `media/OpusContainers.kt` tira deles os pacotes Opus e o
+decodificador do AudioToolbox no iOS os transforma em WAV na memória
+(`iosApp/Papo/Platform/OpusWavDecoder.swift`). Nenhuma biblioteca Kotlin Multiplatform lê
+esses contêineres, e as bibliotecas de mídia do iOS que leem (VLCKit, builds do FFmpeg) são
+grandes e LGPL, para o único trabalho de ler uma faixa de áudio. O iOS não codifica Opus,
+então as mensagens de voz gravadas no iOS são AAC (`audio_*.aac`), que os outros clientes
+Papo tocam. O `:shared:exportLibraryDefinitions` lista as licenças a partir das
 dependências do iOS, com o SQLCipher, que vem do Swift Package Manager, descrito em
-`iosApp/aboutlibraries`. Ainda não tem
-notificações push, chamadas, mensagens de voz, busca nem administração, e ainda não foi conferida num iPhone.
+`iosApp/aboutlibraries`. Ainda não tem notificações push, chamadas, busca nem
+administração, e ainda não foi conferida num iPhone.
 
 ## Builds de release
 

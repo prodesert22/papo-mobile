@@ -38,6 +38,10 @@
 	<!-- O texto que o sistema mostra vem do InfoPlist.xcstrings (gerado do strings.xml). -->
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Microphone</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Photos</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -56,6 +56,23 @@ final class ChatFlowTests: XCTestCase {
         sleep(3)
         shot("05-conversa")
 
+        // A gravação de voz em Opus/WebM que o seed_fake.py mandou toca dentro da mensagem.
+        let audio = element("audio.toggle")
+        XCTAssertTrue(audio.waitForExistence(timeout: 20), "o cartão de áudio não apareceu")
+        reveal(audio)
+        audio.tap()
+        sleep(4)
+        shot("05b-audio")
+        audio.tap()
+
+        // O vídeo toca na própria mensagem.
+        let video = element("attachment.video")
+        XCTAssertTrue(video.waitForExistence(timeout: 20), "o vídeo não apareceu")
+        reveal(video)
+        video.tap()
+        sleep(4)
+        shot("05c-video")
+
         composer.tap()
         composer.typeText("Olá do iPhone")
         shot("06-teclado")
@@ -102,6 +119,14 @@ final class ChatFlowTests: XCTestCase {
                     return
                 }
             }
+            sleep(1)
+        }
+    }
+
+    /// Rola a conversa para cima até [element] receber toque.
+    private func reveal(_ element: XCUIElement) {
+        for _ in 0..<4 where !element.isHittable {
+            app.swipeDown()
             sleep(1)
         }
     }

@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ViewedImage: Identifiable {
     let messageId: String
     let attachment: AttachmentDto
+    /// As imagens da mesma mensagem, na ordem dela, para passar de uma para outra.
+    var siblings: [AttachmentDto] = []
     var id: String { attachment.id }
 }
 
@@ -17,10 +19,18 @@ struct AttachmentView: View {
     let attachment: AttachmentDto
     let onImage: (ViewedImage) -> Void
     let onMedia: (ViewedMedia) -> Void
+    /// A faixa do player de áudio quando o anexo é um áudio que toca.
+    var audioTrack: AudioTrack? = nil
+    /// As imagens da mensagem, para o visualizador passar de uma para outra.
+    var siblings: [AttachmentDto] = []
+    @Environment(\.audioPlayback) private var audioPlayback
+    @Environment(\.appGraph) private var graph
 
     @State private var revealed = false
     @State private var preview: UIImage?
     @State private var failed = false
+    /// O download automático não vale na rede de agora e a imagem não está no aparelho: espera o toque.
+    @State private var waiting = false
 
     private var covered: Bool { (attachment.isSensitive || attachment.spoiler) && !revealed }
     private var isImage: Bool { attachment.isImage && attachment.mimeType != "image/svg+xml" }
@@ -31,6 +41,11 @@ struct AttachmentView: View {
             Label(L("attachment_blocked"), systemImage: "nosign").font(.footnote).foregroundStyle(Brand.muted)
         } else if isImage {
             image
+        } else if let audioTrack, let audioPlayback, !covered {
+            VStack(alignment: .leading, spacing: 6) {
+                AudioCard(session: session, audio: audioPlayback, track: audioTrack, attachment: attachment)
+                FileAttachment(session: session, messageId: messageId, attachment: attachment)
+            }
         } else if isPlayable {
             playable
         } else {
@@ -43,7 +58,11 @@ struct AttachmentView: View {
         return ZStack {
             RoundedRectangle(cornerRadius: 10).fill(Brand.surfaceVariant)
             if let preview, !covered {
-                Image(uiImage: preview).resizable().scaledToFill()
+                if preview.images != nil {
+                    AnimatedImageView(image: preview)
+                } else {
+                    Image(uiImage: preview).resizable().scaledToFill()
+                }
             } else if covered {
                 Text(attachment.isSensitive ? L("chat_sensitive") : L("chat_spoiler_cover"))
                     .font(.footnote)
@@ -51,6 +70,14 @@ struct AttachmentView: View {
                     .padding()
             } else if failed {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(Brand.muted)
+            } else if waiting {
+                VStack(spacing: 4) {
+                    Image(systemName: "arrow.down.circle").font(.title2)
+                    Text(L("media_tap_to_download")).font(.footnote)
+                    Text(ByteCountFormatter.string(fromByteCount: attachment.sizeBytes, countStyle: .file))
+                        .font(.caption)
+                        .foregroundStyle(Brand.muted)
+                }
             } else {
                 ProgressView()
             }
@@ -61,26 +88,63 @@ struct AttachmentView: View {
         .onTapGesture {
             if covered {
                 revealed = true
+            } else if waiting {
+                waiting = false
+                Task { await loadPreview() }
             } else if preview != nil {
-                onImage(ViewedImage(messageId: messageId, attachment: attachment))
+                onImage(ViewedImage(messageId: messageId, attachment: attachment, siblings: siblings.isEmpty ? [attachment] : siblings))
             }
         }
         .accessibilityLabel(attachment.fileName)
         .accessibilityAddTraits(.isButton)
         .task(id: covered) {
             // A imagem coberta não é baixada antes do toque.
-            guard !covered, preview == nil else { return }
-            if let data = try? await IosMedia.shared.attachmentPreview(session: session, messageId: messageId, attachment: attachment),
-               let decoded = UIImage(data: data) {
-                preview = decoded
-            } else {
-                failed = true
+            guard !covered, preview == nil, !waiting else { return }
+            // Fora da rede que o download automático permite, só aparece o que já está no aparelho.
+            if let graph, !IosMediaRules.shared.photosAllowed(graph: graph) {
+                let cached = (try? await IosMediaRules.shared.isCached(session: session, attachment: attachment)) ?? false
+                if !cached {
+                    waiting = true
+                    return
+                }
             }
+            await loadPreview()
+        }
+    }
+
+    /// A miniatura, ou o original de um GIF que a lista anima (como no Android).
+    private func loadPreview() async {
+        failed = false
+        if IosMediaRules.shared.animatesInList(attachment: attachment),
+           let data = try? await IosMedia.shared.attachmentOriginal(session: session, messageId: messageId, attachment: attachment),
+           let decoded = AnimatedImages.decode(data) {
+            preview = decoded
+            return
+        }
+        if let data = try? await IosMedia.shared.attachmentPreview(session: session, messageId: messageId, attachment: attachment),
+           let decoded = AnimatedImages.decode(data) {
+            preview = decoded
+        } else {
+            failed = true
         }
     }
 
     /// Vídeo e áudio: um cartão que abre o player (coberto até o toque quando é sensível ou spoiler) e o arquivo para baixar.
+    @ViewBuilder
     private var playable: some View {
+        if attachment.isVideo && !covered {
+            VStack(alignment: .leading, spacing: 6) {
+                InlineVideo(session: session, messageId: messageId, attachment: attachment) {
+                    onMedia(ViewedMedia(messageId: messageId, attachment: attachment))
+                }
+                FileAttachment(session: session, messageId: messageId, attachment: attachment)
+            }
+        } else {
+            coveredPlayable
+        }
+    }
+
+    private var coveredPlayable: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 if covered {
@@ -213,70 +277,143 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// A imagem inteira, com pinça e toque duplo para ampliar, e o botão de compartilhar.
+/// As imagens da mensagem em tela cheia, como o visualizador do Android: passar de uma para outra, pinça e toque duplo para
+/// ampliar (até 5×), compartilhar e salvar em Fotos (só gravar, com a permissão "Adicionar fotos").
 struct ImageViewer: View {
     let session: AccountSession
     let image: ViewedImage
     let onClose: () -> Void
 
-    @State private var loaded: UIImage?
-    @State private var data: Data?
-    @State private var failed = false
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var lastOffset: CGSize = .zero
+    @State private var selection: String
+    @State private var loaded: [String: Data] = [:]
     @State private var shared: SharedFile?
+    @State private var notice: String?
+
+    init(session: AccountSession, image: ViewedImage, onClose: @escaping () -> Void) {
+        self.session = session
+        self.image = image
+        self.onClose = onClose
+        _selection = State(initialValue: image.attachment.id)
+    }
+
+    private var current: AttachmentDto {
+        image.siblings.first { $0.id == selection } ?? image.attachment
+    }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let loaded {
-                    Image(uiImage: loaded)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(scale)
-                        .offset(offset)
-                        .gesture(zoom.simultaneously(with: pan))
-                        .onTapGesture(count: 2) {
-                            withAnimation {
-                                scale = scale > 1 ? 1 : 2.5
-                                lastScale = scale
-                                offset = .zero
-                                lastOffset = .zero
-                            }
-                        }
-                        .accessibilityLabel(image.attachment.fileName)
-                } else if failed {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
-                } else {
-                    ProgressView().tint(.white)
+            TabView(selection: $selection) {
+                ForEach(image.siblings, id: \.id) { attachment in
+                    ZoomablePage(session: session, messageId: image.messageId, attachment: attachment) { data in
+                        loaded[attachment.id] = data
+                    }
+                    .tag(attachment.id)
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: image.siblings.count > 1 ? .automatic : .never))
+            .background(Color.black.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("action_close"), action: onClose)
                 }
-                ToolbarItem(placement: .primaryAction) {
+                if image.siblings.count > 1, let index = image.siblings.firstIndex(where: { $0.id == selection }) {
+                    ToolbarItem(placement: .principal) {
+                        Text(L("viewer_counter", index + 1, image.siblings.count)).foregroundStyle(.white)
+                    }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { save() } label: { Image(systemName: "square.and.arrow.down") }
+                        .disabled(loaded[selection] == nil)
+                        .accessibilityLabel(L("msg_download"))
+                        .accessibilityIdentifier("viewer.save")
                     Button {
-                        if let data { shared = SharedFile.write(data, name: image.attachment.fileName) }
+                        if let data = loaded[selection] { shared = SharedFile.write(data, name: current.fileName) }
                     } label: { Image(systemName: "square.and.arrow.up") }
-                        .disabled(data == nil)
+                        .disabled(loaded[selection] == nil)
                 }
             }
             .toolbarBackground(.visible, for: .navigationBar)
+            .overlay(alignment: .bottom) {
+                if let notice {
+                    Text(notice)
+                        .font(.footnote)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 32)
+                        .task {
+                            try? await Task.sleep(nanoseconds: 2_500_000_000)
+                            self.notice = nil
+                        }
+                }
+            }
         }
         .sheet(item: $shared) { file in
             ShareSheet(items: [file.url]) { shared = nil }
                 .onDisappear { file.remove() }
         }
+    }
+
+    /// Grava a imagem (o arquivo original, para um GIF continuar animado) em Fotos.
+    private func save() {
+        guard let data = loaded[selection] else { return }
+        PhotoLibrary.save(data) { ok in
+            notice = ok ? L("ios_viewer_saved") : L("viewer_save_failed")
+        }
+    }
+}
+
+/// Uma imagem do visualizador, com pinça e toque duplo para ampliar até 5× e arrastar quando ampliada.
+private struct ZoomablePage: View {
+    let session: AccountSession
+    let messageId: String
+    let attachment: AttachmentDto
+    let onLoaded: (Data) -> Void
+
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image {
+                Group {
+                    if image.images != nil {
+                        AnimatedImageView(image: image).aspectRatio(image.size, contentMode: .fit)
+                    } else {
+                        Image(uiImage: image).resizable().scaledToFit()
+                    }
+                }
+                .scaleEffect(scale)
+                .offset(offset)
+                .gesture(zoom)
+                // Sem zoom, o arrasto fica com o TabView, que passa para a imagem seguinte.
+                .gesture(pan, including: scale > 1 ? .all : .subviews)
+                .onTapGesture(count: 2) {
+                    withAnimation {
+                        scale = scale > 1 ? 1 : 2.5
+                        lastScale = scale
+                        offset = .zero
+                        lastOffset = .zero
+                    }
+                }
+                .accessibilityLabel(attachment.fileName)
+            } else if failed {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
         .task {
-            if let bytes = try? await IosMedia.shared.attachmentOriginal(
-                session: session, messageId: image.messageId, attachment: image.attachment
-            ), let decoded = UIImage(data: bytes) {
-                data = bytes
-                loaded = decoded
+            guard image == nil else { return }
+            if let data = try? await IosMedia.shared.attachmentOriginal(session: session, messageId: messageId, attachment: attachment),
+               let decoded = AnimatedImages.decode(data, maxPixelSize: 2_400) {
+                image = decoded
+                onLoaded(data)
             } else {
                 failed = true
             }
@@ -285,7 +422,7 @@ struct ImageViewer: View {
 
     private var zoom: some Gesture {
         MagnificationGesture()
-            .onChanged { value in scale = min(max(lastScale * value, 1), 6) }
+            .onChanged { value in scale = min(max(lastScale * value, 1), 5) }
             .onEnded { _ in
                 lastScale = scale
                 if scale == 1 {

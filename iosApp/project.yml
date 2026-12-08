@@ -73,6 +73,10 @@ targets:
     platform: iOS
     sources:
       - path: PapoTests
+        excludes: ["Fixtures/**"]
+      # As gravações de voz de teste (Opus em WebM e em Ogg) vão para o pacote dos testes.
+      - path: PapoTests/Fixtures
+        buildPhase: resources
     dependencies:
       - target: Papo
     settings:

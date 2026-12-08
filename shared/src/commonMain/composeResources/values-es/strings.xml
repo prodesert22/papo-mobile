@@ -27,6 +27,9 @@
     <string name="lock_unlock">Desbloquear</string>
     <string name="lock_prompt_title">Desbloquear Papo</string>
     <string name="ios_face_id_usage">Papo usa Face ID para abrir tus conversaciones cuando el bloqueo está activado.</string>
+    <string name="ios_microphone_usage">Papo usa el micrófono para grabar los mensajes de voz que envías.</string>
+    <string name="ios_photo_add_usage">Papo guarda en tu galería las fotos y los videos que pidas guardar.</string>
+    <string name="ios_viewer_saved">Guardado en Fotos</string>
     <string name="ios_lock_body">Usa Face ID o el código del dispositivo para abrir las conversaciones.</string>
     <string name="ios_settings_title">Ajustes</string>
     <string name="ios_settings_lock">Bloquear con Face ID</string>

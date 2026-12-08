@@ -34,11 +34,17 @@ struct HomeView: View {
             }
             .navigationDestination(for: ChatRoute.self) { route in
                 if let session = app.accounts.session(accountId: route.accountId) {
-                    ChatView(session: session, channelId: route.channelId, title: route.title) { channelId, name in
+                    ChatView(session: session, channelId: route.channelId, title: route.title, voice: app.voiceRecording) { channelId, name in
                         path.append(ChatRoute(accountId: route.accountId, channelId: channelId, title: name))
                     }
                 }
             }
+        }
+        // O player de áudio da sessão: o cartão de cada áudio o usa, e a barra aparece quando o que toca saiu da tela.
+        .environment(\.audioPlayback, app.audio)
+        .environment(\.appGraph, graph)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let audio = app.audio { AudioBar(audio: audio) }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
