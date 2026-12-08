@@ -14,6 +14,11 @@ packages:
   SQLCipher:
     url: https://github.com/sqlcipher/SQLCipher.swift
     exactVersion: 4.20.0
+  # O libwebrtc da Google já compilado (xcframework dinâmico, BSD-3-Clause) para as chamadas; no Android é o do `webrtc-sdk`
+  # (gradle/libs.versions.toml). Fica no módulo Swift `WebRTC`; só o código em Swift (iosApp/Papo/Platform/WebRtc*.swift) o importa.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 158.0.0
 
 settings:
   base:
@@ -41,6 +46,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: SQLCipher
+      - package: WebRTC
     preBuildScripts:
       - name: Compile the shared Kotlin framework
         basedOnDependencyAnalysis: false

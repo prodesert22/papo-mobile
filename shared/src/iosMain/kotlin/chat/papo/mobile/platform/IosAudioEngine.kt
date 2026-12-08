@@ -27,8 +27,8 @@ import kotlin.coroutines.resume
  * A saída de áudio, em Swift (AVPlayer): toca da memória o arquivo que o [IosAudioEngine] baixou. Todas as chamadas vêm da
  * thread principal; os eventos podem voltar de qualquer uma.
  */
-interface AudioOutput {
-    fun load(data: NSData, mimeType: String, fileName: String, startAtMs: Long, speed: Float, events: AudioOutputEvents)
+interface PlayerOutput {
+    fun load(data: NSData, mimeType: String, fileName: String, startAtMs: Long, speed: Float, events: PlayerOutputEvents)
 
     fun play()
 
@@ -44,7 +44,7 @@ interface AudioOutput {
     fun stop()
 }
 
-interface AudioOutputEvents {
+interface PlayerOutputEvents {
     fun playingChanged(playing: Boolean)
 
     fun duration(durationMs: Long)
@@ -65,7 +65,7 @@ interface OpusDecoder {
 
 /** A fábrica do [AudioPlayback][chat.papo.mobile.media.AudioPlayback] no iOS. */
 class IosAudioEngineFactory(
-    private val outputs: () -> AudioOutput,
+    private val outputs: () -> PlayerOutput,
     private val decoder: OpusDecoder,
 ) : AudioEngineFactory {
     override fun create(listener: AudioEngineListener): AudioEngine = IosAudioEngine(outputs(), decoder, listener)
@@ -73,11 +73,11 @@ class IosAudioEngineFactory(
 
 /**
  * O motor de áudio do iOS. Baixa o arquivo inteiro pelo `http` do [PapoClient] da conta (cookie e renovação da sessão vêm
- * dele) e o entrega à [AudioOutput] na memória, sem passar pelo disco (regra 8). As gravações de voz em Opus que os outros
+ * dele) e o entrega à [PlayerOutput] na memória, sem passar pelo disco (regra 8). As gravações de voz em Opus que os outros
  * clientes Papo mandam (WebM, Ogg) viram WAV antes, porque o AVFoundation não abre esses contêineres.
  */
 class IosAudioEngine(
-    private val output: AudioOutput,
+    private val output: PlayerOutput,
     private val decoder: OpusDecoder,
     private val listener: AudioEngineListener,
 ) : AudioEngine {
@@ -85,7 +85,7 @@ class IosAudioEngine(
     private var job: Job? = null
     private var released = false
 
-    private val events = object : AudioOutputEvents {
+    private val events = object : PlayerOutputEvents {
         override fun playingChanged(playing: Boolean) = onMain { listener.onPlayingChanged(playing) }
 
         override fun duration(durationMs: Long) = onMain { listener.onDuration(durationMs) }

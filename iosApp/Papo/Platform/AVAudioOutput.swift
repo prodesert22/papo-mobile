@@ -2,18 +2,18 @@ import AVFoundation
 import Foundation
 import Shared
 
-/// A saída do player de áudio do app (`AudioOutput` do Kotlin): um AVPlayer que toca da memória, pela `MemoryAsset`. O
+/// A saída do player de áudio do app (`PlayerOutput` do Kotlin): um AVPlayer que toca da memória, pela `MemoryAsset`. O
 /// `IosAudioEngine` baixa o arquivo e decide o formato; aqui só se toca, se pausa e se conta o que acontece.
-final class AVAudioOutput: NSObject, AudioOutput {
+final class AVAudioOutput: NSObject, PlayerOutput {
     private var player: AVPlayer?
     private var asset: MemoryAsset?
-    private var events: AudioOutputEvents?
+    private var events: PlayerOutputEvents?
     private var speed: Float = 1
     private var statusObservation: NSKeyValueObservation?
     private var controlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
 
-    func load(data: Data, mimeType: String, fileName: String, startAtMs: Int64, speed: Float, events: AudioOutputEvents) {
+    func load(data: Data, mimeType: String, fileName: String, startAtMs: Int64, speed: Float, events: PlayerOutputEvents) {
         stop()
         self.events = events
         self.speed = speed

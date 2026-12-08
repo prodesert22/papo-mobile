@@ -61,7 +61,9 @@ final class AppModel: ObservableObject {
             network: network,
             microphone: MicrophoneRecorder(),
             voiceClipPlayers: ClipPlayers(),
-            notifications: LocalNotificationCenter()
+            notifications: LocalNotificationCenter(),
+            // Cada chamada ganha a sua ponte de WebRTC.
+            rtc: { WebRtcBridge() }
         )
         networkWatcher = NetworkWatcher(target: network)
         let lock = graph.lock

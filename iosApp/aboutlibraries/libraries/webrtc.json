@@ -1,0 +1,15 @@
+{
+  "uniqueId": "io.github.stasel:webrtc",
+  "artifactVersion": "158.0.0",
+  "name": "WebRTC",
+  "description": "O libwebrtc da Google, compilado para iOS (pacote stasel/WebRTC) e ligado ao app pelo Swift Package Manager.",
+  "website": "https://webrtc.org/",
+  "developers": [
+    {
+      "name": "The WebRTC project authors"
+    }
+  ],
+  "licenses": [
+    "BSD-3-Clause"
+  ]
+}

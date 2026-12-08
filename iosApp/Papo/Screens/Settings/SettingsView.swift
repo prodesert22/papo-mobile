@@ -48,6 +48,7 @@ private struct SettingsContent: View {
     @State private var lockProblem: String?
     @State private var confirmSignOut = false
     @State private var editingProfile = false
+    @State private var administering = false
 
     private var lock: AppLock { graph.lock }
 
@@ -104,6 +105,18 @@ private struct SettingsContent: View {
 
                 if let session = app.accounts.session(accountId: account.id) {
                     Section {
+                        if !account.sessionExpired, AdminScreens.shared.canAdminister(session: session) {
+                            Button { administering = true } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(L("admin_title")).foregroundStyle(.primary)
+                                    Text(L("admin_entry_summary")).font(.caption).foregroundStyle(Brand.muted)
+                                }
+                            }
+                            .accessibilityIdentifier("settings.admin")
+                            .sheet(isPresented: $administering) {
+                                AdminView(graph: graph, session: session) { administering = false }
+                            }
+                        }
                         NavigationLink(L("settings_account_local")) { AccountLocalView(accounts: app.accounts, account: account) }
                         NavigationLink(L("account_devices")) { DevicesView(session: session) }
                         NavigationLink(L("blocked_title")) { BlockedUsersView(session: session) }
