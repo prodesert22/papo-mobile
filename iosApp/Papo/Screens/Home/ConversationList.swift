@@ -8,12 +8,20 @@ struct ConversationList: View {
     var onOpen: ((ChatRoute) -> Void)? = nil
     /// A conversa aberta ao lado, destacada na lista.
     var current: String? = nil
+    /// Entrar num canal de voz; nil onde não há chamadas (o canal aparece sem abrir).
+    var onJoinVoice: ((String) -> Void)? = nil
     @StateObject private var model: ConversationListModel
 
-    init(session: AccountSession, current: String? = nil, onOpen: ((ChatRoute) -> Void)? = nil) {
+    init(
+        session: AccountSession,
+        current: String? = nil,
+        onOpen: ((ChatRoute) -> Void)? = nil,
+        onJoinVoice: ((String) -> Void)? = nil
+    ) {
         self.session = session
         self.current = current
         self.onOpen = onOpen
+        self.onJoinVoice = onJoinVoice
         _model = StateObject(wrappedValue: ConversationListModel(session: session))
     }
 
@@ -23,6 +31,7 @@ struct ConversationList: View {
             actions: model.actions,
             onOpen: onOpen,
             current: current,
+            onJoinVoice: onJoinVoice,
             channels: model.channels,
             dms: model.dms,
             users: model.users,
@@ -67,6 +76,7 @@ private struct ConversationListContent: View {
     let actions: ConversationListActions
     let onOpen: ((ChatRoute) -> Void)?
     let current: String?
+    let onJoinVoice: ((String) -> Void)?
     @ObservedObject var channels: FlowValue<[Channel]>
     @ObservedObject var dms: FlowValue<[Dm]>
     @ObservedObject var users: FlowValue<[String: User]>
@@ -157,9 +167,18 @@ private struct ConversationListContent: View {
     @ViewBuilder
     private func channelRow(_ channel: Channel) -> some View {
         if channel.type == ChannelType.voice {
-            // Sem chamadas no iOS por enquanto: o canal aparece, sem abrir.
-            ConversationRow(icon: "speaker.wave.2", title: channel.name, subtitle: nil, unread: false)
-                .foregroundStyle(Brand.muted)
+            if let onJoinVoice {
+                Button { onJoinVoice(channel.id) } label: {
+                    ConversationRow(icon: "speaker.wave.2", title: channel.name, subtitle: nil, unread: false)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.voice.\(channel.name)")
+            } else {
+                // Sem motor de chamadas: o canal aparece, sem abrir.
+                ConversationRow(icon: "speaker.wave.2", title: channel.name, subtitle: nil, unread: false)
+                    .foregroundStyle(Brand.muted)
+            }
         } else {
             RouteLink(route: ChatRoute(accountId: session.accountId, channelId: channel.id, title: "#\(channel.name)"), onOpen: onOpen, current: current) {
                 ConversationRow(icon: "number", title: channel.name, subtitle: channel.topic, unread: channel.unread)

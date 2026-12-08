@@ -14,6 +14,10 @@ struct PapoApp: App {
                 }
                 // A janela só existe depois do primeiro desenho: o modo do tema (claro, escuro) vale a partir daí.
                 .onAppear { ThemeRuntime.refresh() }
+                // O aviso de versão nova, com o limite de uma verificação por hora do Android.
+                .onChange(of: phase) { _, now in
+                    if now == .active { IosUpdates.shared.onForeground(graph: model.graph) }
+                }
         }
         .onChange(of: phase) { _, next in
             switch next {
@@ -65,6 +69,7 @@ final class AppModel: ObservableObject {
         lockEnabled = FlowValue(lock.lockEnabled, Kt.bool)
         secureScreen = FlowValue(lock.secureScreen, Kt.optionalBool)
         dataWasWiped = FlowValue(lock.dataWasWiped, Kt.bool)
+        IosUpdates.shared.onOpened(graph: graph)
         themeSubscription = Flows.shared.watch(flow: IosTheme.shared.spec(graph: graph)) { spec in
             MainActor.assumeIsolated {
                 if let spec = spec as? ThemeSpec { ThemeRuntime.apply(spec) }

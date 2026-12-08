@@ -37,6 +37,8 @@
     <string name="ios_notif_denied_title">Notificaciones desactivadas en el iPhone</string>
     <string name="ios_notif_open_settings">Abrir Ajustes</string>
     <string name="ios_notif_body">Esta versión no recibe push: Papo avisa de menciones, respuestas y mensajes directos mientras está abierto o poco después de pasar a segundo plano.</string>
+    <string name="ios_update_body">En el iPhone la app no se actualiza sola: abre la página de la versión e instala el archivo .ipa con tu instalador (AltStore, SideStore u otro).</string>
+    <string name="ios_update_open">Abrir la página de la versión</string>
     <string name="ios_lock_body">Usa Face ID o el código del dispositivo para abrir las conversaciones.</string>
     <string name="ios_settings_title">Ajustes</string>
     <string name="ios_settings_lock">Bloquear con Face ID</string>

@@ -124,6 +124,8 @@ private struct SettingsContent: View {
                     }
                 }
 
+                UpdateSection(graph: graph)
+
                 Section(L("settings_about")) {
                     Text(L("settings_version", graph.appVersion))
                     Text(L("settings_storage_body")).font(.footnote).foregroundStyle(Brand.muted)

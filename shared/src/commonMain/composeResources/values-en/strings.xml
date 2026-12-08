@@ -37,6 +37,8 @@
     <string name="ios_notif_denied_title">Notifications are off on the iPhone</string>
     <string name="ios_notif_open_settings">Open Settings</string>
     <string name="ios_notif_body">This version has no push: Papo tells you about mentions, replies and direct messages while it is open or shortly after it goes to the background.</string>
+    <string name="ios_update_body">On iPhone the app does not update itself: open the version's page and install the .ipa file with your installer (AltStore, SideStore or another).</string>
+    <string name="ios_update_open">Open the version's page</string>
     <string name="ios_lock_body">Use Face ID or your device passcode to open your conversations.</string>
     <string name="ios_settings_title">Settings</string>
     <string name="ios_settings_lock">Lock with Face ID</string>

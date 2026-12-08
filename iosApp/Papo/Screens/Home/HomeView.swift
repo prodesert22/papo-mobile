@@ -11,6 +11,7 @@ struct HomeView: View {
 
     @State private var path: [ChatRoute] = []
     @State private var sheet: HomeSheet?
+    @State private var showingCall = false
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -62,7 +63,20 @@ struct HomeView: View {
         .environment(\.audioPlayback, app.audio)
         .environment(\.appGraph, graph)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let audio = app.audio { AudioBar(audio: audio) }
+            VStack(spacing: 0) {
+                UpdateBanner(graph: graph)
+                if !showingCall { CallBar(calls: app.calls) { showingCall = true } }
+                if let audio = app.audio { AudioBar(audio: audio) }
+            }
+        }
+        .fullScreenCover(isPresented: $showingCall) {
+            if let controller = app.calls.current.value as? CallController,
+               let session = app.accounts.session(accountId: controller.accountId) {
+                CallView(calls: app.calls, session: session) { showingCall = false }
+            } else {
+                // A chamada terminou e foi dispensada: a tela fecha sozinha.
+                Color.clear.onAppear { showingCall = false }
+            }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -105,7 +119,11 @@ struct HomeView: View {
                 ConversationList(
                     session: session,
                     current: twoPane ? path.first?.channelId : nil,
-                    onOpen: twoPane ? { (route: ChatRoute) in path = [route] } : nil
+                    onOpen: twoPane ? { (route: ChatRoute) in path = [route] } : nil,
+                    onJoinVoice: app.calls.supported ? { (channelId: String) in
+                        app.calls.join(session: session, channelId: channelId)
+                        showingCall = true
+                    } : nil
                 )
             } else {
                 SignedOut(account: active) { sheet = .signIn(active) }
