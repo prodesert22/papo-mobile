@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import UIKit
 
 @main
 struct PapoApp: App {
@@ -16,6 +17,8 @@ struct PapoApp: App {
                 .overlay {
                     SecureCover(active: phase == .active, lockEnabled: model.lockEnabled, secureScreen: model.secureScreen)
                 }
+                // O popup de versão nova: abre com o app destravado e fora de uma chamada, conforme "Lembrar de atualizar".
+                .updatePrompt(graph: model.graph)
                 // A janela só existe depois do primeiro desenho: o modo do tema (claro, escuro) vale a partir daí.
                 .onAppear { ThemeRuntime.refresh() }
                 // O aviso de versão nova, com o limite de uma verificação por hora do Android.
@@ -100,21 +103,37 @@ final class AppModel: ObservableObject {
 }
 
 /// No lugar do FLAG_SECURE do Android. O iOS não impede capturas, mas a prévia do seletor de apps é tirada quando o app deixa de
-/// estar ativo, e ela sai coberta. A regra é a mesma do Android (`secureWindow`): a escolha da pessoa ou, sem escolha, cobrir
-/// quando o bloqueio está ligado.
+/// estar ativo, e a tela pode estar sendo gravada ou espelhada (`UIScreen.isCaptured`): nos dois casos o conteúdo sai coberto. A
+/// regra é a mesma do Android (`secureWindow`): a escolha da pessoa ou, sem escolha, cobrir quando o bloqueio está ligado.
+///
+/// A capa também sobe numa janela própria (`PrivacyCoverWindow`), porque as folhas (ajustes, perfil) ficam por cima da raiz, onde
+/// esta sobreposição não alcança. Uma captura de tela em si não se impede nem se esconde: o iOS só avisa depois que ela foi feita.
 struct SecureCover: View {
     let active: Bool
     @ObservedObject var lockEnabled: FlowValue<Bool>
     @ObservedObject var secureScreen: FlowValue<Bool?>
+    @State private var captured = false
+
+    private struct CoverState: Equatable {
+        var on: Bool
+        var recording: Bool
+    }
 
     var body: some View {
         let protect = secureScreen.value ?? lockEnabled.value
-        if !active && protect {
-            ZStack {
-                Color(uiColor: .systemBackground).ignoresSafeArea()
-                Text(verbatim: "papo")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Brand.accent)
+        let state = CoverState(on: protect && (!active || captured), recording: protect && active && captured)
+        ZStack {
+            if state.on { PrivacyCoverContent(recording: state.recording) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            captured = ScreenCaptureState.isCaptured
+        }
+        .onAppear { captured = ScreenCaptureState.isCaptured }
+        .onChange(of: state, initial: true) { _, next in
+            if next.on {
+                PrivacyCoverWindow.shared.show(recording: next.recording)
+            } else {
+                PrivacyCoverWindow.shared.hide()
             }
         }
     }

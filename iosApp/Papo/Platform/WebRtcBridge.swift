@@ -12,7 +12,7 @@ import WebRTC
 ///
 /// A tela compartilhada vem da extensão de transmissão do ReplayKit (`PapoBroadcast`), que manda os quadros pelo App Group a um
 /// `ScreenCapture`; a faixa dele sai pela mesma m-line de vídeo da câmera, uma de cada vez, como no Android. O som do aparelho
-/// não existe no iOS.
+/// não existe no iOS. A chamada também é contada ao sistema (CallKit, em `CallSystem`), por `CallAudioSession`.
 final class WebRtcBridge: NSObject, RtcBridge {
     private static let sharedQueue = DispatchQueue(label: "chat.papo.mobile.rtc")
     private let queue = WebRtcBridge.sharedQueue
@@ -44,9 +44,9 @@ final class WebRtcBridge: NSObject, RtcBridge {
     private static let startBitrate = 1_200_000
     private static let cameraBitrate = 1_800_000
     private static let cameraFps = 30
-    // A extensão manda no máximo 15 quadros por segundo e 1280 no lado maior; o teto de banda é o do Android.
+    // A extensão manda no máximo 30 quadros por segundo e 1280 no lado maior; o teto de banda e de quadros é o do Android.
     private static let screenBitrate = 2_500_000
-    private static let screenFps = 15
+    private static let screenFps = 30
 
     // MARK: Permissões
 
@@ -145,6 +145,8 @@ final class WebRtcBridge: NSObject, RtcBridge {
     func setMicrophoneEnabled(enabled: Bool) {
         queue.async { [self] in
             micTrack?.isEnabled = enabled
+            // O sistema (CallKit) mostra o mesmo estado de silêncio, e quem silencia por ele vê o app acompanhar.
+            if !closed { CallSystem.shared.muted(!enabled) }
         }
     }
 
@@ -489,7 +491,10 @@ private final class PeerObserver: NSObject, RTCPeerConnectionDelegate {
 
     /// `RTCPeerConnectionState` em número: 0 novo, 1 conectando, 2 conectado, 3 desconectado, 4 falhou, 5 fechado.
     func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCPeerConnectionState) {
-        current?.connectionState(state: Int32(newState.rawValue))
+        guard let events = current else { return }
+        events.connectionState(state: Int32(newState.rawValue))
+        // O sistema passa a contar o tempo da ligação a partir daqui.
+        if newState == .connected { CallSystem.shared.connected() }
     }
 
     func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}

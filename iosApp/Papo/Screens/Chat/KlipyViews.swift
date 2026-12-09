@@ -5,6 +5,8 @@ import SwiftUI
 /// O seletor do botão de emoji: a aba de emojis e, com uma chave da KLIPY, as de GIFs e figurinhas, como a gaveta do
 /// Android. Um GIF ou uma figurinha sai sozinho como o link da KLIPY, que o servidor transforma no cartão do GIF.
 struct ExpressionPicker: View {
+    /// A conta: com ela o seletor traz os favoritos, os ocultos e os usados recentemente dela.
+    var session: AccountSession?
     let emojiNames: [String: String]
     @ObservedObject var emojis: EmojiImages
     let canSendLinks: Bool
@@ -29,7 +31,7 @@ struct ExpressionPicker: View {
                 .accessibilityIdentifier("picker.tabs")
             }
             if tab == 0 || !klipy {
-                EmojiPicker(emojiNames: emojiNames, emojis: emojis, onPick: onEmoji, onClose: onClose)
+                EmojiPicker(session: session, emojiNames: emojiNames, emojis: emojis, onPick: onEmoji, onClose: onClose)
             } else if let graph {
                 KlipyGrid(graph: graph, kind: tab == 1 ? KlipyKind.gifs : KlipyKind.stickers, onPick: onLink, onClose: onClose)
                     .id(tab)

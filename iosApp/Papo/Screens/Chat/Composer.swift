@@ -21,6 +21,8 @@ struct Composer: View {
     @State private var choosingFiles = false
     @State private var writingEmbed = false
     @State private var takingPhoto = false
+    /// O que impediu o vídeo da câmera de entrar no compositor; o toque o dispensa.
+    @State private var cameraNotice: String?
 
     private var vm: ChatViewModel { screen.viewModel }
 
@@ -56,14 +58,20 @@ struct Composer: View {
                     .foregroundStyle(Brand.error)
                     .onTapGesture { vm.dismissAttachProblem() }
             }
+            if let notice = cameraNotice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(Brand.error)
+                    .onTapGesture { cameraNotice = nil }
+            }
             if !state.files.isEmpty {
-                files
+                AttachmentTray(vm: vm, state: state)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if canAttach && state.editing == nil {
                     Menu {
                         if CameraPicker.available {
-                            Button { takingPhoto = true } label: { Label(L("attach_camera"), systemImage: "camera") }
+                            Button { cameraNotice = nil; takingPhoto = true } label: { Label(L("attach_camera"), systemImage: "camera") }
                         }
                         Button { choosingPhotos = true } label: { Label(L("attach_photo_video"), systemImage: "photo") }
                         Button { choosingFiles = true } label: { Label(L("attach_file"), systemImage: "doc") }
@@ -83,7 +91,8 @@ struct Composer: View {
                     },
                     onSelection: { screen.selected($0) },
                     onSubmit: { if canSend { send() } },
-                    onPasteImages: canAttach && state.editing == nil ? addPasted : nil
+                    onPasteImages: canAttach && state.editing == nil ? addPasted : nil,
+                    highlights: mentionRanges
                 )
                 .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 18))
                 Button { choosingEmoji = true } label: {
@@ -123,6 +132,7 @@ struct Composer: View {
         }
         .sheet(isPresented: $choosingEmoji) {
             ExpressionPicker(
+                session: screen.session,
                 emojiNames: emojiNames,
                 emojis: screen.emojiImages,
                 canSendLinks: state.editing == nil,
@@ -142,12 +152,21 @@ struct Composer: View {
                 vm.addFiles(picked: [OutgoingFiles.shared.fromData(data: jpeg, name: "foto-camera.jpg", mimeType: "image/jpeg")])
             }, onVideo: { movie in
                 takingPhoto = false
-                vm.addFiles(picked: [IosOutgoingVideos.shared.video(
-                    data: movie,
-                    name: "video-camera.mov",
-                    mimeType: "video/quicktime",
-                    transcoder: Transcoders.shared
-                )])
+                Task {
+                    // A cópia para a memória do código comum, fora da thread principal: o vídeo pode ter 100 MB.
+                    let file = await Task.detached(priority: .userInitiated) {
+                        IosOutgoingVideos.shared.video(
+                            data: movie,
+                            name: "video-camera.mov",
+                            mimeType: "video/quicktime",
+                            transcoder: Transcoders.shared
+                        )
+                    }.value
+                    vm.addFiles(picked: [file])
+                }
+            }, onProblem: { problem in
+                takingPhoto = false
+                cameraNotice = cameraProblemText(problem)
             }, onCancel: { takingPhoto = false })
             .ignoresSafeArea()
         }
@@ -156,108 +175,6 @@ struct Composer: View {
         }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { addFiles(urls) }
-        }
-    }
-
-    /// Os anexos escolhidos, cada um com a marca de spoiler e o botão de tirar.
-    private var files: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            compressAll
-            fileChips
-        }
-    }
-
-    /// "Comprimir todos" quando mais de um vídeo pode diminuir, como no Android: o tamanho vale para cada vídeo.
-    @ViewBuilder
-    private var compressAll: some View {
-        let videos = state.files.filter { IosOutgoingVideos.shared.compressible(file: $0) && !IosOutgoingVideos.shared.compressed(file: $0) }
-        if videos.count > 1 {
-            Menu {
-                Section(L("attach_compress_all_title")) {
-                    ForEach(IosOutgoingVideos.shared.targets(), id: \.self) { target in
-                        Button(L("attach_compress_option", Int(IosOutgoingVideos.shared.megabytes(target: target)))) {
-                            vm.compressVideos(files: videos, target: target)
-                        }
-                    }
-                }
-                Text(L("attach_compress_all_note"))
-            } label: {
-                Label(L("attach_compress_all"), systemImage: "arrow.down.right.and.arrow.up.left").font(.footnote)
-            }
-        }
-    }
-
-    /// O estado da compressão de um vídeo, ou o menu para comprimir ou voltar ao original.
-    @ViewBuilder
-    private func compression(_ file: OutgoingFile) -> some View {
-        if IosOutgoingVideos.shared.compressible(file: file) {
-            let progress = Int(IosOutgoingVideos.shared.progress(state: state, file: file))
-            if progress >= 0 || progress == -2 {
-                HStack(spacing: 4) {
-                    Text(progress == -2 ? L("attach_compress_waiting") : L("attach_compress_running", progress))
-                        .font(.caption2)
-                        .monospacedDigit()
-                    Button { vm.cancelCompression(file: file) } label: { Image(systemName: "stop.circle") }
-                        .accessibilityLabel(L("attach_compress_cancel"))
-                }
-            } else {
-                if let key = IosOutgoingVideos.shared.failureKey(state: state, file: file) {
-                    Text(L(key)).font(.caption2).foregroundStyle(Brand.error)
-                }
-                Menu {
-                    if IosOutgoingVideos.shared.compressed(file: file) {
-                        Button(L("attach_compress_restore", sizeText(IosOutgoingVideos.shared.originalSize(file: file)))) {
-                            vm.restoreOriginal(file: file)
-                        }
-                    }
-                    Section(L("attach_compress_title")) {
-                        ForEach(IosOutgoingVideos.shared.targets(), id: \.self) { target in
-                            let mb = Int(IosOutgoingVideos.shared.megabytes(target: target))
-                            if IosOutgoingVideos.shared.shrinks(file: file, target: target) {
-                                Button(L("attach_compress_option", mb)) { vm.compressVideos(files: [file], target: target) }
-                            } else {
-                                Text("\(L("attach_compress_option", mb)) · \(L("attach_compress_smaller"))")
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left.circle")
-                }
-                .accessibilityLabel(L("attach_compress"))
-            }
-        }
-    }
-
-    private func sizeText(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
-    private var fileChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                ForEach(Array(state.files.enumerated()), id: \.offset) { _, file in
-                    let spoiler = state.spoilerFiles.contains(file)
-                    HStack(spacing: 6) {
-                        Image(systemName: "paperclip")
-                        Text(file.name).lineLimit(1)
-                        LocationNotice(file: file)
-                        compression(file)
-                        if spoiler {
-                            Text(L("attach_spoiler_badge")).font(.caption2.weight(.semibold)).foregroundStyle(Brand.accent)
-                        }
-                        Button { vm.toggleSpoiler(file: file) } label: {
-                            Image(systemName: spoiler ? "eye.slash.fill" : "eye.slash")
-                        }
-                        .accessibilityLabel(spoiler ? L("attach_spoiler_unmark") : L("attach_spoiler_mark"))
-                        Button { vm.removeFile(file: file) } label: { Image(systemName: "xmark.circle.fill") }
-                            .accessibilityLabel(L("ios_attach_remove"))
-                    }
-                    .font(.footnote)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Brand.surfaceVariant, in: Capsule())
-                }
-            }
         }
     }
 
@@ -296,6 +213,19 @@ struct Composer: View {
         }
     }
 
+    /// Os trechos do rascunho que viram menção no envio (as pessoas e o `@everyone` de quem pode usá-lo), pintados no campo.
+    private var mentionRanges: [NSRange] {
+        ComposerMentions.shared.ranges(session: screen.session, viewModel: vm, text: screen.draft, everyoneAllowed: everyoneAllowed)
+            .map { NSRange(location: Int($0.start), length: Int($0.end - $0.start)) }
+    }
+
+    private func cameraProblemText(_ problem: CameraPickerProblem) -> String {
+        switch problem {
+        case .tooLarge: return L("attach_problem_file_too_large", "video-camera.mov", "\(OutgoingRulesKt.MAX_ATTACHMENT_MB)")
+        case .failed: return L("ios_camera_video_failed")
+        }
+    }
+
     private func problemText(_ problem: AttachmentProblem) -> String {
         switch problem {
         case let large as AttachmentProblemFileTooLarge:
@@ -310,10 +240,16 @@ struct Composer: View {
     // MARK: - Arquivos escolhidos
 
     private func addPasted(_ pasted: [(Data, UTType)]) {
-        let files = pasted.enumerated().map { index, item in
-            PickedFile.outgoing(data: item.0, type: item.1, index: index + 1)
+        Task {
+            var files: [OutgoingFile] = []
+            for (index, item) in pasted.enumerated() {
+                // A foto girada é redesenhada em pé: fora da thread principal.
+                files.append(await Task.detached(priority: .userInitiated) {
+                    PickedFile.outgoing(data: item.0, type: item.1, index: index + 1)
+                }.value)
+            }
+            if !files.isEmpty { vm.addFiles(picked: files) }
         }
-        if !files.isEmpty { vm.addFiles(picked: files) }
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
@@ -321,7 +257,11 @@ struct Composer: View {
         for (index, item) in items.enumerated() {
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             let type = item.supportedContentTypes.first ?? .data
-            files.append(PickedFile.outgoing(data: data, type: type, index: index + 1))
+            let number = index + 1
+            // A foto HEIC vira JPEG e a girada fica em pé: o redesenho roda fora da thread principal.
+            files.append(await Task.detached(priority: .userInitiated) {
+                PickedFile.outgoing(data: data, type: type, index: number)
+            }.value)
         }
         if !files.isEmpty { vm.addFiles(picked: files) }
     }
@@ -333,6 +273,11 @@ struct Composer: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else { continue }
             let type = UTType(filenameExtension: url.pathExtension) ?? .data
+            if let fixed = UprightPhoto.upright(data, type: type) {
+                let base = url.deletingPathExtension().lastPathComponent
+                files.append(OutgoingFiles.shared.fromData(data: fixed, name: (base.isEmpty ? "foto" : base) + ".jpg", mimeType: "image/jpeg"))
+                continue
+            }
             files.append(OutgoingFiles.shared.fromData(
                 data: data,
                 name: url.lastPathComponent,
@@ -344,10 +289,11 @@ struct Composer: View {
 }
 
 enum PickedFile {
-    /// Uma foto ou um vídeo da galeria. A foto HEIC do iPhone vira JPEG, o formato que todos os clientes Papo mostram; ao ser
-    /// redesenhada ela também deixa para trás os metadados, a localização incluída.
+    /// Uma foto ou um vídeo da galeria. A foto HEIC do iPhone vira JPEG, o formato que todos os clientes Papo mostram, e o JPEG que
+    /// o EXIF manda girar também é regravado em pé (`UprightPhoto`): o servidor gera a miniatura sem olhar a orientação. A foto
+    /// redesenhada deixa para trás os metadados, a localização incluída.
     static func outgoing(data: Data, type: UTType, index: Int) -> OutgoingFile {
-        if type.conforms(to: .heic) || type.conforms(to: .heif), let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.9) {
+        if let jpeg = UprightPhoto.upright(data, type: type) {
             return OutgoingFiles.shared.fromData(data: jpeg, name: "foto-\(index).jpg", mimeType: "image/jpeg")
         }
         let ext = type.preferredFilenameExtension ?? "bin"
@@ -393,7 +339,7 @@ private struct MicButton: View {
 }
 
 /// As sugestões no cursor: pessoas (com o `@everyone` na frente, quando cabe) ou emojis.
-private struct SuggestionList: View {
+struct SuggestionList: View {
     let session: AccountSession
     let suggestions: ComposerSuggestions
     @ObservedObject var emojis: EmojiImages
@@ -442,8 +388,12 @@ private struct SuggestionList: View {
                     ForEach(suggestions.users, id: \.id) { user in
                         Button { onUser(user) } label: {
                             HStack(spacing: 8) {
+                                // O status de quem vai ser marcado, como na lista de membros; offline aparece cinza.
                                 Avatar(session: session, user: user, name: user.displayName, size: 28)
-                                    .overlay(alignment: .bottomTrailing) { PresenceDot(session: session, userId: user.id) }
+                                    .overlay(alignment: .bottomTrailing) {
+                                        PresenceDot(session: session, userId: user.id, size: 11, showOffline: true)
+                                            .offset(x: 2, y: 2)
+                                    }
                                 Text(user.displayName).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 Text("@\(user.username)").font(.caption).foregroundStyle(Brand.muted).lineLimit(1)
                                 Spacer()
@@ -517,27 +467,57 @@ private struct FormatBar: View {
     }
 }
 
-/// O ponto de presença no canto do avatar: verde conectado, amarelo ausente, vermelho não perturbe; nada desconectado.
+/// Como o ponto de presença se mostra: as quatro situações que o servidor manda (`online`, `away`, `busy` e `offline`).
+/// Qualquer outro valor, ou a falta dele, vale como offline, como no Android.
+enum PresenceLook: Equatable {
+    case online, away, busy, offline
+
+    init(status: String?) {
+        switch status ?? "" {
+        case "online": self = .online
+        case "away": self = .away
+        case "busy": self = .busy
+        default: self = .offline
+        }
+    }
+}
+
+/// O ponto de presença no canto do avatar, o mesmo do Android: disponível na cor de online do tema (verde-água), ausente na de
+/// destaque, ocupado na de erro. Offline não tem ponto, a não ser com [showOffline], que o desenha cinza. [size] inclui o anel da
+/// cor de [ring], que o separa do avatar.
 struct PresenceDot: View {
     let session: AccountSession
     let userId: String
-    var size: CGFloat = 10
+    var size: CGFloat = 13
+    var showOffline = false
+    var ring: Color = Brand.background
 
     var body: some View {
-        if let status = ChatAssist.shared.status(session: session, userId: userId), status != "offline" {
+        let look = PresenceLook(status: ChatAssist.shared.status(session: session, userId: userId))
+        if let color = Self.color(look, showOffline: showOffline) {
             Circle()
-                .fill(Self.color(status))
+                .fill(ring)
                 .frame(width: size, height: size)
-                .overlay(Circle().stroke(Brand.background, lineWidth: 2))
+                .overlay(Circle().fill(color).padding(2))
                 .accessibilityHidden(true)
         }
     }
 
-    static func color(_ status: String) -> Color {
-        switch status {
-        case "idle": return .yellow
-        case "dnd": return .red
-        default: return .green
+    /// O verde-água de "online" do Android (`PapoColors.online`, o mesmo nos dois temas).
+    static let onlineColor = Color(uiColor: UIColor(rgb: 0x5CC8BE))
+
+    /// O cinza do contorno do tema (`outline`): mais escuro no tema escuro.
+    static let offlineColor = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(rgb: 0x4B6368) : UIColor(rgb: 0x7A9094)
+    })
+
+    /// A cor do ponto de [look], ou nil quando não há ponto.
+    static func color(_ look: PresenceLook, showOffline: Bool = false) -> Color? {
+        switch look {
+        case .online: return onlineColor
+        case .away: return Brand.accent
+        case .busy: return Brand.error
+        case .offline: return showOffline ? offlineColor : nil
         }
     }
 }

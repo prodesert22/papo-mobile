@@ -9,15 +9,22 @@ import chat.papo.mobile.data.db.DatabaseFactory
 import co.touchlab.sqliter.DatabaseConnection
 import co.touchlab.sqliter.DatabaseFileContext
 import co.touchlab.sqliter.withStatement
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 
 /**
  * Bancos SQLCipher em `Application Support/databases`. O app liga o SQLCipher no lugar do sqlite do sistema (o framework é
  * compilado com `linkSqlite = false`); o driver nativo do SQLDelight fala com quem estiver ligado.
+ *
+ * A pasta fica fora dos backups do iCloud e do iTunes, como o Android (`allowBackup=false`): o marcador de uma pasta vale para o
+ * que há dentro dela, e os bancos são cifrados por uma chave que também não sai do aparelho (Keychain `ThisDeviceOnly`).
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosDatabaseFactory(
@@ -26,6 +33,7 @@ class IosDatabaseFactory(
 ) : DatabaseFactory {
     init {
         NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
+        excludeFromBackup(directory)
     }
 
     override fun open(name: String, key: ByteArray, schema: SqlSchema<QueryResult.Value<Unit>>): SqlDriver {
@@ -69,6 +77,20 @@ class IosDatabaseFactory(
 
     companion object {
         private val SIDE_FILES = listOf("-journal", "-wal", "-shm")
+
+        /** Marca [path] (um arquivo ou uma pasta) para ficar fora dos backups; devolve se o sistema aceitou. */
+        @OptIn(BetaInteropApi::class)
+        fun excludeFromBackup(path: String): Boolean {
+            val key = NSURLIsExcludedFromBackupKey ?: return false
+            return NSURL.fileURLWithPath(path).setResourceValue(NSNumber(bool = true), forKey = key, error = null)
+        }
+
+        /** [path] está marcado para ficar fora dos backups. */
+        fun isExcludedFromBackup(path: String): Boolean {
+            val key = NSURLIsExcludedFromBackupKey ?: return false
+            val values = NSURL.fileURLWithPath(path).resourceValuesForKeys(listOf(key), error = null)
+            return (values?.get(key) as? NSNumber)?.boolValue == true
+        }
 
         fun defaultDirectory(): String {
             val base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String

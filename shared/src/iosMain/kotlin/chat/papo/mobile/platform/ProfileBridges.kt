@@ -42,6 +42,19 @@ object ProfileScreens {
     fun memberSince(profile: UserProfile): String? = profile.memberSince?.formatDate()
 }
 
+/** O banner do perfil para o Swift, pelo cache cifrado da conta como no Android (`rememberMediaLoad`): nada aqui lança. */
+object IosProfileMedia {
+    /** A imagem do banner de referência [sha] (`GET /media/{sha}`), ou nula se não existe ou não veio. */
+    @Throws(CancellationException::class)
+    suspend fun banner(session: AccountSession, sha: String): NSData? = try {
+        session.media.get("media/$sha") { session.api.media(sha) }?.toNSData()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 /** O catálogo de emojis Unicode que o app traz, para o seletor; null se não pôde ser lido (nada lança para o Swift). */
 object IosEmoji {
     @Throws(CancellationException::class)

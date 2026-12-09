@@ -1,4 +1,5 @@
 import Foundation
+import Shared
 import SwiftUI
 
 /// As licenças de terceiros: as bibliotecas que o build listou (o JSON do AboutLibraries que o `:shared:exportLibraryDefinitions`
@@ -127,5 +128,46 @@ struct LicenseCatalog {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let licenses = rawLicenses.mapValues { License(name: $0["name"] as? String ?? "", content: $0["content"] as? String) }
         return LicenseCatalog(libraries: libraries, licenses: licenses)
+    }
+}
+
+/// O texto da licença do app (a GNU AGPL v3.0, o arquivo `LICENSE` da raiz do repositório, que o build põe no pacote como
+/// `LICENSE.txt`), rolável e selecionável, como a folha "Ler a licença" do Android. O texto é lido ao abrir e só existe enquanto a
+/// tela está aberta.
+struct LicenseTextView: View {
+    @State private var text: String?
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if let text {
+                    Text(verbatim: text).font(.footnote).textSelection(.enabled)
+                } else if failed {
+                    Text(L("about_license_failed")).foregroundStyle(Brand.error)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(L("about_license_title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // Cada parágrafo numa linha só, para a tela estreita refluir (o `readableLicense` do Android).
+            if let loaded = Self.bundled() {
+                text = AboutInfoKt.readableLicense(license: loaded)
+            } else {
+                failed = true
+            }
+        }
+    }
+
+    /// O `LICENSE.txt` do pacote do app; nil se não está lá ou não se lê.
+    static func bundled() -> String? {
+        guard let url = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

@@ -46,7 +46,7 @@ struct SearchView: View {
                     Button {
                         onOpen(hit.channelId, conversationTitle(hit), SearchScreens.shared.target(hit: hit))
                     } label: {
-                        HitRow(session: session, hit: hit, users: model.users.value)
+                        HitRow(session: session, hit: hit, users: model.users.value, emojiNames: model.emojiNames.value, emojis: model.emojis)
                     }
                     .buttonStyle(.plain)
                 }
@@ -184,6 +184,8 @@ private struct HitRow: View {
     let session: AccountSession
     let hit: SearchHit
     let users: [String: User]
+    let emojiNames: [String: String]
+    let emojis: EmojiImages
 
     var body: some View {
         let name = hit.externalAuthor?.name ?? hit.authorId.flatMap { users[$0]?.displayName } ?? hit.authorUsername ?? L("chat_unknown_user")
@@ -194,7 +196,13 @@ private struct HitRow: View {
                     Text(name).font(.subheadline.weight(.semibold))
                     Text("#\(hit.channelName)").font(.caption).foregroundStyle(Brand.muted)
                 }
-                Text(hit.content.isEmpty ? L("search_no_text") : hit.content).font(.subheadline).lineLimit(4)
+                // Conteúdo remoto como prévia, como no Android: spoiler coberto, menção com o nome e emoji do servidor como imagem.
+                if hit.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(L("search_no_text")).font(.subheadline).italic().foregroundStyle(Brand.muted)
+                } else {
+                    PreviewLine(content: hit.content, users: users, emojiNames: emojiNames, emojis: emojis, lineLimit: 6)
+                        .font(.subheadline)
+                }
                 Text(SearchScreens.shared.hitTime(hit: hit)).font(.caption2).foregroundStyle(Brand.muted)
             }
         }
@@ -307,15 +315,24 @@ final class SearchModel: ObservableObject {
     let handle: SearchHandle
     let state: FlowValue<SearchUiState?>
     let users: FlowValue<[String: User]>
+    /// Os emojis do servidor para as prévias: os nomes e as imagens, que este modelo carrega e larga com a tela.
+    let emojiNames: FlowValue<[String: String]>
+    let emojis: EmojiImages
     private var watching: [AnyCancellable] = []
 
     init(session: AccountSession) {
         handle = SearchScreens.shared.search(session: session, channelId: nil)
         state = FlowValue(handle.viewModel.state) { $0 as? SearchUiState }
         users = FlowValue(session.chat.users) { Kt.map($0) }
+        emojiNames = FlowValue(session.emojis.state) { (value: Any?) -> [String: String] in
+            guard let emojis = value as? ServerEmojis else { return [:] }
+            return emojis.idByName
+        }
+        emojis = EmojiImages(session: session)
         watching = [
             state.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
             users.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+            emojiNames.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
         ]
     }
 
@@ -370,7 +387,14 @@ struct InboxView: View {
                             onOpen(channelId, title, target)
                         }
                     } label: {
-                        InboxRow(session: session, item: item, users: model.users.value, opening: screen?.opening == item.id)
+                        InboxRow(
+                            session: session,
+                            item: item,
+                            users: model.users.value,
+                            emojiNames: model.emojiNames.value,
+                            emojis: model.emojis,
+                            opening: screen?.opening == item.id
+                        )
                     }
                     .buttonStyle(.plain)
                 }
@@ -407,6 +431,8 @@ private struct InboxRow: View {
     let session: AccountSession
     let item: NotificationItem
     let users: [String: User]
+    let emojiNames: [String: String]
+    let emojis: EmojiImages
     let opening: Bool
 
     var body: some View {
@@ -415,21 +441,42 @@ private struct InboxRow: View {
             Avatar(session: session, user: item.authorId.flatMap { users[$0] }, name: name, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(name).font(.subheadline.weight(item.read ? .regular : .semibold))
-                    Text(SearchScreens.shared.conversationName(session: session, channelId: item.channelId) ?? L("inbox_conversation_unknown"))
-                        .font(.caption)
-                        .foregroundStyle(Brand.muted)
+                    Text(name).font(.subheadline.weight(item.read ? .regular : .semibold)).lineLimit(1)
                     Spacer()
+                    Text(SearchScreens.shared.itemTime(item: item)).font(.caption2).foregroundStyle(Brand.muted).lineLimit(1)
                     if opening { ProgressView().controlSize(.small) }
                     if !item.read { Circle().fill(Brand.accent).frame(width: 8, height: 8) }
                 }
-                Text(item.content).font(.subheadline).lineLimit(3)
-                Text(SearchScreens.shared.itemTime(item: item)).font(.caption2).foregroundStyle(Brand.muted)
+                // Onde e por quê, como no Android: "#canal · Menção"; numa conversa direta só o motivo (a pessoa já é o nome).
+                Text(whereText).font(.caption).foregroundStyle(Brand.muted).lineLimit(1)
+                if !item.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    PreviewLine(content: item.content, users: users, emojiNames: emojiNames, emojis: emojis, lineLimit: 2)
+                        .font(.subheadline)
+                        .foregroundStyle(item.read ? Brand.muted : Color.primary)
+                }
             }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(item.read ? "" : L("inbox_row_unread"))
+    }
+
+    /// O motivo da linha (o servidor não o diz; o app o deduz do conteúdo, como o Android) e, fora das diretas, a conversa.
+    private var whereText: String {
+        let kind = SearchScreens.shared.reason(session: session, item: item)
+        let reason = Self.reasonText(kind)
+        if kind == TriggerKind.dm { return reason }
+        let place = SearchScreens.shared.conversationName(session: session, channelId: item.channelId) ?? L("inbox_conversation_unknown")
+        return "\(place) · \(reason)"
+    }
+
+    static func reasonText(_ kind: TriggerKind) -> String {
+        switch kind {
+        case TriggerKind.mention: return L("inbox_reason_mention")
+        case TriggerKind.reply: return L("inbox_reason_reply")
+        case TriggerKind.everyone: return L("inbox_reason_everyone")
+        default: return L("inbox_reason_dm")
+        }
     }
 }
 
@@ -439,6 +486,9 @@ final class InboxModel: ObservableObject {
     let inbox: FlowValue<InboxState?>
     let screen: FlowValue<InboxScreenState?>
     let users: FlowValue<[String: User]>
+    /// Os emojis do servidor para as prévias: os nomes e as imagens, que este modelo carrega e larga com a tela.
+    let emojiNames: FlowValue<[String: String]>
+    let emojis: EmojiImages
     private var watching: [AnyCancellable] = []
 
     init(session: AccountSession) {
@@ -446,10 +496,16 @@ final class InboxModel: ObservableObject {
         inbox = FlowValue(SearchScreens.shared.inboxState(session: session)) { $0 as? InboxState }
         screen = FlowValue(handle.viewModel.state) { $0 as? InboxScreenState }
         users = FlowValue(session.chat.users) { Kt.map($0) }
+        emojiNames = FlowValue(session.emojis.state) { (value: Any?) -> [String: String] in
+            guard let emojis = value as? ServerEmojis else { return [:] }
+            return emojis.idByName
+        }
+        emojis = EmojiImages(session: session)
         watching = [
             inbox.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
             screen.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
             users.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+            emojiNames.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
         ]
     }
 

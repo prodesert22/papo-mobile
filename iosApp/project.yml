@@ -73,6 +73,23 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           python3 -I "$SRCROOT/../tools/ios_strings.py" "$SRCROOT/../shared/src/commonMain/composeResources" "$SRCROOT/build/generated/strings"
+      - name: Bundle the license and the update notes
+        basedOnDependencyAnalysis: false
+        script: |
+          # O texto da licença do app (a AGPL-3.0, o LICENSE da raiz) que "Ler a licença" mostra, e as notas curtas da versão
+          # compilada, que "Atualizações" mostra sem rede: as da versão final ou, num beta, as que ainda não saíram, como o
+          # BundleUpdateNotes do Android. Sem o arquivo, ou com ele vazio, o app diz que a versão não tem notas.
+          bundle="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          mkdir -p "$bundle"
+          cp "$SRCROOT/../LICENSE" "$bundle/LICENSE.txt"
+          rm -f "$bundle/update-notes.json"
+          case "$MARKETING_VERSION" in
+            *-beta.*) notes="Unreleased.json" ;;
+            *) notes="v$MARKETING_VERSION.json" ;;
+          esac
+          if [ -s "$SRCROOT/../update-notes/$notes" ]; then
+            cp "$SRCROOT/../update-notes/$notes" "$bundle/update-notes.json"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.papo.mobile

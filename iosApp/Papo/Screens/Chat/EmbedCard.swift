@@ -3,13 +3,20 @@ import SwiftUI
 
 /// O cartão de um link, como o `EmbedCard` do Android: a barra na cor do embed, site, autor, título com link, descrição,
 /// campos, imagem e rodapé. Tudo é texto (regra 6) e só `http`/`https` vira link. A imagem é a que o servidor serve, pelo
-/// cache cifrado, e segue o download automático de links; o GIF de um serviço de GIFs aparece só como a animação.
+/// cache cifrado, e segue o download automático de links; o GIF de um serviço de GIFs aparece só como a animação. Tocar na
+/// imagem a abre no visualizador (`onImage`); o vídeo que o servidor serve pelo relay toca na própria caixa e abre em tela cheia
+/// (`onMedia`); o do YouTube tem o player dele.
 struct EmbedCard: View {
     let session: AccountSession
+    let messageId: String
     let embed: EmbedDto
+    let onImage: (ViewedImage) -> Void
+    let onMedia: (ViewedMedia) -> Void
 
     @Environment(\.appGraph) private var graph
     @Environment(\.openURL) private var openURL
+    @Environment(\.chatTransfers) private var transfers
+    @StateObject private var inline = InlineFetch()
     @State private var image: UIImage?
     @State private var authorIcon: UIImage?
     @State private var waiting = false
@@ -60,7 +67,8 @@ struct EmbedCard: View {
                         .frame(maxWidth: 300)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityLabel(L("embed_youtube_player"))
-                } else if IosEmbeds.shared.hasImage(embed: embed) || IosYouTube.shared.videoId(embed: embed) != nil {
+                } else if IosEmbeds.shared.hasImage(embed: embed) || IosYouTube.shared.videoId(embed: embed) != nil
+                            || IosVideo.shared.embed(session: session, embed: embed) != nil {
                     media
                 }
                 if let youTube = IosEmbeds.shared.youTubeWatchUrl(embed: embed), let url = URL(string: youTube) {
@@ -105,10 +113,33 @@ struct EmbedCard: View {
         }
     }
 
-    /// A imagem: um quadro com a proporção do servidor, com "toque para baixar" fora da rede do download automático.
+    /// A imagem: um quadro com a proporção do servidor, com "toque para baixar" fora da rede do download automático (o toque
+    /// baixa com o anel de andamento e o cancelar). Com vídeo do relay, o quadro é o do player.
+    @ViewBuilder
     private var media: some View {
         let aspect = CGFloat(IosEmbeds.shared.aspect(embed: embed))
-        return ZStack {
+        // O GIF de um serviço de GIFs é só a imagem animada, mesmo que o embed traga um vídeo (como no Android).
+        if !IosEmbeds.shared.isGif(embed: embed), IosYouTube.shared.videoId(embed: embed) == nil,
+           let video = IosVideo.shared.embed(session: session, embed: embed) {
+            InlineVideo(
+                session: session,
+                messageId: messageId,
+                embed: embed,
+                source: video,
+                externalCover: image,
+                aspect: aspect > 0 ? aspect : 16.0 / 9.0,
+                maxWidth: 300,
+                onFullScreen: onMedia
+            )
+            // A imagem do embed é a capa do vídeo; sem imagem não há o que pedir.
+            .task(id: embed.id) { if IosEmbeds.shared.hasImage(embed: embed) { await autoLoad() } }
+        } else {
+            imageFrame(aspect: aspect)
+        }
+    }
+
+    private func imageFrame(aspect: CGFloat) -> some View {
+        ZStack {
             RoundedRectangle(cornerRadius: 6).fill(Brand.background.opacity(0.5))
             if let image {
                 if image.images != nil {
@@ -116,6 +147,8 @@ struct EmbedCard: View {
                 } else {
                     Image(uiImage: image).resizable().scaledToFill()
                 }
+            } else if inline.active {
+                ProgressRing(fraction: nil, onCancel: cancelFetch)
             } else if waiting {
                 VStack(spacing: 4) {
                     Image(systemName: "arrow.down.circle").font(.title3)
@@ -140,23 +173,29 @@ struct EmbedCard: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if waiting {
-                waiting = false
-                Task { await load() }
+                fetch()
             } else if IosYouTube.shared.videoId(embed: embed) != nil {
                 playingYouTube = true
+            } else if image != nil && IosEmbeds.shared.hasViewableImage(session: session, embed: embed) {
+                onImage(ViewedImage.embed(embed))
             } else if let link = IosEmbeds.shared.safeLink(url: embed.url), let url = URL(string: link) {
                 openURL(url)
             }
         }
         .accessibilityLabel(embed.title ?? embed.siteName ?? L("embed_image_open"))
-        .task(id: embed.id) {
-            guard image == nil, !waiting else { return }
-            if let graph, !((try? await IosEmbeds.shared.mayLoad(graph: graph, session: session, embed: embed))?.boolValue ?? false) {
-                waiting = true
-                return
-            }
-            await load()
+        .accessibilityAddTraits(.isButton)
+        .task(id: embed.id) { await autoLoad() }
+        .onDisappear { inline.cancel() }
+    }
+
+    /// A imagem que o download automático permite (ou que já está no aparelho); senão fica esperando o toque.
+    private func autoLoad() async {
+        guard image == nil, !waiting, !inline.active else { return }
+        if let graph, !((try? await IosEmbeds.shared.mayLoad(graph: graph, session: session, embed: embed))?.boolValue ?? false) {
+            waiting = true
+            return
         }
+        await load()
     }
 
     private func load() async {
@@ -166,6 +205,27 @@ struct EmbedCard: View {
         } else {
             failed = true
         }
+    }
+
+    /// O toque na imagem que esperava: o anel mostra que ela vem, e o X cancela (o que chegar depois é ignorado).
+    private func fetch() {
+        waiting = false
+        failed = false
+        guard let transfers else {
+            Task { await load() }
+            return
+        }
+        let target = embed
+        inline.start({ _, onDone in
+            transfers.fetcher.embedImage(embed: target, onDone: onDone)
+        }, done: { data in
+            if let data, let decoded = AnimatedImages.decode(data) { image = decoded } else { failed = true }
+        })
+    }
+
+    private func cancelFetch() {
+        inline.cancel()
+        waiting = true
     }
 
     private var accent: Color {

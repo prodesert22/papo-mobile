@@ -33,7 +33,7 @@
     <string name="ios_viewer_saved">Guardado en Fotos</string>
     <string name="ios_attach_remove">Quitar adjunto</string>
     <string name="ios_settings_cover">Ocultar las conversaciones en el selector de apps</string>
-    <string name="ios_settings_cover_body">El iPhone no deja que una app impida las capturas de pantalla. Con esta opción, la vista previa de Papo en el selector de apps solo muestra el nombre de la app.</string>
+    <string name="ios_settings_cover_body">iOS no deja que una app impida las capturas de pantalla. Con esta opción, la vista previa de Papo en el selector de apps solo muestra el nombre de la app.</string>
     <string name="ios_notif_denied_title">Notificaciones desactivadas en el iPhone</string>
     <string name="ios_notif_open_settings">Abrir Ajustes</string>
     <string name="ios_notif_body">Esta versión no recibe push: Papo avisa de menciones, respuestas y mensajes directos mientras está abierto o poco después de pasar a segundo plano.</string>
@@ -1555,4 +1555,12 @@
     <string name="reset_submit_anyway">Enviar de todos modos</string>
     <string name="reset_destination">El token del enlace va solo a %1$s.</string>
     <string name="klipy_key_remove_failed">No se pudo quitar la clave ahora. Inténtalo de nuevo.</string>
+
+    <!-- iOS: paridade com o Android -->
+    <string name="ios_call_volume_of">Volumen de %1$s</string>
+    <string name="ios_camera_video_failed">No se pudo adjuntar el video. Intenta grabarlo de nuevo.</string>
+    <string name="ios_notif_content_note">Vale para las notificaciones que Papo muestra en este dispositivo, ya desde la siguiente. iOS no deja que la app oculte solo en la pantalla de bloqueo una vez que la notificación entra: con esta opción, un mensaje que llega con el dispositivo bloqueado sale solo con el aviso, y uno que llega con él abierto queda entero en la lista. Para no mostrar nunca el contenido, usa Ocultar siempre.</string>
+    <string name="ios_privacy_cover">Ocultar las conversaciones al cambiar de app y al grabar la pantalla</string>
+    <string name="ios_privacy_cover_body">iOS no deja que una app impida las capturas de pantalla. Con esta opción activada, la vista previa de Papo en la lista de apps abiertas y la pantalla mientras se graba o se duplica muestran solo el nombre de la app. Una captura de pantalla normal no se impide.</string>
+    <string name="ios_privacy_recording">La pantalla se está grabando o duplicando. Las conversaciones están ocultas.</string>
 </resources>

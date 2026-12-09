@@ -2,11 +2,17 @@ package chat.papo.mobile.platform
 
 import chat.papo.mobile.AppGraph
 import chat.papo.mobile.account.AccountSession
+import chat.papo.mobile.chat.AvatarSource
 import chat.papo.mobile.chat.EmojiText
+import chat.papo.mobile.chat.ExternalAvatars
+import chat.papo.mobile.chat.Markdown
 import chat.papo.mobile.chat.UnicodeEmojiCatalog
 import chat.papo.mobile.chat.UnicodeEmojis
+import chat.papo.mobile.chat.avatarSourceOf
+import chat.papo.mobile.chat.embedImageFile
 import chat.papo.mobile.chat.embedMediaAspect
 import chat.papo.mobile.chat.isGifEmbed
+import chat.papo.mobile.chat.previewsHiddenLink
 import chat.papo.mobile.chat.youTubeId
 import chat.papo.mobile.chat.youTubeWatchUrl
 import chat.papo.mobile.data.api.AttachmentDto
@@ -36,6 +42,12 @@ object IosMediaRules {
     fun photosAllowed(graph: AppGraph): Boolean {
         val settings = graph.autoDownload
         return AutoMedia.Photos in settings.choice.value.on(settings.network.kind.value)
+    }
+
+    /** O download automático de vídeos vale na rede de agora: sem ele, o cartão do vídeo só mostra a capa que já está no aparelho. */
+    fun videosAllowed(graph: AppGraph): Boolean {
+        val settings = graph.autoDownload
+        return AutoMedia.Videos in settings.choice.value.on(settings.network.kind.value)
     }
 
     /** A imagem já está no cache cifrado da conta (miniatura ou original): aparece em qualquer rede. */
@@ -125,6 +137,24 @@ object IosEmbeds {
     /** Só endereços `http` e `https` viram link (regra 6). */
     fun safeLink(url: String?): String? = chat.papo.mobile.chat.safeLink(url)
 
+    /**
+     * Os embeds de [content] que a mensagem mostra agora: a prévia de um link que só aparece dentro de um spoiler ainda
+     * escondido ([revealed] são os já mostrados) espera até ele ser mostrado, como no Android.
+     */
+    fun visible(embeds: List<EmbedDto>, content: String, revealed: Set<Int>): List<EmbedDto> {
+        if (embeds.isEmpty()) return embeds
+        val hidden = Markdown.hiddenLinks(content, revealed)
+        val shown = Markdown.linksIn(content, revealed)
+        return embeds.filterNot { it.previewsHiddenLink(hidden, shown) }
+    }
+
+    /** A imagem do embed abre no visualizador ao toque (a de um embed com vídeo segue o gesto do vídeo). */
+    fun hasViewableImage(session: AccountSession, embed: EmbedDto): Boolean =
+        chat.papo.mobile.chat.hasViewableImage(session.client.server, embed)
+
+    /** O nome com que a imagem do embed [embed], de bytes [bytes], sai de Salvar e Compartilhar. */
+    fun imageFileName(embed: EmbedDto, bytes: NSData): String = embedImageFile(embed, bytes.toByteArray()).fileName
+
     fun fieldRows(fields: List<EmbedFieldDto>): List<List<EmbedFieldDto>> = chat.papo.mobile.chat.fieldRows(fields)
 
     /** A proporção da imagem (largura/altura), ou 0 quando o servidor não informa. */
@@ -151,4 +181,40 @@ object IosEmbeds {
     } catch (_: Throwable) {
         null
     }
+}
+
+/**
+ * A imagem de quem escreve por um webhook, pelas mesmas regras do Android: o avatar do próprio webhook (pedido ao servidor da
+ * conta uma vez por sessão) ou o de uma CDN da lista fixa, pelo cache cifrado da conta. Nada aqui lança: sem imagem, a tela
+ * fica com as iniciais.
+ */
+object IosAuthorAvatars {
+    /** O que o cache já tem, sem falar com o servidor: mostra algo enquanto [load] busca. */
+    @Throws(CancellationException::class)
+    suspend fun cached(session: AccountSession, webhookId: String, avatarUrl: String?): NSData? = quietBytes {
+        when (val source = avatarSourceOf(null, webhookId, avatarUrl)) {
+            is AvatarSource.Webhook -> session.webhookAvatars.cached(source.webhookId)
+            is AvatarSource.External -> ExternalAvatars.cacheName(source.url)?.let { session.media.peek(it) }
+            else -> null
+        }
+    }
+
+    /** A imagem atual: a do webhook vem do servidor (a guardada vale se ele não responde); a externa, do cache ou da CDN. */
+    @Throws(CancellationException::class)
+    suspend fun load(session: AccountSession, webhookId: String, avatarUrl: String?): NSData? = quietBytes {
+        when (val source = avatarSourceOf(null, webhookId, avatarUrl)) {
+            is AvatarSource.Webhook -> session.webhookAvatars.get(source.webhookId)
+            is AvatarSource.External -> session.externalAvatars?.get(source.url)
+            else -> null
+        }
+    }
+}
+
+/** Os bytes de [block] como `NSData`; uma falha vira null e o cancelamento segue (regra 7). */
+private suspend fun quietBytes(block: suspend () -> ByteArray?): NSData? = try {
+    block()?.toNSData()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Throwable) {
+    null
 }

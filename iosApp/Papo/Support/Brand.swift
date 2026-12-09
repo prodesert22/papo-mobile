@@ -11,14 +11,14 @@ enum Brand {
     static let surfaceVariant = dynamic(\.surfaceVariant, light: 0xE1EAE8, dark: 0x1D343C)
     static let muted = dynamic(\.muted, light: 0x4C6266, dark: 0x9DB3B5)
     static let error = dynamic(\.error, light: 0xB3261E, dark: 0xFF8A80)
-    /// O fundo da mensagem que menciona quem usa a conta.
+    /// O fundo da mensagem que menciona quem usa a conta. A cor do tema leva transparência (a mesma `highlight` do Android).
     static let highlight = dynamic(\.highlight, light: 0xFFE7B8, dark: 0x3A3016)
 
     private static func dynamic(_ token: KeyPath<ThemePalette, Int32>, light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
             if let palette = isDark ? ThemeRuntime.dark : ThemeRuntime.light {
-                return UIColor(rgb: UInt32(bitPattern: palette[keyPath: token]))
+                return UIColor(argb: UInt32(bitPattern: palette[keyPath: token]))
             }
             return UIColor(rgb: isDark ? dark : light)
         })
@@ -71,6 +71,16 @@ enum ThemeRuntime {
 }
 
 extension UIColor {
+    /// Uma cor ARGB do Kotlin, com a transparência dela (o `highlight` do tema é translúcido; as outras são opacas).
+    convenience init(argb: UInt32) {
+        self.init(
+            red: CGFloat((argb >> 16) & 0xFF) / 255,
+            green: CGFloat((argb >> 8) & 0xFF) / 255,
+            blue: CGFloat(argb & 0xFF) / 255,
+            alpha: CGFloat((argb >> 24) & 0xFF) / 255
+        )
+    }
+
     convenience init(rgb: UInt32) {
         self.init(
             red: CGFloat((rgb >> 16) & 0xFF) / 255,

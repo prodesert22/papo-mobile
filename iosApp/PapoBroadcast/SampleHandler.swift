@@ -4,17 +4,19 @@ import ImageIO
 import ReplayKit
 
 /// A extensão de transmissão da tela (ReplayKit, `com.apple.broadcast-services-upload`): recebe os quadros de vídeo do sistema,
-/// os reduz (no máximo 1280 no lado maior, 15 por segundo) e os manda ao app por um socket Unix do App Group, de onde o app os põe
-/// na chamada. Os quadros nunca vão para o disco, e a extensão não sabe de conta, servidor nem chamada: só entrega o que vê.
+/// os reduz (no máximo 1280 no lado maior, 30 por segundo, como o Android) e os manda ao app por um socket Unix do App Group, de
+/// onde o app os põe na chamada. Os quadros nunca vão para o disco, e a extensão não sabe de conta, servidor nem chamada: só
+/// entrega o que vê.
+///
+/// A extensão tem uns 50 MB de memória, e o ritmo não muda o que ela guarda: cada quadro é reduzido e escrito no socket dentro da
+/// própria chamada do ReplayKit, um por vez, num buffer só reaproveitado. Nada espera na fila; se o app ou a GPU atrasam, o
+/// ReplayKit deixa de entregar quadros, e o que passa do ritmo ([FramePacer]) é descartado.
 ///
 /// O som do aparelho (`.audioApp`) e o do microfone (`.audioMic`) são ignorados: o Papo para iOS não os transmite.
 final class SampleHandler: RPBroadcastSampleHandler {
     private var client: BroadcastClient?
     private let scaler = FrameScaler(maxSide: 1280)
-    private var lastSentAt = -Double.infinity
-
-    /// Um pouco menos que 1/15 s, para uma fonte de 15 quadros por segundo passar inteira.
-    private static let minInterval = 1.0 / 15.0 - 0.005
+    private var pacer = FramePacer(framesPerSecond: 30)
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         // Sem o app esperando (fora de uma chamada, ou sem o App Group) não há para onde mandar: a pessoa vê o motivo.
@@ -35,11 +37,16 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-        guard sampleBufferType == .video, let client, CMSampleBufferIsValid(sampleBuffer),
-              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard sampleBufferType == .video else { return }
+        // Os objetos do Core Image de cada quadro saem da memória ao fim dele, e não quando o sistema esvaziar o pool da fila.
+        autoreleasepool { send(sampleBuffer) }
+    }
+
+    private func send(_ sampleBuffer: CMSampleBuffer) {
+        guard let client, CMSampleBufferIsValid(sampleBuffer), let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let time = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
-        guard time - lastSentAt >= Self.minInterval, let scaled = scaler.scaled(pixels) else { return }
-        lastSentAt = time
+        guard pacer.isDue(at: time), let scaled = scaler.scaled(pixels) else { return }
+        pacer.sent(at: time)
         if !client.send(frame: scaled, rotation: Self.rotation(of: sampleBuffer)) {
             finishBroadcastWithError(Self.error(text("ios_broadcast_ended")))
         }

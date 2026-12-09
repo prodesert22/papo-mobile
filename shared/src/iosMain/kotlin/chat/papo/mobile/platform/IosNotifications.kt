@@ -36,11 +36,24 @@ interface LocalNotifications {
         conversationId: String,
         messageId: String,
         createdAt: String,
+        /** O instante de [createdAt] é o da linha da caixa, um pouco depois da mensagem (ver [chat.papo.mobile.chat.NotificationTarget]). */
+        approximate: Boolean,
+        /** Toca e acende a tela; falso numa troca que só atualiza o que já está na lista, ou com o som da conta desligado. */
         sound: Boolean,
+        /** A conta pode, com certeza, enviar nesta conversa: só então a notificação oferece "Responder". */
+        canReply: Boolean,
+        /** A conta escondeu a prévia das mensagens: a notificação diz só que chegou uma, como com "Ocultar sempre". */
+        hideContent: Boolean,
     )
 
     /** Tira as notificações de um fio, ou de todos os que começam por [prefix]. */
     fun remove(prefix: String)
+
+    /** Repõe, sem tocar, a última notificação do fio [threadId] se ela saiu da lista (uma ação que não agiu). */
+    fun restore(threadId: String)
+
+    /** O app bloqueou: as notificações que estão na lista passam a trazer o app para a frente nos botões, sem agir sozinhas. */
+    fun moveActionsToUnlock()
 }
 
 /**
@@ -86,7 +99,10 @@ class IosSystemNotifier(private val center: LocalNotifications) : SystemNotifier
             conversationId = notification.conversationId,
             messageId = notification.target.messageId,
             createdAt = notification.target.createdAt,
-            sound = notification.alert,
+            approximate = notification.target.approximate,
+            sound = notification.alert && !notification.silent,
+            canReply = notification.canReply,
+            hideContent = notification.hideContent,
         )
     }
 
@@ -99,9 +115,12 @@ class IosSystemNotifier(private val center: LocalNotifications) : SystemNotifier
 
     override suspend fun refinePush(push: PushNotification, detail: PushDetail) {}
 
-    override fun moveActionsToUnlock() {}
+    override fun moveActionsToUnlock() = center.moveActionsToUnlock()
 
-    override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {}
+    // Sem push no iOS: [failure] só vale para o texto de um push, que não existe aqui.
+    override fun restoreConversation(accountId: String?, conversationId: String, failure: String?) {
+        if (accountId != null) center.restore(thread(accountId, conversationId))
+    }
 
     override fun cancelAccount(accountId: String) = center.remove("$accountId/")
 

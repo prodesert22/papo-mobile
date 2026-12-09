@@ -2,7 +2,9 @@ import Shared
 import SwiftUI
 
 /// Entrar num servidor, como a `AddServerModel` do Compose: endereço, aviso de conexão sem criptografia, senha do servidor
-/// fechado e, por fim, entrar ou criar a conta. A redefinição de senha por link fica para depois no iOS.
+/// fechado e, por fim, entrar ou criar a conta. "Redefinir senha com um link" (na entrada, não no cadastro) leva ao passo da senha
+/// nova: o link que o dono do servidor gerou é colado ali, como no Android. O link é um endereço de site (o contrato não diz qual),
+/// não um endereço do app: sem Universal Links (um app de sideload não tem o Associated Domains), tocar nele não abre o Papo.
 struct AddServerView: View {
     @StateObject private var screen: AddServerModel
     /// A conta foi gravada; quem abriu a tela a fecha.
@@ -57,6 +59,10 @@ private struct AddServerContent: View {
     @State private var password = ""
     @State private var showPassword = false
     @State private var seeded = false
+    /// O link de redefinição e a senha nova, só neste estado e no do ViewModel: nunca num estado salvo, log ou mensagem.
+    @State private var resetLink = ""
+    @State private var newPassword = ""
+    @State private var newPasswordRepeat = ""
 
     private var vm: AddServerViewModel { screen.viewModel }
     private var current: AddServerState { state.value }
@@ -68,7 +74,8 @@ private struct AddServerContent: View {
                     switch current.step {
                     case AddServerStep.insecurewarning: insecure
                     case AddServerStep.serverpassword: closedServer
-                    case AddServerStep.credentials, AddServerStep.resetpassword: credentials
+                    case AddServerStep.credentials: credentials
+                    case AddServerStep.resetpassword: resetStep
                     default: addressStep
                     }
                     if let error = current.error {
@@ -99,6 +106,16 @@ private struct AddServerContent: View {
         .onChange(of: current.done != nil) { _, done in
             if done { onDone() }
         }
+        // O ViewModel apaga a senha ao entrar e o link e as senhas novas ao enviar e ao voltar: os campos daqui os seguem.
+        .onChange(of: current.passwordWasReset) { _, reset in
+            if reset {
+                password = ""
+                showPassword = false
+            }
+        }
+        .onChange(of: current.resetLink) { _, value in if value.isEmpty { resetLink = "" } }
+        .onChange(of: current.newPassword) { _, value in if value.isEmpty { newPassword = "" } }
+        .onChange(of: current.newPasswordRepeat) { _, value in if value.isEmpty { newPasswordRepeat = "" } }
         .onAppear {
             // Entrar de novo numa conta: o ViewModel já nasce com o endereço e o usuário.
             guard !seeded else { return }
@@ -214,6 +231,105 @@ private struct AddServerContent: View {
                 enabled: !username.isEmpty && !password.isEmpty,
                 action: submit
             )
+            if current.mode == CredentialsMode.login {
+                Button(L("reset_open")) { vm.openReset() }
+                    .frame(maxWidth: .infinity)
+                    .disabled(current.busy)
+                    .accessibilityIdentifier("addServer.resetOpen")
+            }
+        }
+    }
+
+    /// A senha nova com o link de redefinição que o dono do servidor gerou (o `ResetPasswordStep` do Android). O token do link vai
+    /// só ao servidor em que a pessoa está entrando; um link com o endereço de outra conta dela mostra os dois e só envia no
+    /// segundo toque. Nada é repetido sozinho: as rotas de autenticação têm limite por endereço.
+    private var resetStep: some View {
+        let outcome = current.resetOutcome
+        let check = (outcome as? ResetOutcomeCheck)?.check
+        return VStack(alignment: .leading, spacing: 16) {
+            serverHeader
+            Text(L("reset_title")).font(.title2.weight(.semibold))
+            Text(L("reset_body")).foregroundStyle(Brand.muted)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    TextField(L("reset_link"), text: $resetLink)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .onChange(of: resetLink) { _, value in vm.setResetLink(value: value) }
+                        .accessibilityIdentifier("addServer.resetLink")
+                    // O botão do sistema cola sem o aviso "Permitir colar" que o campo comum pede no iOS.
+                    PasteButton(payloadType: String.self) { pasted in
+                        DispatchQueue.main.async {
+                            if let text = pasted.first { resetLink = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("addServer.resetPaste")
+                }
+                .padding(12)
+                .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
+                if outcome is ResetOutcomeInvalidLink {
+                    Text(L("reset_link_invalid")).font(.footnote).foregroundStyle(Brand.error)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                SecureField(L("password_new"), text: $newPassword)
+                    .textContentType(.newPassword)
+                    .submitLabel(.next)
+                    .onChange(of: newPassword) { _, value in vm.setNewPassword(value: value) }
+                    .padding(12)
+                    .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("addServer.newPassword")
+                if check is PasswordCheckWeak, let text = passwordCheckText(check) {
+                    Text(text).font(.footnote).foregroundStyle(Brand.error)
+                } else {
+                    Text(L("password_rules")).font(.footnote).foregroundStyle(Brand.muted)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                SecureField(L("password_repeat"), text: $newPasswordRepeat)
+                    .textContentType(.newPassword)
+                    .submitLabel(.go)
+                    .onSubmit { vm.submitReset() }
+                    .onChange(of: newPasswordRepeat) { _, value in vm.setNewPasswordRepeat(value: value) }
+                    .padding(12)
+                    .background(Brand.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("addServer.newPasswordRepeat")
+                if check is PasswordCheckMismatch, let text = passwordCheckText(check) {
+                    Text(text).font(.footnote).foregroundStyle(Brand.error)
+                }
+            }
+            if let message = resetMessage(outcome) {
+                Text(message).foregroundStyle(Brand.error).accessibilityIdentifier("addServer.resetError")
+            }
+            if let probe = current.probe {
+                Text(L("reset_destination", probe.url.host)).font(.footnote).foregroundStyle(Brand.muted)
+            }
+            primary(
+                outcome is ResetOutcomeOtherAccountLink ? L("reset_submit_anyway") : L("reset_submit"),
+                id: "addServer.resetSubmit",
+                enabled: !resetLink.trimmingCharacters(in: .whitespaces).isEmpty && !newPassword.isEmpty && !newPasswordRepeat.isEmpty
+            ) { vm.submitReset() }
+        }
+    }
+
+    /// O que falta à senha nova, numa frase (`PasswordCheck.text()` do Android); nil quando está certa.
+    private func passwordCheckText(_ check: PasswordCheck?) -> String? {
+        guard let check else { return nil }
+        let keys = SettingsScreens.shared.passwordProblems(check: check)
+        return keys.isEmpty ? nil : keys.map { L($0) }.joined(separator: " ")
+    }
+
+    /// O que a redefinição deixou além dos campos: o aviso do link de outra conta, o link gasto ou a falha do pedido.
+    private func resetMessage(_ outcome: ResetOutcome?) -> String? {
+        switch outcome {
+        case let other as ResetOutcomeOtherAccountLink: return L("reset_other_account", other.linkHost, other.serverHost)
+        case is ResetOutcomeGone: return L("reset_gone")
+        case let failed as ResetOutcomeFailed: return mutationText(failed.result, uncertain: L("reset_uncertain"))
+        default: return nil
         }
     }
 

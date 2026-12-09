@@ -95,18 +95,37 @@ private struct ProfileContent: View {
 
     private func profile(_ profile: UserProfile) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                // O banner, com a foto descendo pela metade sobre o conteúdo, com um aro da cor do fundo (como no Android).
+                ZStack(alignment: .bottomLeading) {
+                    ProfileBanner(session: session, sha: profile.bannerSha)
                     Avatar(session: session, user: users.value[profile.id], name: profile.displayName, size: 72)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(profile.displayName).font(.title2.weight(.semibold))
-                        Text("@\(profile.username)").foregroundStyle(Brand.muted)
-                            .contextMenu {
-                                Button(L("profile_copy_username")) { UIPasteboard.general.string = "@\(profile.username)" }
-                            }
-                        Text(presenceText(profile.id)).font(.footnote).foregroundStyle(Brand.muted)
-                    }
+                        .padding(4)
+                        .background(Circle().fill(Brand.background))
+                        .padding(.leading, 16)
+                        .offset(y: 40)
                 }
+                .padding(.bottom, 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(profile.displayName).font(.title2.weight(.semibold))
+                    Text("@\(profile.username)").foregroundStyle(Brand.muted)
+                        .contextMenu {
+                            Button(L("profile_copy_username")) { UIPasteboard.general.string = "@\(profile.username)" }
+                        }
+                    Text(presenceText(profile.id)).font(.footnote).foregroundStyle(Brand.muted)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+                profileDetails(profile)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func profileDetails(_ profile: UserProfile) -> some View {
+        Group {
+            VStack(alignment: .leading, spacing: 16) {
                 if let status = profile.statusMessage, !status.isEmpty {
                     Text(status)
                 }
@@ -150,7 +169,8 @@ private struct ProfileContent: View {
                     Text(L("profile_member_since", since)).font(.footnote).foregroundStyle(Brand.muted)
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -194,5 +214,38 @@ private struct FlowRoles: View {
             return Brand.muted
         }
         return Color(uiColor: UIColor(rgb: value))
+    }
+}
+
+/// O banner do perfil (`GET /media/{sha}`, pelo cache cifrado da conta): três de largura para um de altura, recortado para cobrir.
+/// Sem banner fica a cor de fundo; enquanto a imagem vem, um indicador de carregamento. Nada aqui é interpretado: é só uma imagem.
+private struct ProfileBanner: View {
+    let session: AccountSession
+    let sha: String?
+    @State private var image: UIImage?
+    @State private var loading = false
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(3, contentMode: .fit)
+            .background(Brand.surfaceVariant)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if loading {
+                    ProgressView().accessibilityLabel(L("profile_banner_loading"))
+                }
+            }
+            .clipped()
+            .accessibilityHidden(image != nil)
+            .task(id: sha) {
+                image = nil
+                guard let sha else { return }
+                loading = true
+                if let data = try? await IosProfileMedia.shared.banner(session: session, sha: sha) {
+                    image = UIImage(data: data)
+                }
+                loading = false
+            }
     }
 }

@@ -153,6 +153,10 @@ enum BroadcastPicker {
 ///
 /// A faixa é de "screencast" (a fonte `videoSource(forScreenCast:)`), como a do Android. Uma tela parada não gera quadros, e do outro
 /// lado a imagem ficaria preta: o último quadro é repetido uma vez por segundo enquanto não vem outro.
+///
+/// A extensão manda até 30 quadros por segundo, e nenhum fica esperando na fila: os buffers dos quadros vêm de um conjunto de
+/// tamanho limitado (`ScreenFramePool`), e se o libwebrtc ainda segura todos o quadro novo é descartado, em vez de a fila e a
+/// memória crescerem.
 final class ScreenCapture {
     let track: RTCVideoTrack
     private let source: RTCVideoSource
@@ -173,6 +177,8 @@ final class ScreenCapture {
     private var leftApp = false
     /// Só na [feedQueue].
     private var last: (buffer: CVPixelBuffer, rotation: RTCVideoRotation, at: UInt64)?
+    /// Só na thread do socket (`BroadcastServer`), a única que recebe quadros.
+    private let pool = ScreenFramePool()
 
     /// Quanto se espera a pessoa iniciar a transmissão no seletor, e depois de ela voltar ao app sem que a extensão apareça
     /// (cancelou o seletor). Depois de tocar em iniciar o sistema faz uma contagem de 3 segundos antes de a extensão começar.
@@ -273,18 +279,16 @@ final class ScreenCapture {
     }
 
     private func received(_ header: BroadcastWire.Header, _ pixels: UnsafeRawBufferPointer) {
-        guard !isStopped, header.kind == .frame, let buffer = Self.pixelBuffer(header, pixels) else { return }
+        // Sem buffer livre o quadro é descartado: o libwebrtc está atrasado, e um quadro velho não serve a ninguém.
+        guard !isStopped, header.kind == .frame, let buffer = pixelBuffer(header, pixels) else { return }
         let rotation = Self.rotation(header.rotation)
         feedQueue.async { [weak self] in self?.emit(buffer, rotation) }
     }
 
-    /// Copia os pixels do corpo para um buffer novo (o do servidor é reaproveitado no quadro seguinte).
-    private static func pixelBuffer(_ header: BroadcastWire.Header, _ pixels: UnsafeRawBufferPointer) -> CVPixelBuffer? {
-        var created: CVPixelBuffer?
-        let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
-        guard CVPixelBufferCreate(
-            kCFAllocatorDefault, Int(header.width), Int(header.height), kCVPixelFormatType_32BGRA, attributes as CFDictionary, &created
-        ) == kCVReturnSuccess, let buffer = created, let source = pixels.baseAddress else { return nil }
+    /// Copia os pixels do corpo para um buffer do conjunto (o do servidor é reaproveitado no quadro seguinte). Nil se o conjunto
+    /// está cheio ou o quadro não cabe.
+    private func pixelBuffer(_ header: BroadcastWire.Header, _ pixels: UnsafeRawBufferPointer) -> CVPixelBuffer? {
+        guard let buffer = pool.next(width: Int(header.width), height: Int(header.height)), let source = pixels.baseAddress else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let target = CVPixelBufferGetBaseAddress(buffer) else { return nil }
@@ -371,5 +375,44 @@ final class ScreenCapture {
         if !late { observers += [left, back] }
         lock.unlock()
         if late { [left, back].forEach { center.removeObserver($0) } }
+    }
+}
+
+/// Os buffers dos quadros que chegam da extensão: BGRA, do tamanho do quadro, tirados de um conjunto que o Core Video reaproveita
+/// (a 30 quadros por segundo, criar um buffer novo por quadro seria um alocador de IOSurface a 100 MB/s) e que não passa de
+/// [limit] buffers vivos. Ao passar, `next` devolve nil e quem chamou descarta o quadro. Quando o tamanho muda (a tela girou) o
+/// conjunto é refeito; os buffers do tamanho antigo seguem válidos para quem ainda os segura. Só uma thread o usa.
+final class ScreenFramePool {
+    /// Um sendo codificado, um repetido (o último), e alguns de folga para a fila de quadros do libwebrtc.
+    static let limit = 8
+
+    private var pool: CVPixelBufferPool?
+    private var width = 0
+    private var height = 0
+
+    func next(width: Int, height: Int) -> CVPixelBuffer? {
+        guard width > 0, height > 0 else { return nil }
+        if pool == nil || width != self.width || height != self.height {
+            let poolAttributes: [String: Any] = [kCVPixelBufferPoolMinimumBufferCountKey as String: 2]
+            let bufferAttributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            ]
+            var created: CVPixelBufferPool?
+            guard CVPixelBufferPoolCreate(kCFAllocatorDefault, poolAttributes as CFDictionary, bufferAttributes as CFDictionary, &created) == kCVReturnSuccess,
+                  created != nil else { return nil }
+            pool = created
+            self.width = width
+            self.height = height
+        }
+        guard let pool else { return nil }
+        var buffer: CVPixelBuffer?
+        let auxiliary: [String: Any] = [kCVPixelBufferPoolAllocationThresholdKey as String: Self.limit]
+        guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool, auxiliary as CFDictionary, &buffer) == kCVReturnSuccess else {
+            return nil
+        }
+        return buffer
     }
 }

@@ -8,19 +8,61 @@ import WebRTC
 /// aparelho oferece e o botão do fone. Quem decide a saída é o Kotlin (`AudioOutputPolicy`, a mesma do Android); aqui só se
 /// conta o que existe e se aplica o que ele pede. `start` e `stop` rodam na fila da `WebRtcBridge`; os métodos de saída podem
 /// ser chamados de qualquer thread e não esperam por essa fila (o Kotlin os chama de dentro de um evento dela).
+///
+/// Quem ativa a sessão é o CallKit (`CallSystem`) quando ele toma a chamada: o app configura a categoria e o libwebrtc fica com o
+/// áudio desligado (`useManualAudio`) até o sistema avisar, em `systemActivated`, que a sessão está ativa. Se o CallKit não existe
+/// (simulador), recusa o pedido ou não ativa a sessão em [activationTimeout], o app a ativa sozinho, como sempre fez: o CallKit
+/// nunca é a única via para a chamada ter som.
 final class CallAudioSession {
     private let rtc = RTCAudioSession.sharedInstance()
     private let queue: DispatchQueue
     private let headset = HeadsetCommands()
+    private var events: RtcEvents?
     private var routeObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
+    /// O CallKit tomou a chamada e a sessão é dele ativar.
+    private var systemOwned = false
+    /// O app ativou a sessão ele mesmo (e precisa desativá-la ao fim).
+    private var appActivated = false
+    /// O libwebrtc foi posto em áudio manual (e precisa voltar ao automático).
+    private var manualAudio = false
+    /// A sessão está ativa, por quem for.
     private var active = false
+    private var running = false
+
+    /// Quanto se espera o CallKit ativar a sessão antes de o app ativá-la. Ele costuma levar décimos de segundo.
+    private static let activationTimeout: TimeInterval = 2
 
     init(queue: DispatchQueue) {
         self.queue = queue
     }
 
-    /// Configura e ativa a sessão para a chamada e começa a ouvir as mudanças de saída e o botão do fone.
+    // MARK: Chamada em curso (qualquer thread)
+
+    private static let runningLock = NSLock()
+    private static var runningCount = 0
+
+    /// Há uma chamada com a sessão de áudio nas mãos dela: o player de mensagens de áudio não pode trocar a categoria (o que pararia
+    /// o microfone da chamada) e toca pela sessão da chamada.
+    static var isRunning: Bool {
+        runningLock.lock()
+        defer { runningLock.unlock() }
+        return runningCount > 0
+    }
+
+    private static func mark(_ started: Bool) {
+        runningLock.lock()
+        runningCount = max(0, runningCount + (started ? 1 : -1))
+        runningLock.unlock()
+    }
+
+    // MARK: Início e fim (na fila da ponte)
+
+    /// Configura a sessão para a chamada, a deixa ativar (pelo CallKit ou pelo app) e começa a ouvir as mudanças de saída, as
+    /// interrupções e o botão do fone.
     func start(events: RtcEvents) throws {
+        self.events = events
+        let queue = self.queue
         // Quando o áudio começa o libwebrtc reaplica a configuração dele à sessão: ela precisa ser a da chamada, senão o
         // `defaultToSpeaker` dele tiraria o fone do aparelho da lista de saídas possíveis.
         let configuration = RTCAudioSessionConfiguration.webRTC()
@@ -30,12 +72,29 @@ final class CallAudioSession {
         RTCAudioSessionConfiguration.setWebRTC(configuration)
 
         rtc.lockForConfiguration()
-        defer { rtc.unlockForConfiguration() }
-        try rtc.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
-        try rtc.setActive(true)
-        active = true
+        do {
+            try rtc.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+        } catch {
+            rtc.unlockForConfiguration()
+            throw error
+        }
+        rtc.unlockForConfiguration()
 
-        let queue = self.queue
+        running = true
+        Self.mark(true)
+        systemOwned = CallSystem.shared.begin(audio: self)
+        if systemOwned {
+            // O sistema ativa a sessão e avisa; até lá o libwebrtc não liga o áudio. Se o aviso não vier, o app ativa.
+            rtc.useManualAudio = true
+            rtc.isAudioEnabled = false
+            manualAudio = true
+            queue.asyncAfter(deadline: .now() + Self.activationTimeout) { [self] in
+                fallBackToApp()
+            }
+        } else {
+            try activate()
+        }
+
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { note in
             let raw = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue ?? 0
             let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
@@ -49,21 +108,105 @@ final class CallAudioSession {
                 }
             }
         }
+        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+            let rawType = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue ?? 0
+            let rawOptions = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.uintValue ?? 0
+            guard AVAudioSession.InterruptionType(rawValue: rawType) == .ended,
+                  AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) else { return }
+            queue.async { self?.resumeAfterInterruption() }
+        }
         headset.start { events.headsetButton() }
     }
 
-    /// Solta o botão do fone e os ouvintes e devolve a saída e a sessão ao sistema.
+    /// Solta o botão do fone e os ouvintes, conta o fim ao CallKit e devolve a saída e a sessão ao sistema.
     func stop() {
         headset.stop()
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         routeObserver = nil
-        guard active else { return }
+        interruptionObserver = nil
+        events = nil
+        guard running else { return }
+        running = false
+        Self.mark(false)
+
+        let activatedByApp = appActivated
+        let wasManual = manualAudio
+        appActivated = false
+        manualAudio = false
         active = false
+        systemOwned = false
+        // O sistema encerra a chamada dele e desativa a sessão sozinho (`didDeactivate`).
+        CallSystem.shared.end(audio: self)
+
         rtc.lockForConfiguration()
         defer { rtc.unlockForConfiguration() }
         try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
         try? AVAudioSession.sharedInstance().setPreferredInput(nil)
-        try? rtc.setActive(false)
+        if wasManual {
+            rtc.useManualAudio = false
+            rtc.isAudioEnabled = true
+        }
+        if activatedByApp { try? rtc.setActive(false) }
+    }
+
+    // MARK: Ativação
+
+    /// O CallKit ativou a sessão (`didActivate`, na fila principal): o libwebrtc liga o áudio.
+    func systemActivated(_ session: AVAudioSession) {
+        queue.async { [self] in
+            guard running else { return }
+            rtc.audioSessionDidActivate(session)
+            rtc.isAudioEnabled = true
+            active = true
+            // A ativação pode ter desfeito a saída escolhida: o Kotlin a confere e aplica de novo se for preciso.
+            events?.devicesChanged()
+        }
+    }
+
+    /// O sistema recusou a chamada do CallKit: o app ativa a sessão, como sem ele.
+    func systemFailed() {
+        queue.async { [self] in
+            fallBackToApp()
+        }
+    }
+
+    /// O CallKit não ativou a sessão (recusou a chamada ou não avisou a tempo): o app a ativa. Na fila da ponte. Não faz nada se
+    /// a sessão já está ativa ou a chamada acabou. No caminho do CallKit não há a quem levar uma recusa, e a chamada segue sem som.
+    private func fallBackToApp() {
+        guard running, !active else { return }
+        do {
+            try activate()
+        } catch {
+            return
+        }
+        // Ativada agora, a saída escolhida pode não ser a em uso: o Kotlin confere.
+        events?.devicesChanged()
+    }
+
+    /// Ativa a sessão pelo app e devolve o libwebrtc ao áudio automático. Uma recusa do sistema sobe para quem chama.
+    private func activate() throws {
+        rtc.lockForConfiguration()
+        defer { rtc.unlockForConfiguration() }
+        if manualAudio {
+            rtc.useManualAudio = false
+            rtc.isAudioEnabled = true
+            manualAudio = false
+        }
+        try rtc.setActive(true)
+        appActivated = true
+        active = true
+    }
+
+    /// Uma ligação ou outro app interrompeu o áudio e terminou: o app reativa a sessão e o libwebrtc retoma. Com o CallKit é o
+    /// sistema quem a devolve (`didActivate`), e aqui não se faz nada.
+    private func resumeAfterInterruption() {
+        guard running, appActivated else { return }
+        rtc.lockForConfiguration()
+        defer { rtc.unlockForConfiguration() }
+        // Direto no AVAudioSession: o `setActive` do libwebrtc conta ativações, e esta é a mesma que ele já conhece.
+        try? AVAudioSession.sharedInstance().setActive(true)
+        events?.currentChanged()
     }
 
     // MARK: Saídas

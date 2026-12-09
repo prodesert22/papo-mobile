@@ -40,18 +40,22 @@ final class ChatFlowTests: XCTestCase {
         shot("03-entrar")
         element("addServer.submit").tap()
 
+        // Sem última conversa, o app abre sozinho o primeiro canal de texto (`papo`), como no Android: a lista só aparece
+        // se isso não acontecer, e aí o teste abre o canal pelo nome.
         // O identificador de um NavigationLink dentro de uma List não chega à célula: o canal se acha pelo nome.
         let channel = text("papo")
-        XCTAssertTrue(channel.waitForExistence(timeout: 60), "a lista de canais não apareceu")
-        // O iOS oferece guardar a senha depois de entrar; o pedido cobre a lista e engoliria o toque no canal.
+        let composer = element("chat.composer")
+        let arrived = NSPredicate { _, _ in composer.exists || channel.exists }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 60), .completed,
+                       "nem a lista de canais nem a conversa apareceram")
+        // O iOS oferece guardar a senha depois de entrar; o pedido cobre a tela e engoliria os toques.
         dismissSavePassword()
         shot("04-inicio")
         // O texto fica dentro do botão da linha e não recebe toque sozinho: toca a tela onde ele está.
         // O pedido de guardar a senha some com uma animação que ainda engole toques: toca de novo se a conversa não abriu.
-        let composer = element("chat.composer")
-        for _ in 0..<3 where !composer.exists {
+        for _ in 0..<3 where !composer.waitForExistence(timeout: 10) {
+            guard channel.exists else { continue }
             channel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            if composer.waitForExistence(timeout: 10) { break }
         }
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "a conversa não abriu")
         // A mensagem que o seed_fake.py mandou, com o negrito do Markdown já aplicado.

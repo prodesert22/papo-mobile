@@ -21,6 +21,9 @@ struct RootView: View {
             }
         }
         .tint(Brand.accent)
+        // As notificações locais se ligam ao grafo assim que a raiz existe: o toque que abriu o app a frio, ou um botão da notificação,
+        // espera por isso e vai para a fila de pedidos do grafo, que a tela principal atende depois do desbloqueio.
+        .onAppear { LocalNotificationCenter.current?.attach(graph: model.graph) }
         .task { try? await model.graph.lock.start() }
         .alert(
             L("wiped_title"),

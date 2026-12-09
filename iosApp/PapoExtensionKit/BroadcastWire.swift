@@ -172,3 +172,27 @@ enum UnixSocket {
         return true
     }
 }
+
+/// Escolhe quais quadros da tela seguem para o app: no máximo [framesPerSecond] por segundo, pelo horário de apresentação que o
+/// sistema deu a cada quadro. O ReplayKit entrega até 60 por segundo, e o que sobra do ritmo é descartado na hora, sem fila: a
+/// extensão tem uns 50 MB e nunca guarda um quadro à espera.
+struct FramePacer {
+    private let minInterval: Double
+    private var lastSentAt = -Double.infinity
+
+    /// [tolerance] deixa passar uma fonte que entrega o ritmo certo com um pouco de jitter (a 30 por segundo, quadros a 33,3 ms
+    /// um do outro não podem cair por 0,1 ms de atraso).
+    init(framesPerSecond: Double, tolerance: Double = 0.005) {
+        minInterval = 1.0 / framesPerSecond - tolerance
+    }
+
+    /// Já passou o intervalo desde o último quadro enviado. Um horário menor que o do último (o relógio recomeçou) também vale.
+    func isDue(at time: Double) -> Bool {
+        time < lastSentAt || time - lastSentAt >= minInterval
+    }
+
+    /// O quadro de [time] foi enviado.
+    mutating func sent(at time: Double) {
+        lastSentAt = time
+    }
+}

@@ -4,7 +4,8 @@ import SwiftUI
 import UIKit
 
 /// Uma imagem que pode ser animada (GIF, APNG, WebP): os quadros saem do ImageIO e o UIImageView os toca em laço. Uma
-/// imagem parada mostra o único quadro. Os bytes vêm do cache cifrado, já na memória.
+/// imagem parada mostra o único quadro. Os bytes vêm do cache cifrado, já na memória. Com "Reduzir movimento" ligado nos
+/// ajustes do aparelho, a animação não toca: fica o primeiro quadro.
 struct AnimatedImageView: UIViewRepresentable {
     let image: UIImage
 
@@ -18,8 +19,38 @@ struct AnimatedImageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UIImageView, context: Context) {
-        if view.image !== image { view.image = image }
-        if image.images != nil, !view.isAnimating { view.startAnimating() }
+        let still = context.environment.accessibilityReduceMotion
+        // A imagem animada de um UIImageView toca sozinha ao ser posta; parada, entra só o primeiro quadro.
+        let shown: UIImage = still ? (image.images?.first ?? image) : image
+        if view.image !== shown { view.image = shown }
+        if still {
+            if view.isAnimating { view.stopAnimating() }
+        } else if image.images != nil, !view.isAnimating {
+            view.startAnimating()
+        }
+    }
+}
+
+/// Os quadros de uma imagem animada, cada um com o seu tempo em segundos.
+struct ImageFrames {
+    let images: [UIImage]
+    let delays: [Double]
+
+    /// A duração de um ciclo inteiro.
+    var duration: Double { max(delays.reduce(0, +), 0.1) }
+
+    var isAnimated: Bool { images.count > 1 }
+
+    /// O quadro que está na tela em [date], com os ciclos contados do mesmo instante para todas as imagens (o laço de um
+    /// emoji não depende de quando a linha apareceu). Uma imagem parada devolve o único quadro.
+    func frame(at date: Date) -> UIImage? {
+        guard isAnimated else { return images.first }
+        var left = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: duration)
+        for (index, delay) in delays.enumerated() {
+            if left < delay { return images[index] }
+            left -= delay
+        }
+        return images.last
     }
 }
 
@@ -48,6 +79,31 @@ enum AnimatedImages {
         }
         guard !frames.isEmpty else { return nil }
         return UIImage.animatedImage(with: frames, duration: max(duration, 0.1))
+    }
+
+    /// Os quadros de [data] com os tempos de cada um, para quem os desenha por conta própria (o emoji dentro de um texto, que o
+    /// SwiftUI só mostra parado). Uma imagem de um quadro, ou de quadros demais, devolve só o primeiro; null se não abre.
+    static func frames(_ data: Data, maxPixelSize: CGFloat) -> ImageFrames? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard count > 1, count <= maxFrames else {
+            guard let first = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return ImageFrames(images: [UIImage(cgImage: first)], delays: [0.1])
+        }
+        var images: [UIImage] = []
+        var delays: [Double] = []
+        for index in 0..<count {
+            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { continue }
+            images.append(UIImage(cgImage: frame))
+            delays.append(frameDelay(source, index))
+        }
+        guard !images.isEmpty else { return nil }
+        return ImageFrames(images: images, delays: delays)
     }
 
     /// O tempo do quadro em segundos, de GIF, PNG (APNG) ou WebP; 0,1 s quando não diz ou diz menos que isso, como os navegadores.

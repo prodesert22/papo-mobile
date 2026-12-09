@@ -249,11 +249,38 @@ private final class Transcode: NSObject, TranscodeJob {
     }
 }
 
-/// As cópias temporárias de mídia que o iOS exige em arquivo (vídeo da câmera, compressão): protegidas, com nome aleatório e
-/// apagadas logo depois do uso. `sweep()` apaga as sobras (ao abrir e ao bloquear o app).
+/// As cópias temporárias de mídia que o iOS exige em arquivo (vídeo da câmera, compressão, o arquivo que a folha de compartilhar
+/// do sistema leva a outro app): protegidas, com nome aleatório e apagadas logo depois do uso. `sweep()` apaga as sobras
+/// (ao abrir e ao bloquear o app), inclusive as pastas `share-*` de um arquivo compartilhado que o app deixou para trás.
 enum TemporaryMedia {
     private static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("papo-media", isDirectory: true)
+    }
+
+    /// As pastas `share-*` que uma folha de compartilhar ainda tem aberta: o `sweep()` as deixa, porque o app passa ao fundo
+    /// quando a pessoa escolhe outro app na folha, e o arquivo ainda não foi lido por ele.
+    private static let lock = NSLock()
+    private static var openShares: Set<String> = []
+
+    /// Uma pasta nova, só para um arquivo que vai à folha de compartilhar: o nome do arquivo é o que o outro app vê. Quem a pede
+    /// a devolve com `releaseShare` quando a folha fecha; se o app morrer antes, o `sweep()` da próxima abertura a apaga.
+    static func shareFolder() -> URL {
+        let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: attributes)
+        let share = folder.appendingPathComponent("share-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true, attributes: attributes)
+        lock.lock()
+        openShares.insert(share.lastPathComponent)
+        lock.unlock()
+        return share
+    }
+
+    /// A folha fechou: a pasta do arquivo compartilhado sai.
+    static func releaseShare(_ share: URL) {
+        lock.lock()
+        openShares.remove(share.lastPathComponent)
+        lock.unlock()
+        remove(share)
     }
 
     static func url(extension ext: String) -> URL {
@@ -277,8 +304,15 @@ enum TemporaryMedia {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// Apaga tudo o que sobrou, menos o que uma folha de compartilhar ainda tem aberto.
     static func sweep() {
-        try? FileManager.default.removeItem(at: folder)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        lock.lock()
+        let keep = openShares
+        lock.unlock()
+        for name in names where !keep.contains(name) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
     }
 }
 

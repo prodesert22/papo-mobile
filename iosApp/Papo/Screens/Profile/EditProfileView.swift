@@ -3,8 +3,8 @@ import Shared
 import SwiftUI
 
 /// A edição do próprio perfil, sobre o `EditProfileViewModel` do Compose: apelido, frase de status, descrição, frase de
-/// digitação, avatar e banner. A imagem escolhida é recortada no centro (o iOS ainda não tem a tela de recorte), reduzida e
-/// recodificada sem metadados antes do envio. "Salvar" manda só o que mudou e mostra o resultado de cada parte.
+/// digitação, avatar e banner. A imagem escolhida passa pela tela de recorte (`ImageCropperView`), é reduzida e recodificada sem
+/// metadados antes do envio. "Salvar" manda só o que mudou e mostra o resultado de cada parte.
 struct EditProfileView: View {
     let session: AccountSession
     let onClose: () -> Void
@@ -126,8 +126,8 @@ private struct EditProfileContent: View {
 
             Section(L("profile_edit_step_text")) {
                 field(L("profile_edit_nickname"), text: $nickname, field: ProfileField.nickname)
-                field(L("profile_edit_status_message"), text: $statusMessage, field: ProfileField.statusmessage)
-                field(L("profile_edit_description"), text: $description, field: ProfileField.description_, multiline: true)
+                field(L("profile_edit_status_message"), text: $statusMessage, field: ProfileField.statusmessage, emoji: true)
+                field(L("profile_edit_description"), text: $description, field: ProfileField.description_, multiline: true, emoji: true)
                 field(L("profile_edit_typing"), text: $typing, field: ProfileField.typing)
                 Text(L("profile_edit_typing_help")).font(.footnote).foregroundStyle(Brand.muted)
             }
@@ -173,16 +173,35 @@ private struct EditProfileContent: View {
         }
     }
 
-    private func field(_ title: String, text: Binding<String>, field: ProfileField, multiline: Bool = false) -> some View {
+    private func field(_ title: String, text: Binding<String>, field: ProfileField, multiline: Bool = false, emoji: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField(title, text: text, axis: multiline ? .vertical : .horizontal)
-                .lineLimit(multiline ? 3...8 : 1...1)
+            input(title, text: text, multiline: multiline, emoji: emoji)
                 .onChange(of: text.wrappedValue) { _, value in vm.edit(field: field, text: value) }
             let count = text.wrappedValue.count
             let limit = Int(field.limit)
             Text(L("profile_edit_counter", count, limit))
                 .font(.caption2)
                 .foregroundStyle(count > limit ? Brand.error : Brand.muted)
+        }
+    }
+
+    /// O campo de texto de um campo do perfil. Os campos com `emoji == true` (a frase de status e a descrição) usam o campo com
+    /// sugestões de `:nome:` e o seletor de emoji; ele só lê e escreve [text] (o envio ao ViewModel e o contador ficam em `field`).
+    @ViewBuilder
+    private func input(_ title: String, text: Binding<String>, multiline: Bool, emoji: Bool) -> some View {
+        if emoji {
+            EmojiTextField(
+                session: session,
+                label: title,
+                text: text,
+                minLines: multiline ? 3 : 1,
+                maxLines: multiline ? 8 : 1,
+                singleLine: !multiline,
+                identifier: multiline ? "editProfile.description" : "editProfile.statusMessage"
+            )
+        } else {
+            TextField(title, text: text, axis: multiline ? .vertical : .horizontal)
+                .lineLimit(multiline ? 3...8 : 1...1)
         }
     }
 

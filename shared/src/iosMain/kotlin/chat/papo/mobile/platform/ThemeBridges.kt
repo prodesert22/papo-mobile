@@ -40,6 +40,29 @@ class ThemePalette(
     val highlight: Int,
 )
 
+/**
+ * As cores da prévia do tema (ARGB), as mesmas que o `ThemePreview` do Android usa: a faixa de servidores, a lista com as abas, as
+ * mensagens (uma com menção) e o campo de texto. `highlight` leva a transparência do tema.
+ */
+class ThemePreviewColors(
+    val rail: Int,
+    val onRailMuted: Int,
+    val accent: Int,
+    val mention: Int,
+    val onMention: Int,
+    val unreadName: Int,
+    val highlight: Int,
+    val highlightBar: Int,
+    val background: Int,
+    val surface: Int,
+    val surfaceContainerHigh: Int,
+    val secondaryContainer: Int,
+    val outlineVariant: Int,
+    val primary: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+)
+
 /** O tema do app do Android (modo e predefinição, `AppThemeStore`) para o SwiftUI. */
 object IosTheme {
     fun spec(graph: AppGraph): StateFlow<ThemeSpec> = graph.theme.spec
@@ -58,6 +81,31 @@ object IosTheme {
             muted = scheme.onSurfaceVariant.toArgb(),
             error = scheme.error.toArgb(),
             highlight = theme.papo.highlight.toArgb(),
+        )
+    }
+
+    /** As cores da prévia de [spec] com o aparelho claro ou escuro; o modo do tema decide antes, como em [palette]. */
+    fun previewColors(spec: ThemeSpec, systemDark: Boolean): ThemePreviewColors {
+        val theme = resolveTheme(spec, systemDark)
+        val scheme = theme.colorScheme
+        val papo = theme.papo
+        return ThemePreviewColors(
+            rail = papo.rail.toArgb(),
+            onRailMuted = papo.onRailMuted.toArgb(),
+            accent = papo.accent.toArgb(),
+            mention = papo.mention.toArgb(),
+            onMention = papo.onMention.toArgb(),
+            unreadName = papo.unreadName.toArgb(),
+            highlight = papo.highlight.toArgb(),
+            highlightBar = papo.highlightBar.toArgb(),
+            background = scheme.background.toArgb(),
+            surface = scheme.surface.toArgb(),
+            surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb(),
+            secondaryContainer = scheme.secondaryContainer.toArgb(),
+            outlineVariant = scheme.outlineVariant.toArgb(),
+            primary = scheme.primary.toArgb(),
+            onSurface = scheme.onSurface.toArgb(),
+            onSurfaceVariant = scheme.onSurfaceVariant.toArgb(),
         )
     }
 

@@ -81,9 +81,10 @@ interface RtcBridge {
     fun requestPermission(camera: Boolean, done: RtcDone)
 
     /**
-     * Ativa a sessão de áudio da chamada e cria a conexão com todas as faixas receptoras na ordem do contrato com o SFU: [videoSlots]
-     * de vídeo, depois [audioSlots] de áudio (microfones e áudio de transmissões), e o microfone (desligado) na primeira de áudio.
-     * Conta os vídeos recebidos por [RtcEvents.remoteVideo] antes de terminar.
+     * Prepara a sessão de áudio da chamada (quem a ativa é o CallKit, que a chamada reporta ao sistema; se ele não a ativa, o app) e
+     * cria a conexão com todas as faixas receptoras na ordem do contrato com o SFU: [videoSlots] de vídeo, depois [audioSlots] de
+     * áudio (microfones e áudio de transmissões), e o microfone (desligado) na primeira de áudio. Conta os vídeos recebidos por
+     * [RtcEvents.remoteVideo] antes de terminar.
      */
     fun openConnection(iceServers: List<IceServer>, videoSlots: Int, audioSlots: Int, events: RtcEvents, done: RtcDone)
 

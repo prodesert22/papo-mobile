@@ -33,7 +33,7 @@
     <string name="ios_viewer_saved">Salvo em Fotos</string>
     <string name="ios_attach_remove">Remover anexo</string>
     <string name="ios_settings_cover">Esconder as conversas na lista de apps</string>
-    <string name="ios_settings_cover_body">O iPhone não deixa um app impedir capturas de tela. Com esta opção, a prévia do Papo na lista de apps abertos mostra só o nome do app.</string>
+    <string name="ios_settings_cover_body">O iOS não deixa um app impedir capturas de tela. Com esta opção, a prévia do Papo na lista de apps abertos mostra só o nome do app.</string>
     <string name="ios_notif_denied_title">Notificações desligadas no iPhone</string>
     <string name="ios_notif_open_settings">Abrir os Ajustes</string>
     <string name="ios_notif_body">Esta versão não recebe push: o Papo avisa de menções, respostas e mensagens diretas enquanto está aberto ou logo depois de ir para o fundo.</string>
@@ -1569,4 +1569,12 @@
     <string name="reset_submit_anyway">Enviar mesmo assim</string>
     <string name="reset_destination">O token do link vai só para %1$s.</string>
     <string name="klipy_key_remove_failed">Não deu para remover a chave agora. Tente de novo.</string>
+
+    <!-- iOS: paridade com o Android -->
+    <string name="ios_call_volume_of">Volume de %1$s</string>
+    <string name="ios_camera_video_failed">Não foi possível anexar o vídeo. Tente gravar de novo.</string>
+    <string name="ios_notif_content_note">Vale para as notificações que o Papo mostra neste aparelho, e já na próxima. O iOS não deixa o app esconder só na tela de bloqueio depois que a notificação entra: com essa opção, uma mensagem que chega com o aparelho bloqueado sai só com o aviso, e uma que chega com ele aberto fica inteira na lista. Para nunca mostrar o conteúdo, use Ocultar sempre.</string>
+    <string name="ios_privacy_cover">Esconder as conversas ao trocar de app e ao gravar a tela</string>
+    <string name="ios_privacy_cover_body">O iOS não deixa um app impedir capturas de tela. Com esta opção ligada, a prévia do Papo na lista de apps abertos e a tela enquanto ela está sendo gravada ou espelhada mostram só o nome do app. Uma captura de tela comum não é impedida.</string>
+    <string name="ios_privacy_recording">A tela está sendo gravada ou espelhada. As conversas ficam escondidas.</string>
 </resources>

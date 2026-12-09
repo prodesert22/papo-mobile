@@ -2,9 +2,10 @@ import Shared
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A barra de servidores do Android, no topo do início: um ícone por conta (o do servidor, ou a inicial na cor da conta), com o
-/// ponto de não lida e o número de menções. O toque troca de conta; segurar abre as ações do servidor (marcar como lido,
-/// silenciar, mover, sair, apagar); arrastar um ícone sobre outro muda a ordem, que vale para o app inteiro.
+/// A barra de servidores do Android, no topo do início: um ícone por conta (o do servidor, ou a inicial na cor da conta), com a
+/// foto da própria pessoa no canto, o ponto de não lida, o número de menções e a marca de desconectado. O toque troca de conta;
+/// segurar abre as ações do servidor (marcar como lido, notificações, silenciar, mover, sair, apagar); arrastar um ícone sobre
+/// outro muda a ordem, que vale para o app inteiro.
 struct ServerBarView: View {
     let app: AppSession
     let accounts: [Account]
@@ -14,6 +15,7 @@ struct ServerBarView: View {
     @State private var dragging: String?
     @State private var confirm: ServerConfirm?
     @State private var problem: UiError?
+    @State private var notifying: ServerNotifTarget?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -62,6 +64,9 @@ struct ServerBarView: View {
         .alert(problem.map(errorText) ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button(L("action_close")) { problem = nil }
         }
+        .sheet(item: $notifying) { target in
+            ServerNotificationsView(session: target.session) { notifying = nil }
+        }
     }
 
     private var confirmTitle: String {
@@ -71,9 +76,14 @@ struct ServerBarView: View {
 
     @ViewBuilder
     private func menu(_ account: Account, index: Int) -> some View {
-        let session = app.accounts.session(accountId: account.id)
-        if let session, !account.sessionExpired {
-            ServerMenuItems(session: session) { problem = $0 }
+        // As notificações e o silêncio ficam no banco da conta e valem também com a sessão expirada; marcar como lido pede ao servidor.
+        if let session = app.accounts.session(accountId: account.id) {
+            ServerMenuItems(
+                session: session,
+                live: !account.sessionExpired,
+                onError: { problem = $0 },
+                onNotifications: { notifying = ServerNotifTarget(id: account.id, session: session) }
+            )
         }
         if index > 0 {
             Button { move(index, by: -1) } label: { Label(L("rail_move_up"), systemImage: "arrow.left") }
@@ -105,26 +115,38 @@ private struct ServerConfirm {
     let delete: Bool
 }
 
-/// As ações que dependem da sessão: marcar tudo como lido (só com algo não lido) e silenciar ou reativar o servidor.
+/// A conta cujas notificações do servidor estão abertas.
+private struct ServerNotifTarget: Identifiable {
+    let id: String
+    let session: AccountSession
+}
+
+/// As ações que dependem da sessão: marcar tudo como lido (só com algo não lido e a sessão válida), as notificações do servidor e
+/// silenciar ou reativar o servidor.
 private struct ServerMenuItems: View {
     let session: AccountSession
+    let live: Bool
     let onError: (UiError) -> Void
+    let onNotifications: () -> Void
     @StateObject private var badge: FlowStream<ServerBadge?>
 
-    init(session: AccountSession, onError: @escaping (UiError) -> Void) {
+    init(session: AccountSession, live: Bool, onError: @escaping (UiError) -> Void, onNotifications: @escaping () -> Void) {
         self.session = session
+        self.live = live
         self.onError = onError
+        self.onNotifications = onNotifications
         _badge = StateObject(wrappedValue: FlowStream(ServerBar.shared.badge(session: session), initial: nil) { $0 as? ServerBadge })
     }
 
     var body: some View {
-        if let ids = badge.value?.toMarkRead, !ids.isEmpty {
+        if live, let ids = badge.value?.toMarkRead, !ids.isEmpty {
             Button {
                 ServerBar.shared.markRead(session: session, ids: ids) { error in
                     DispatchQueue.main.async { onError(error) }
                 }
             } label: { Label(L("channel_mark_read"), systemImage: "checkmark.circle") }
         }
+        Button(action: onNotifications) { Label(L("rail_menu_notifications"), systemImage: "bell.badge") }
         if badge.value?.muted == true {
             Button { ServerBar.shared.unmute(session: session) } label: {
                 Label("\(L("notif_mute_server")) · \(L("notif_unmute"))", systemImage: "bell")
@@ -132,39 +154,48 @@ private struct ServerMenuItems: View {
         } else {
             Menu {
                 ForEach(ServerBar.shared.durations(), id: \.self) { duration in
-                    Button(Self.label(duration)) { ServerBar.shared.mute(session: session, duration: duration) }
+                    Button(NotificationTexts.duration(duration)) { ServerBar.shared.mute(session: session, duration: duration) }
                 }
             } label: { Label(L("notif_mute_server"), systemImage: "bell.slash") }
         }
     }
-
-    static func label(_ duration: MuteDuration) -> String {
-        switch duration {
-        case MuteDuration.minutes15: return L("notif_mute_15m")
-        case MuteDuration.hour1: return L("notif_mute_1h")
-        case MuteDuration.hours3: return L("notif_mute_3h")
-        case MuteDuration.hours8: return L("notif_mute_8h")
-        case MuteDuration.hours24: return L("notif_mute_24h")
-        default: return L("notif_mute_forever")
-        }
-    }
 }
 
-/// Um servidor da barra: o ícone, o anel da conta ativa, o ponto de não lida ou o número de menções.
+/// Um servidor da barra: o ícone, o anel da conta ativa, a foto da própria pessoa no canto, o ponto de não lida ou o número de
+/// menções e, sem conexão em tempo real, a marca de desconectado (que toma o canto do número, e o número vai para o outro).
 private struct ServerIcon: View {
     let account: Account
     let selected: Bool
+    /// A sessão da conta, para a foto do canto; nil sem sessão (a conta saiu).
+    let session: AccountSession?
     @StateObject private var badge: FlowStream<ServerBadge?>
+    @StateObject private var own: FlowStream<User?>
+    @StateObject private var offline: FlowStream<Bool>
 
     init(app: AppSession, account: Account, selected: Bool) {
         self.account = account
         self.selected = selected
-        if let session = app.accounts.session(accountId: account.id), !account.sessionExpired {
+        let session = app.accounts.session(accountId: account.id)
+        self.session = session
+        if let session, !account.sessionExpired {
             _badge = StateObject(wrappedValue: FlowStream(ServerBar.shared.badge(session: session), initial: nil) { $0 as? ServerBadge })
         } else {
             _badge = StateObject(wrappedValue: FlowStream(ServerBar.shared.noBadge(), initial: nil) { $0 as? ServerBadge })
         }
+        if let session {
+            _own = StateObject(wrappedValue: FlowStream(
+                HomeLists.shared.ownUser(session: session),
+                initial: HomeLists.shared.ownUserNow(session: session)
+            ) { $0 as? User })
+            _offline = StateObject(wrappedValue: FlowStream(HomeLists.shared.offline(session: session), initial: false, Kt.bool))
+        } else {
+            _own = StateObject(wrappedValue: FlowStream(ServerBar.shared.noBadge(), initial: nil) { _ in nil })
+            _offline = StateObject(wrappedValue: FlowStream(ServerBar.shared.noBadge(), initial: false) { _ in false })
+        }
     }
+
+    /// Sem conexão com o servidor; a sessão que acabou já tem o ponto vermelho.
+    private var offlineShown: Bool { offline.value && !account.sessionExpired }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: selected ? 14 : 22, style: .continuous)
@@ -179,7 +210,9 @@ private struct ServerIcon: View {
         .frame(width: 44, height: 44)
         .clipShape(shape)
         .overlay(shape.stroke(selected ? Brand.accent : .clear, lineWidth: 2.5).padding(-3))
+        .overlay(alignment: .bottomTrailing) { cornerAvatar }
         .overlay(alignment: .topTrailing) { marker }
+        .overlay(alignment: .topLeading) { mentionsAside }
         .opacity(account.sessionExpired ? 0.55 : 1)
         .padding(3)
         .accessibilityElement(children: .ignore)
@@ -188,16 +221,51 @@ private struct ServerIcon: View {
         .accessibilityHint(L("rail_menu_label"))
     }
 
+    /// A foto da própria pessoa nesta conta, ou a inicial do `@usuário` na cor da conta, que separa duas contas do mesmo servidor.
+    private var cornerAvatar: some View {
+        ZStack {
+            Circle().fill(accent)
+            if let session, !account.sessionExpired, let user = own.value, user.avatarVersion > 0 {
+                Avatar(session: session, user: user, name: account.username, size: 18)
+            } else {
+                Text(String(account.username.prefix(1)).uppercased())
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(Brand.background, lineWidth: 2))
+        .offset(x: 4, y: 4)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder
     private var marker: some View {
-        if let mentions = badge.value?.mentions {
-            Text(mentions).font(.caption2.weight(.bold)).foregroundStyle(.white)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Color.red, in: Capsule())
+        if offlineShown {
+            OfflineMark(size: 12)
+                .padding(1)
+                .background(Brand.background, in: Circle())
                 .offset(x: 4, y: -4)
+        } else if let mentions = badge.value?.mentions, !account.sessionExpired {
+            mentionPill(mentions).offset(x: 4, y: -4)
         } else if badge.value?.unread == true || account.sessionExpired {
             Circle().fill(account.sessionExpired ? Color.red : Brand.accent).frame(width: 10, height: 10).offset(x: 2, y: -2)
         }
+    }
+
+    /// Com a marca de desconectado no canto direito, o número de menções passa para o esquerdo.
+    @ViewBuilder
+    private var mentionsAside: some View {
+        if offlineShown, let mentions = badge.value?.mentions {
+            mentionPill(mentions).offset(x: -4, y: -4)
+        }
+    }
+
+    private func mentionPill(_ text: String) -> some View {
+        Text(text).font(.caption2.weight(.bold)).foregroundStyle(.white)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.red, in: Capsule())
     }
 
     private var accent: Color {
@@ -213,6 +281,7 @@ private struct ServerIcon: View {
         } else if badge.value?.unread == true {
             text += L("rail_unread")
         }
+        if offlineShown { text += ", \(L("connection_offline"))" }
         return text
     }
 }

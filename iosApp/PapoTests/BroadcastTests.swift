@@ -182,4 +182,74 @@ final class BroadcastTests: XCTestCase {
         server.stop()
         XCTAssertNil(BroadcastClient(path: path))
     }
+
+    // MARK: Ritmo dos quadros
+
+    /// Quantos quadros de uma fonte que entrega [sourceFps] por segundo, durante [seconds], o ritmo deixa passar.
+    private func sent(framesPerSecond: Double, sourceFps: Double, seconds: Double) -> Int {
+        var pacer = FramePacer(framesPerSecond: framesPerSecond)
+        var count = 0
+        for index in 0..<Int(sourceFps * seconds) {
+            let time = Double(index) / sourceFps
+            if pacer.isDue(at: time) {
+                pacer.sent(at: time)
+                count += 1
+            }
+        }
+        return count
+    }
+
+    func testAThirtyFrameLimitPassesHalfOfASixtyFrameSource() {
+        XCTAssertEqual(30 * 3, sent(framesPerSecond: 30, sourceFps: 60, seconds: 3))
+    }
+
+    func testASourceBelowTheLimitPassesWhole() {
+        XCTAssertEqual(24 * 2, sent(framesPerSecond: 30, sourceFps: 24, seconds: 2))
+        XCTAssertEqual(30 * 2, sent(framesPerSecond: 30, sourceFps: 30, seconds: 2))
+    }
+
+    func testTheOldFifteenFrameLimitStillHoldsBack() {
+        XCTAssertEqual(15 * 2, sent(framesPerSecond: 15, sourceFps: 60, seconds: 2))
+    }
+
+    func testTheFirstFrameAlwaysPassesAndAnEarlyOneDoesNot() {
+        var pacer = FramePacer(framesPerSecond: 30)
+        XCTAssertTrue(pacer.isDue(at: 100))
+        pacer.sent(at: 100)
+        XCTAssertFalse(pacer.isDue(at: 100.010))
+        XCTAssertTrue(pacer.isDue(at: 100.034))
+    }
+
+    func testAClockThatStartsOverLetsTheNextFrameThrough() {
+        var pacer = FramePacer(framesPerSecond: 30)
+        pacer.sent(at: 500)
+        XCTAssertTrue(pacer.isDue(at: 2))
+    }
+
+    // MARK: Buffers dos quadros recebidos
+
+    func testThePoolHandsOutTheFrameSizeAndRefusesPastItsLimit() throws {
+        let pool = ScreenFramePool()
+        var held: [CVPixelBuffer] = []
+        for _ in 0..<ScreenFramePool.limit {
+            let buffer = try XCTUnwrap(pool.next(width: 64, height: 32))
+            XCTAssertEqual(64, CVPixelBufferGetWidth(buffer))
+            XCTAssertEqual(32, CVPixelBufferGetHeight(buffer))
+            XCTAssertEqual(kCVPixelFormatType_32BGRA, CVPixelBufferGetPixelFormatType(buffer))
+            held.append(buffer)
+        }
+        XCTAssertNil(pool.next(width: 64, height: 32), "com o conjunto cheio o quadro é descartado")
+        held.removeLast()
+        XCTAssertNotNil(pool.next(width: 64, height: 32), "um buffer devolvido volta a ser entregue")
+    }
+
+    func testThePoolFollowsTheFrameSizeAndRefusesEmptyOnes() throws {
+        let pool = ScreenFramePool()
+        XCTAssertNil(pool.next(width: 0, height: 10))
+        XCTAssertNil(pool.next(width: 10, height: 0))
+        let portrait = try XCTUnwrap(pool.next(width: 32, height: 64))
+        let landscape = try XCTUnwrap(pool.next(width: 64, height: 32))
+        XCTAssertEqual(32, CVPixelBufferGetWidth(portrait))
+        XCTAssertEqual(64, CVPixelBufferGetWidth(landscape))
+    }
 }

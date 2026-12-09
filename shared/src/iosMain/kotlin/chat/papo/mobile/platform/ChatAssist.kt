@@ -8,6 +8,7 @@ import chat.papo.mobile.chat.DoubleTapAction
 import chat.papo.mobile.chat.doubleTapEmoji
 import chat.papo.mobile.chat.EVERYONE_NAME
 import chat.papo.mobile.chat.EmojiCompletion
+import chat.papo.mobile.chat.EmojiPiece
 import chat.papo.mobile.chat.EmojiSuggestion
 import chat.papo.mobile.chat.LastRead
 import chat.papo.mobile.chat.MarkdownFormat
@@ -15,28 +16,42 @@ import chat.papo.mobile.chat.Message
 import chat.papo.mobile.chat.ReactorList
 import chat.papo.mobile.chat.ReactorsState
 import chat.papo.mobile.chat.User
+import chat.papo.mobile.chat.authorCanEveryone
 import chat.papo.mobile.chat.authorsByRecency
 import chat.papo.mobile.chat.completeMention
 import chat.papo.mobile.chat.emojiSuggestions
 import chat.papo.mobile.chat.isFormatted
+import chat.papo.mobile.chat.isHighlightedFor
 import chat.papo.mobile.chat.mentionQueryAt
+import chat.papo.mobile.chat.newArrivals
 import chat.papo.mobile.chat.offersEveryone
+import chat.papo.mobile.chat.previewName
+import chat.papo.mobile.chat.previewPieces
 import chat.papo.mobile.chat.suggestMentions
 import chat.papo.mobile.chat.toggleFormat
 import chat.papo.mobile.core.dayKey
 import chat.papo.mobile.core.formatDate
+import chat.papo.mobile.data.api.DisplayConfig
 import chat.papo.mobile.ui.chat.ChatViewModel
+import chat.papo.mobile.ui.chat.copyableText
+import chat.papo.mobile.ui.chat.messageDisplayOf
+import chat.papo.mobile.ui.components.showsOffline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 
 /** O texto do compositor depois de uma ação, com a seleção que fica (índices em UTF-16, os mesmos do `NSString`). */
 class ComposerEdit(val text: String, val selectionStart: Int, val selectionEnd: Int)
@@ -48,6 +63,13 @@ class ComposerSuggestions(val users: List<User>, val everyone: Boolean, val emoj
 
 /** Um separador de dia entre duas mensagens: hoje, ontem ou a data. */
 class DayBreak(val today: Boolean, val yesterday: Boolean, val date: String)
+
+/**
+ * O que a barra de uma conversa mostra: o nome (o do canal, ou o da outra pessoa numa conversa direta), o status dela
+ * ([status], só na conversa direta) e a descrição do canal ([topic], nula se vazia). [dmUserId] é a outra pessoa de uma conversa
+ * direta, cujo perfil o título abre.
+ */
+data class ConversationHeader(val title: String, val dmUserId: String?, val status: String?, val topic: String?)
 
 /**
  * As regras do compositor e da lista do Android (`ChatScreen`), para o Swift: o SwiftUI só desenha, e menção, emoji,
@@ -181,7 +203,7 @@ object ChatAssist {
     /** O usuário está conectado (presença diferente de offline). */
     fun online(session: AccountSession, userId: String): Boolean = session.chat.presence.value[userId]?.online == true
 
-    /** O status que o usuário escolheu (online, idle, dnd, offline), ou null. */
+    /** O status que o usuário escolheu (online, away, busy, offline), ou null. */
     fun status(session: AccountSession, userId: String): String? = session.chat.presence.value[userId]?.status
 
     /** Guarda a conversa aberta como a última da conta (banco cifrado da conta), para reabrir nela. */
@@ -224,7 +246,111 @@ object ChatAssist {
         }
     }
 
+    /** O texto que "Copiar texto" leva à área de transferência: como o autor o escreveu, com `@nome` no lugar da menção do servidor. */
+    fun copyable(content: String, users: Map<String, User>): String = copyableText(content, users)
+
+    /**
+     * A [message] destaca para quem usa a conta: menciona essa pessoa, responde a ela ou é um `@everyone` de quem pode usá-lo.
+     * [replied] é a mensagem respondida, se já está carregada.
+     */
+    fun highlighted(session: AccountSession, message: Message, replied: Message?): Boolean =
+        isHighlightedFor(session.userId, message, replied, canEveryone(session, message))
+
+    /** O `@everyone` da [message] vale (o autor pode usá-lo): só então ele sai em destaque no texto. */
+    fun canEveryone(session: AccountSession, message: Message): Boolean =
+        authorCanEveryone(session.chat.access.value, message.authorId, message.webhookId)
+
+    /**
+     * Quantas mensagens de outras pessoas chegaram depois de [previousNewestId]. [messages] vem da mais nova para a mais
+     * antiga, como o ViewModel as entrega.
+     */
+    fun arrivalsSince(session: AccountSession, previousNewestId: String?, messages: List<Message>): Int =
+        newArrivals(previousNewestId, messages, session.userId)
+
+    /** A barra da conversa [channelId], que se refaz quando o canal, a pessoa, a presença ou a descrição mudam. */
+    fun header(session: AccountSession, channelId: String): Flow<ConversationHeader> =
+        combine(session.chat.channels, session.chat.dms, session.chat.users, session.chat.presence) { channels, dms, users, presence ->
+            val peer = dms.firstOrNull { it.id == channelId }?.let { users[it.userId] }
+            val channel = channels.firstOrNull { it.id == channelId }
+            ConversationHeader(
+                title = channel?.name ?: peer?.displayName.orEmpty(),
+                dmUserId = peer?.id,
+                status = peer?.let { presence[it.id]?.status },
+                topic = channel?.topic?.takeIf { it.isNotBlank() },
+            )
+        }.distinctUntilChanged()
+
+    /** A conversa mostra um trecho antigo, que não chega às mensagens mais novas (aberta a partir de uma busca). */
+    fun detached(session: AccountSession, channelId: String): Flow<Boolean> =
+        session.chat.detached.map { channelId in it }.distinctUntilChanged()
+
+    /** O tempo real está fora do ar há mais de [OFFLINE_GRACE_SECONDS]: abrir o app ou uma reconexão rápida não contam. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun offline(session: AccountSession): Flow<Boolean> =
+        session.chat.connection.map { showsOffline(it) }.distinctUntilChanged().transformLatest { off ->
+            if (off) {
+                delay(OFFLINE_GRACE_SECONDS.seconds)
+                emit(true)
+            } else {
+                emit(false)
+            }
+        }
+
     private const val MAX_MENTIONS = 8
+    private const val OFFLINE_GRACE_SECONDS = 2
+}
+
+/** Os valores de [chat.papo.mobile.ui.chat.MessageDisplay] sem as unidades do Compose: pontos, para o SwiftUI. */
+class MessageDisplayValues(
+    val textScale: Float,
+    val groupTop: Float,
+    val followTop: Float,
+    val showTimestamps: Boolean,
+    val showAvatars: Boolean,
+)
+
+/** As preferências de exibição que o servidor guarda da conta, pela mesma regra do Android. */
+object IosMessageDisplay {
+    fun of(config: DisplayConfig): MessageDisplayValues {
+        val display = messageDisplayOf(config)
+        return MessageDisplayValues(display.textScale, display.groupTop.value, display.followTop.value, display.showTimestamps, display.showAvatars)
+    }
+}
+
+/**
+ * A prévia de uma linha de uma mensagem (a respondida, a fixada, a de uma busca ou da caixa de entrada), pela mesma função do
+ * Android ([previewPieces]): spoilers viram a máscara, menções viram `@nome`, e o que o servidor tem de emoji vem como peça à
+ * parte, para a tela desenhar a imagem.
+ */
+object IosPreview {
+    /**
+     * As peças da prévia de [content]. [prefix] vem antes, como está ("Fulano: "); [fallback] a substitui quando [content] está
+     * em branco (o nome do arquivo de uma mensagem só com anexo). [unknownUser] é o nome de quem o app não conhece.
+     */
+    fun pieces(
+        content: String,
+        idByName: Map<String, String>,
+        users: Map<String, User>,
+        unknownUser: String,
+        prefix: String,
+        fallback: String,
+    ): List<EmojiPiece> = previewPieces(content, idByName, { users[it]?.displayName ?: unknownUser }, prefix, fallback)
+
+    /** O que fica no lugar do texto de uma mensagem sem texto: o nome do primeiro anexo (a máscara, se ele é spoiler). */
+    fun fallback(message: Message): String = message.attachments.firstOrNull()?.previewName().orEmpty()
+}
+
+/** Os spoilers que a pessoa já mostrou nesta conversa, guardados no ViewModel para a lista rolar sem escondê-los de novo. */
+object IosSpoilers {
+    fun text(viewModel: ChatViewModel, messageId: String, content: String): Set<Int> = viewModel.spoilers.textOf(messageId, content)
+
+    fun revealText(viewModel: ChatViewModel, messageId: String, content: String, spoiler: Int) =
+        viewModel.spoilers.revealText(messageId, content, spoiler)
+
+    fun files(viewModel: ChatViewModel, messageId: String): Set<String> = viewModel.spoilers.filesOf(messageId)
+
+    fun revealFile(viewModel: ChatViewModel, messageId: String, attachmentId: String) =
+        viewModel.spoilers.revealFile(messageId, attachmentId)
 }
 
 /** A lista de quem reagiu a uma mensagem, com o seu escopo; a tela a fecha ao sair (regra 7). */

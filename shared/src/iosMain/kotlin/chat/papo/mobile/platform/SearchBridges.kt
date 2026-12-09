@@ -8,6 +8,8 @@ import chat.papo.mobile.chat.NotificationItem
 import chat.papo.mobile.chat.SearchFilters
 import chat.papo.mobile.chat.SearchHit
 import chat.papo.mobile.chat.SearchOrder
+import chat.papo.mobile.chat.TriggerKind
+import chat.papo.mobile.chat.classify
 import chat.papo.mobile.core.formatDate
 import chat.papo.mobile.core.formatDateTime
 import chat.papo.mobile.core.parseInstant
@@ -68,6 +70,10 @@ object SearchScreens {
     fun itemTime(item: NotificationItem): String = parseInstant(item.createdAt)?.formatDateTime() ?: ""
 
     fun itemDate(item: NotificationItem): String = parseInstant(item.createdAt)?.formatDate() ?: ""
+
+    /** Por que a linha da caixa existe (menção, resposta, `@everyone` ou mensagem direta); o servidor não diz, e o app a deduz como o Android. */
+    fun reason(session: AccountSession, item: NotificationItem): TriggerKind =
+        classify(item, session.userId, isDm = session.chat.dms.value.any { it.id == item.channelId })
 
     /** O nome de uma conversa da conta: `#canal`, o nome da pessoa numa direta, ou null se a conta não a conhece. */
     fun conversationName(session: AccountSession, channelId: String): String? {

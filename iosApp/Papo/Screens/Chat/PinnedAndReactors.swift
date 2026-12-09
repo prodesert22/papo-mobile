@@ -7,6 +7,8 @@ struct PinnedList: View {
     let session: AccountSession
     let messages: [Message]
     let users: [String: User]
+    let emojiNames: [String: String]
+    @ObservedObject var emojis: EmojiImages
     let canUnpin: Bool
     let onOpen: (Message) -> Void
     let onUnpin: (Message) -> Void
@@ -16,8 +18,10 @@ struct PinnedList: View {
     private var shown: [Message] {
         let query = filter.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return messages }
+        // O filtro acha o que a prévia mostra: um spoiler fechado não se acha pelo texto que esconde.
         return messages.filter { message in
-            message.content.localizedCaseInsensitiveContains(query) || name(of: message).localizedCaseInsensitiveContains(query)
+            let text = Markdown.shared.maskSpoilers(content: message.content, mask: Markdown.shared.SPOILER_MASK, cut: false)
+            return text.localizedCaseInsensitiveContains(query) || name(of: message).localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -32,16 +36,24 @@ struct PinnedList: View {
                 ForEach(shown, id: \.id) { message in
                     Button { onOpen(message) } label: {
                         HStack(alignment: .top, spacing: 10) {
-                            Avatar(session: session, user: message.authorId.flatMap { users[$0] }, name: name(of: message), size: 32)
+                            AuthorAvatar(session: session, message: message, user: message.authorId.flatMap { users[$0] }, name: name(of: message), size: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
                                     Text(name(of: message)).font(.subheadline.weight(.semibold))
+                                    if message.webhookId != nil { AppBadge() }
                                     Text(Screens.shared.messageTime(message: message)).font(.caption).foregroundStyle(Brand.muted)
                                 }
-                                Text(message.content.isEmpty ? L("notif_system_attachment") : message.content)
-                                    .font(.subheadline)
-                                    .lineLimit(4)
-                                    .foregroundStyle(.primary)
+                                // A mesma prévia do Android: spoiler coberto, menção com nome, emoji do servidor como imagem.
+                                PreviewLine(
+                                    content: message.content,
+                                    users: users,
+                                    emojiNames: emojiNames,
+                                    emojis: emojis,
+                                    fallback: PreviewLine.fallbackName(of: message),
+                                    lineLimit: 4
+                                )
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
                             }
                         }
                     }
@@ -69,7 +81,7 @@ struct PinnedList: View {
 }
 
 /// Quem reagiu a uma mensagem, por emoji, como a folha do Android: o servidor só avisa a contagem, então a lista é lida
-/// quando a folha abre, em páginas (`ReactorList`).
+/// quando a folha abre, em páginas (`ReactorList`). Abre na reação [first] (a que se segurou), ou na primeira.
 struct ReactorsView: View {
     let session: AccountSession
     let message: Message
@@ -78,15 +90,24 @@ struct ReactorsView: View {
     let onClose: () -> Void
 
     @StateObject private var model: ReactorsModel
-    @State private var selected = 0
+    @State private var selected: Int
 
-    init(session: AccountSession, message: Message, users: [String: User], emojis: EmojiImages, onClose: @escaping () -> Void) {
+    init(
+        session: AccountSession,
+        message: Message,
+        first: ReactionSummaryDto? = nil,
+        users: [String: User],
+        emojis: EmojiImages,
+        onClose: @escaping () -> Void
+    ) {
         self.session = session
         self.message = message
         self.users = users
         self.emojis = emojis
         self.onClose = onClose
         _model = StateObject(wrappedValue: ReactorsModel(session: session, message: message))
+        let start = first.flatMap { wanted in message.reactions.firstIndex { $0.emojiId == wanted.emojiId && $0.unicode == wanted.unicode } }
+        _selected = State(initialValue: start ?? 0)
     }
 
     var body: some View {
@@ -149,7 +170,7 @@ struct ReactorsView: View {
             }
         }
         .onAppear {
-            if let first = reactions.first { model.handle.reveal(emojiId: first.emojiId, unicode: first.unicode) }
+            if let first = reactions[safe: selected] ?? reactions.first { model.handle.reveal(emojiId: first.emojiId, unicode: first.unicode) }
         }
     }
 

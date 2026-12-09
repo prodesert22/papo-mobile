@@ -45,8 +45,12 @@ final class AVAudioOutput: NSObject, PlayerOutput {
             self?.events?.ended()
         }
 
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // Numa chamada a sessão de áudio é dela (`playAndRecord`, ativada pelo CallKit ou pelo app): trocar a categoria ou ativá-la
+        // aqui pararia o microfone da chamada. O áudio toca por essa mesma sessão; fora da chamada, a próxima mensagem põe a categoria dela de novo.
+        if !CallAudioSession.isRunning {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         if startAtMs > 0 {
             player.seek(to: CMTime(value: startAtMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
         }

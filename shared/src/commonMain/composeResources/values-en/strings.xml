@@ -33,7 +33,7 @@
     <string name="ios_viewer_saved">Saved to Photos</string>
     <string name="ios_attach_remove">Remove attachment</string>
     <string name="ios_settings_cover">Hide conversations in the app switcher</string>
-    <string name="ios_settings_cover_body">iPhone does not let an app block screenshots. With this option, Papo's preview in the app switcher shows only the app's name.</string>
+    <string name="ios_settings_cover_body">iOS does not let an app block screenshots. With this option, Papo's preview in the app switcher shows only the app's name.</string>
     <string name="ios_notif_denied_title">Notifications are off on the iPhone</string>
     <string name="ios_notif_open_settings">Open Settings</string>
     <string name="ios_notif_body">This version has no push: Papo tells you about mentions, replies and direct messages while it is open or shortly after it goes to the background.</string>
@@ -1555,4 +1555,12 @@
     <string name="reset_submit_anyway">Send anyway</string>
     <string name="reset_destination">The link's token goes only to %1$s.</string>
     <string name="klipy_key_remove_failed">Could not remove the key right now. Try again.</string>
+
+    <!-- iOS: paridade com o Android -->
+    <string name="ios_call_volume_of">Volume of %1$s</string>
+    <string name="ios_camera_video_failed">The video could not be attached. Try recording it again.</string>
+    <string name="ios_notif_content_note">It applies to the notifications Papo shows on this device, starting with the next one. iOS does not let an app hide content only on the lock screen once a notification is in: with this option, a message that arrives while the device is locked shows only the notice, and one that arrives while it is unlocked stays whole in the list. To never show the content, use Hide always.</string>
+    <string name="ios_privacy_cover">Hide conversations when switching apps and while the screen is recorded</string>
+    <string name="ios_privacy_cover_body">iOS does not let an app block screenshots. With this option on, Papo’s preview in the app switcher, and the screen while it is being recorded or mirrored, show only the app’s name. A regular screenshot is not blocked.</string>
+    <string name="ios_privacy_recording">The screen is being recorded or mirrored. Conversations are hidden.</string>
 </resources>

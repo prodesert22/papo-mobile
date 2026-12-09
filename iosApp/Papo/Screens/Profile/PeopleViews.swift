@@ -271,7 +271,17 @@ struct ChannelSettingsView: View {
                     if !state.canManage {
                         Text(L("channel_edit_no_permission")).font(.footnote).foregroundStyle(Brand.muted)
                     }
-                    ChannelLevelSection(prefs: session.notificationPrefs, channelId: channelId)
+                    // As notificações do canal: nível, silêncio, supressão e sincronização, as mesmas da folha da lista de canais.
+                    Section {
+                        NavigationLink {
+                            ChannelNotificationsScreen(session: session, channelId: channelId)
+                                .navigationTitle(L("notif_open"))
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            Label(L("notif_open"), systemImage: "bell")
+                        }
+                        .accessibilityIdentifier("channelSettings.notifications")
+                    }
                     Section {
                         Button { onMembers() } label: { Label(L("members_open"), systemImage: "person.2") }
                     }
@@ -310,34 +320,5 @@ final class ChannelSettingsModel: ObservableObject {
 
     deinit {
         handle.close()
-    }
-}
-
-/// O nível de notificação do canal (todas, só menções, nada), pelo `NotificationPrefs` do Android: salvo no servidor quando a
-/// sincronização está ligada, senão só neste aparelho.
-private struct ChannelLevelSection: View {
-    let prefs: NotificationPrefs
-    let channelId: String
-    @State private var level: NotificationLevel
-
-    init(prefs: NotificationPrefs, channelId: String) {
-        self.prefs = prefs
-        self.channelId = channelId
-        _level = State(initialValue: prefs.effectiveFor(channelId: channelId).level)
-    }
-
-    var body: some View {
-        Section {
-            Picker(L("notif_level_title"), selection: Binding(get: { level }, set: { value in
-                level = value
-                prefs.setChannelLevel(channelId: channelId, level: value)
-            })) {
-                Text(L("notif_level_all")).tag(NotificationLevel.all)
-                Text(L("notif_level_mentions")).tag(NotificationLevel.onlymentions)
-                Text(L("notif_level_nothing")).tag(NotificationLevel.nothing)
-            }
-        } footer: {
-            Text(prefs.isSyncing(channelId: channelId) ? L("notif_level_note_synced") : L("notif_level_note_local"))
-        }
     }
 }
