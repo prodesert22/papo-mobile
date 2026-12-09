@@ -13,6 +13,7 @@ import chat.papo.mobile.core.parseInstant
 import chat.papo.mobile.data.api.ServerDto
 import chat.papo.mobile.media.AutoMedia
 import chat.papo.mobile.media.NetworkKind
+import chat.papo.mobile.ui.about.VersionSummary
 import chat.papo.mobile.ui.components.UiError
 import chat.papo.mobile.ui.components.toUiError
 import chat.papo.mobile.ui.settings.BlockedUsersViewModel
@@ -28,6 +29,12 @@ class ChangePasswordHandle internal constructor(val viewModel: ChangePasswordVie
 
 /** As telas de ajustes do iOS sobre os ViewModels e as preferências do Android. */
 object SettingsScreens {
+    /**
+     * O `X.Y.Z` de [summary]. A propriedade chama-se `release`, que no Objective-C é o método de contagem de referências do
+     * NSObject: o Swift não a alcança pelo nome.
+     */
+    fun versionName(summary: VersionSummary): String? = summary.release
+
     fun blockedUsers(session: AccountSession): BlockedUsersHandle {
         val (viewModel, store) = storedViewModel { BlockedUsersViewModel(session.blocks) }
         return BlockedUsersHandle(viewModel, store)
