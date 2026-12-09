@@ -118,25 +118,31 @@ final class ChatFlowTests: XCTestCase {
         shot("07f-ajustes-canal")
         closeSheet()
 
+        // De volta à tela principal, que o app pulou ao abrir a conversa sozinho.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let settings = element("home.settings")
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("07g-inicio")
         settings.tap()
         XCTAssertTrue(element("settings.lock").waitForExistence(timeout: 10))
         shot("08-ajustes")
 
-        element("settings.editProfile").tap()
+        // Os ajustes passam da altura da tela e a lista é preguiçosa: o que está abaixo só existe depois de rolar.
+        let editProfile = element("settings.editProfile")
+        scrollDown(to: editProfile)
+        XCTAssertTrue(editProfile.exists, "o item de editar o perfil não apareceu nos ajustes")
+        shot("08a-ajustes-conta")
+        editProfile.tap()
         XCTAssertTrue(element("editProfile.save").waitForExistence(timeout: 20), "a edição do perfil não abriu")
         sleep(2)
         shot("08b-editar-perfil")
         closeSheet()
 
-        // Os ajustes passam da altura da tela: rola até as licenças, no fim.
+        // As licenças ficam no fim.
         let licenses = element("settings.licenses")
-        for _ in 0..<6 where !(licenses.exists && licenses.isHittable) {
-            app.swipeUp()
-            sleep(1)
-        }
+        scrollDown(to: licenses)
+        XCTAssertTrue(licenses.exists, "o item das licenças não apareceu nos ajustes")
         shot("08c-ajustes-fim")
         licenses.tap()
         XCTAssertTrue(text("SIL Open Font License 1.1").waitForExistence(timeout: 10), "a tela de licenças não abriu")
@@ -170,6 +176,14 @@ final class ChatFlowTests: XCTestCase {
             } else {
                 target.swipeUp(velocity: .slow)
             }
+            sleep(1)
+        }
+    }
+
+    /// Rola a tela para baixo, devagar para não passar do ponto, até [element] receber toque.
+    private func scrollDown(to element: XCUIElement, swipes: Int = 20) {
+        for _ in 0..<swipes where !(element.exists && element.isHittable) {
+            app.swipeUp(velocity: .slow)
             sleep(1)
         }
     }

@@ -216,6 +216,9 @@ private struct ChatContent: View {
     @State private var showingMembers = false
     @Environment(\.appGraph) private var graph
     @State private var atBottom = true
+    /// O teclado começou a subir com a lista no fim: ao encolher, a lista tira o fim da vista (e [atBottom] vira falso) antes de
+    /// o teclado terminar de aparecer, então é este valor que diz se ela volta para o fim.
+    @State private var keyboardFromBottom = false
     /// A lista já chegou ao fim uma vez: só depois disso o topo à vista pede a página anterior. Antes, a primeira linha
     /// "aparece" durante o primeiro desenho, e cada página carregada puxava a seguinte.
     @State private var reachedBottom = false
@@ -590,8 +593,12 @@ private struct ChatContent: View {
           .onChange(of: pending.value.count) { old, new in
               if new > old { scrollToBottom(proxy) }
           }
+          .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+              keyboardFromBottom = atBottom
+          }
           .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-              if atBottom { scrollToBottom(proxy) }
+              if atBottom || keyboardFromBottom { scrollToBottom(proxy) }
+              keyboardFromBottom = false
           }
         }
     }
