@@ -289,7 +289,7 @@ private struct SettingsContent: View {
             let summary = AboutInfoKt.describeVersion(build: graph.build)
             if let release = SettingsScreens.shared.versionName(summary: summary) { Text(L("about_version", release)) }
             if let beta = summary.beta { Text(L("about_beta", beta.int32Value)) }
-            if let build = summary.build { Text(L("about_build", Int32(truncatingIfNeeded: build.int64Value))) }
+            if let build = summary.build { Text(Lplain("about_build", Int32(truncatingIfNeeded: build.int64Value))) }
             if summary.development { Text(L("about_debug")).foregroundStyle(Brand.muted) }
             Text(L("settings_storage_body")).font(.footnote).foregroundStyle(Brand.muted)
             Text(L("about_license_notice")).font(.footnote).foregroundStyle(Brand.muted)

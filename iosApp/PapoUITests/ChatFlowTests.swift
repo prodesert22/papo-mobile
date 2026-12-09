@@ -75,8 +75,10 @@ final class ChatFlowTests: XCTestCase {
         // O vídeo toca na própria mensagem.
         let video = element("attachment.video")
         XCTAssertTrue(video.waitForExistence(timeout: 20), "o vídeo não apareceu")
-        reveal(video)
-        video.tap()
+        // O ▶ toca o vídeo na mensagem; o resto da caixa abre a tela cheia.
+        let play = element("attachment.play")
+        reveal(play)
+        play.tap()
         sleep(4)
         shot("05c-video")
 

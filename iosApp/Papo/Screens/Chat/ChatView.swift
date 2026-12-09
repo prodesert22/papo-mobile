@@ -219,6 +219,10 @@ private struct ChatContent: View {
     /// O teclado começou a subir com a lista no fim: ao encolher, a lista tira o fim da vista (e [atBottom] vira falso) antes de
     /// o teclado terminar de aparecer, então é este valor que diz se ela volta para o fim.
     @State private var keyboardFromBottom = false
+    /// Quando o fim saiu da vista pela última vez: o layout do teclado acontece antes de o aviso dele chegar a esta tela.
+    @State private var leftBottomAt = Date.distantPast
+    /// No iOS 18, se a lista está rolando (pelo dedo, pela inércia ou por uma animação); nil no iOS 17, que não diz.
+    @State private var scrolling: Bool?
     /// A lista já chegou ao fim uma vez: só depois disso o topo à vista pede a página anterior. Antes, a primeira linha
     /// "aparece" durante o primeiro desenho, e cada página carregada puxava a seguinte.
     @State private var reachedBottom = false
@@ -542,11 +546,20 @@ private struct ChatContent: View {
                         // Lendo um trecho antigo, chegar ao fim dele carrega o que vem depois.
                         if detached.value && state.value.focusId == nil && !state.value.locating { vm.loadNewer() }
                     }
-                    .onDisappear { atBottom = false }
+                    .onDisappear {
+                        atBottom = false
+                        leftBottomAt = Date()
+                        // Com a lista parada, quem tirou o fim da vista foi o layout (o teclado, a caixa de texto ou um cartão
+                        // que cresceu), não a pessoa: a lista volta ao fim, como a lista invertida do Compose.
+                        if scrolling == false && reachedBottom && !detached.value && state.value.focusId == nil {
+                            scrollToBottom(proxy)
+                        }
+                    }
             }
             .padding(.vertical, 8)
           }
           .modifier(AnchoredAtBottom())
+          .modifier(ScrollActivity(scrolling: $scrolling))
           .scrollDismissesKeyboard(.interactively)
           .accessibilityIdentifier("chat.messages")
           .overlay { unloadedOverlay(empty: ordered.isEmpty && pending.value.isEmpty) }
@@ -594,7 +607,8 @@ private struct ChatContent: View {
               if new > old { scrollToBottom(proxy) }
           }
           .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-              keyboardFromBottom = atBottom
+              keyboardFromBottom = atBottom || Date().timeIntervalSince(leftBottomAt) < 0.5
+              if keyboardFromBottom { scrollToBottom(proxy) }
           }
           .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
               if atBottom || keyboardFromBottom { scrollToBottom(proxy) }
@@ -817,6 +831,21 @@ private struct AnchoredAtBottom: ViewModifier {
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
         } else {
             content.defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
+/// Diz se a lista está rolando, no iOS 18; no iOS 17 o valor fica como veio.
+private struct ScrollActivity: ViewModifier {
+    @Binding var scrolling: Bool?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+                .onAppear { if scrolling == nil { scrolling = false } }
+        } else {
+            content
         }
     }
 }
